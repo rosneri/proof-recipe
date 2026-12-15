@@ -81,6 +81,29 @@ describe("the player and summary", () => {
   });
 });
 
+describe("rows the test adds", () => {
+  it("start the flow's trail and are counted apart in the summary", () => {
+    const noted: ProvenFlow = provenFlow({
+      flow: "pay",
+      title: "a member pays",
+      project: "web",
+      passed: true,
+      error: undefined,
+      record: {
+        shown: "member",
+        actors: ["member"],
+        traces: [],
+        events: [{ at: 0.2, kind: "step", text: "Pay" }],
+        lane: [{ at: "2026-01-01T10:00:01.000Z", step: 0, name: "payment_settled", source: "test" }],
+      },
+      video: undefined,
+      extraVideos: [],
+    });
+    expect(noted.trail.map((row) => row.name)).toEqual(["payment_settled"]);
+    expect(summaryOf({ ...run, flows: [noted] })).toContain("server not read, 1 noted by the test");
+  });
+});
+
 describe("placing server rows", () => {
   const events = [
     { at: 0.2, kind: "step" as const, text: "Open" },

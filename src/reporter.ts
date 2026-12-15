@@ -153,7 +153,8 @@ export default class ProofReporter implements Reporter {
             from: new Date(from).toISOString(),
             until: new Date(until).toISOString(),
           });
-          const trail = placed(rows, record.events, record.zeroAt, offset, record.traces);
+          const server = placed(rows, record.events, record.zeroAt, offset, record.traces);
+          const trail = [...flow.trail, ...server].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
           return { ...flow, trail, trailRead: true };
         } catch (error) {
           process.stderr.write(`The server lane of ${flow.flow} was not read: ${String(error)}\n`);

@@ -36,7 +36,7 @@ video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:bloc
 .k{font-size:12px;opacity:.75;margin-inline-end:6px}
 .r{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 8px;align-items:center;padding:4px 6px;border-radius:6px;font:12.5px/1.4 ui-monospace,monospace;cursor:pointer}
 .r:hover{background:var(--row)}
-.d{width:8px;height:8px;border-radius:50%;background:var(--mute)}.d.write,.d.destructive{background:var(--ink)}.d.system{background:none;border:2px solid var(--ink)}
+.d{width:8px;height:8px;border-radius:50%;background:var(--mute)}.d.write,.d.destructive{background:var(--ink)}.d.system{background:none;border:2px solid var(--ink)}.d.test{background:none;border:2px dashed var(--ok);border-radius:2px}
 .ms{color:var(--mute);font-size:12px}
 .r.bad span:nth-child(2){color:var(--bad)}
 .more{grid-column:2/4;font:12.5px/1.5 system-ui,sans-serif;color:var(--mute);display:none}.r.open .more{display:block}
@@ -82,7 +82,8 @@ run.flows.forEach((flow, number) => {
   side.className = "side";
   const bar = document.createElement("div");
   bar.className = "bar";
-  const lane = !flow.trailRead ? "server work not read" : flow.trail.length + " on the server";
+  const noted = flow.trail.filter((entry) => entry.source === "test").length;
+  const lane = (!flow.trailRead ? "server not read" : flow.trail.length - noted + " on the server") + (noted ? " · " + noted + " from the test" : "");
   const foldAll = text("button", "Fold all");
   foldAll.type = "button";
   bar.append(text("span", "Timeline · " + lane), foldAll);
@@ -105,7 +106,7 @@ run.flows.forEach((flow, number) => {
   function row(entry) {
     const node = document.createElement("div");
     node.className = "r" + (/^(refused|failed|error)$/.test(entry.outcome || "") ? " bad" : "");
-    node.append(text("span", "", "d " + (entry.effect || "read")), text("span", entry.name), text("span", entry.milliseconds === undefined ? "" : entry.milliseconds + " ms", "ms"));
+    node.append(text("span", "", "d " + (entry.source === "test" ? "test" : entry.effect || "read")), text("span", entry.name), text("span", entry.milliseconds === undefined ? "" : entry.milliseconds + " ms", "ms"));
     const more = document.createElement("div");
     more.className = "more";
     [entry.effect, entry.outcome, entry.actor && "by " + entry.actor, ...Object.entries(entry.detail || {}).map(([key, value]) => key + " " + value)]
@@ -127,7 +128,7 @@ run.flows.forEach((flow, number) => {
       const next = steps[at + 1];
       const end = next ? next.at : Number.isFinite(video.duration) ? video.duration : flow.events[flow.events.length - 1].at;
       head.append(text("span", "▾", "chev"), document.createTextNode(step.title ? step.title.text : "Before the first step"),
-        text("span", rows.length ? rows.length + " on the server" : "", "n"), text("span", end > step.at ? seconds(end - step.at) : "", "t"));
+        text("span", rows.length ? rows.length + (rows.length === 1 ? " row" : " rows") : "", "n"), text("span", end > step.at ? seconds(end - step.at) : "", "t"));
       head.addEventListener("click", () => { folded.has(at) ? folded.delete(at) : folded.add(at); draw(); });
       const body = document.createElement("div");
       body.className = "body";

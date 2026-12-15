@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold";
-import type { ProofEvent, ProofEventKind, ProofRecord, StepTrace } from "./types";
+import type { ProofEvent, ProofEventKind, ProofRecord, StepTrace, TrailRow } from "./types";
 
 export { expect } from "@playwright/test";
 
@@ -24,6 +24,22 @@ export interface Proof {
   hint(text: string): Promise<void>;
   /** Awaits the assertion; records "check" when it holds, "fail" (and rethrows) when it breaks. */
   check(text: string, assertion: Promise<unknown>): Promise<void>;
+  /**
+   * Puts a row on the timeline under the current step, for work the server lane can't see
+   * (a call to another system, a job the test triggers, a database read).
+   */
+  note(name: string, detail?: Record<string, string>, effect?: string): void;
+  /**
+   * Runs `work`, timing it, and puts it on the timeline with its outcome. Returns its value and
+   * rethrows its error. `result` turns the value into details to show.
+   */
+  track<T>(name: string, work: () => Promise<T> | T, options?: TrackOptions<T>): Promise<T>;
+}
+
+export interface TrackOptions<T> {
+  effect?: string;
+  detail?: Record<string, string>;
+  result?: (value: T) => Record<string, string>;
 }
 
 export interface Actors {
@@ -80,6 +96,7 @@ function sessionOf(
   const events: ProofEvent[] = [];
   const opened: Opened[] = [];
   const traces: StepTrace[] = [];
+  const lane: TrailRow[] = [];
   const origin: string | undefined = contextOptions.baseURL
     ? new URL(contextOptions.baseURL).origin
     : undefined;
@@ -154,6 +171,52 @@ function sessionOf(
     await say("hint", text);
   }
 
+  function currentStep(): number {
+    return Math.max(0, traces.length - 1);
+  }
+
+  function noted(row: Omit<TrailRow, "step" | "source" | "at">, at: number = Date.now()): void {
+    lane.push({ ...row, at: new Date(at).toISOString(), step: currentStep(), source: "test" });
+  }
+
+  function note(name: string, detail?: Record<string, string>, effect: string = "note"): void {
+    noted({ name, effect, actor: "test", ...(detail && { detail }) });
+  }
+
+  async function track<T>(
+    name: string,
+    work: () => Promise<T> | T,
+    options: TrackOptions<T> = {},
+  ): Promise<T> {
+    const started: number = Date.now();
+    const base = { name, effect: options.effect ?? "note", actor: "test" };
+    try {
+      const value: T = await work();
+      noted(
+        {
+          ...base,
+          outcome: "done",
+          milliseconds: Date.now() - started,
+          detail: { ...options.detail, ...options.result?.(value) },
+        },
+        started,
+      );
+      return value;
+    } catch (error) {
+      const message: string = error instanceof Error ? error.message : String(error);
+      noted(
+        {
+          ...base,
+          outcome: "failed",
+          milliseconds: Date.now() - started,
+          detail: { ...options.detail, error: firstLine(message) },
+        },
+        started,
+      );
+      throw error;
+    }
+  }
+
   async function finish(): Promise<void> {
     if (last !== undefined) await sleep(Math.max(0, tailHold - (Date.now() - last)));
     const endedAt: number = Date.now();
@@ -173,6 +236,7 @@ function sessionOf(
       endedAt,
       actors: opened.map((each) => each.name),
       traces,
+      lane,
     };
     await testInfo.attach(recordName, {
       body: JSON.stringify(record),
@@ -180,7 +244,7 @@ function sessionOf(
     });
   }
 
-  return { proof: { step, hint, check }, actors: { open }, finish };
+  return { proof: { step, hint, check, note, track }, actors: { open }, finish };
 }
 
 interface Fixtures {

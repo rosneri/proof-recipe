@@ -16,8 +16,13 @@ test("the recorder holds each step and the player can seek to it", async ({ acto
   await proof.step("Press the button");
   await visitor.getByRole("button", { name: "Add one" }).click();
   await proof.check("The count is one", expect(visitor.locator("#count")).toHaveText("1"));
+  await proof.track("read_count", () => visitor.locator("#count").textContent(), {
+    effect: "read",
+    result: (count) => ({ count: count ?? "" }),
+  });
 
   await proof.step("Press it again");
   await visitor.getByRole("button", { name: "Add one" }).click();
   await proof.check("The count is two", expect(visitor.locator("#count")).toHaveText("2"));
+  proof.note("count_reported", { to: "a system the lane can't read", count: "2" }, "write");
 });

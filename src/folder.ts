@@ -38,7 +38,7 @@ export function provenFlow(ending: Ending): ProvenFlow {
     ...(ending.video !== undefined && { video: ending.video }),
     extraVideos: ending.extraVideos,
     events: ending.record.events,
-    trail: [],
+    trail: [...(ending.record.lane ?? [])],
     trailRead: false,
   };
   if (ending.passed) return flow;

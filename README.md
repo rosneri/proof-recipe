@@ -62,6 +62,25 @@ Then:
    OpenTelemetry/Sentry/Datadog, query spans by trace id there: they already read `traceparent`.
 6. **Tell your agent.** Paste `docs/agent-instructions.md` into AGENTS.md / CLAUDE.md.
 
+## Timeline rows from the test
+
+Where the server lane can't see something (another system, a job you trigger, a check in the
+database), the test puts it on the timeline itself, under the current step, marked as from the
+test (a dashed dot in the player):
+
+```ts
+const order = await proof.track("create_order", () => api.createOrder(cart), {
+  effect: "write",
+  result: (created) => ({ order: created.id }),
+});
+proof.note("email_sent", { to: "member", subject: "Your receipt" });
+```
+
+`track` times the call, records `done` or `failed` with the error's first line, returns the value
+and rethrows the error. `note` records a fact with optional details and an effect (`note` by
+default; `read` rows fold like the server's reads). Use them as a stand-in until the real system
+feeds the lane, and remove them once it does.
+
 ## Writing a good proof
 
 - Happy path only unless asked. One user goal per file; the test title is the claim.
@@ -100,7 +119,7 @@ disk). The reply about it is written from `summary.md`, never from memory of the
 | Path | What it is |
 | --- | --- |
 | `proof.config.ts` | Playwright config: projects per client, reporter, sign-in states |
-| `src/proof.ts` | The `test` with `proof` and `actors` fixtures: holds, video zero, traceparent |
+| `src/proof.ts` | The `test` with `proof` (step, hint, check, track, note) and `actors` fixtures: holds, video zero, traceparent |
 | `src/reporter.ts` | Copies videos, reads the lane, writes `index.html`, `summary.md`, `run.json` |
 | `src/player.ts` | The self-contained HTML player |
 | `src/place.ts` | Puts server rows under steps; server clock offset |

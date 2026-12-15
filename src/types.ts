@@ -21,6 +21,8 @@ export interface ProofRecord {
   endedAt?: number;
   actors: string[];
   traces: StepTrace[];
+  /** Rows the test added with proof.track / proof.note, already under their step. */
+  lane?: TrailRow[];
 }
 
 /** One thing the server did, as your trail source answers it. Only `at` and `name` are required. */
@@ -34,6 +36,8 @@ export interface ServerRow {
   effect?: string;
   milliseconds?: number;
   detail?: Record<string, string>;
+  /** "test" for rows the test added itself with proof.track or proof.note; absent for the server's. */
+  source?: "server" | "test";
 }
 
 /** A server row placed under the step it belongs to. */

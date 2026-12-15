@@ -2,7 +2,11 @@ import type { ProofRun, ProvenFlow } from "./types";
 
 function lineOf(flow: ProvenFlow): string {
   const steps: number = flow.events.filter((event) => event.kind === "step").length;
-  const server: string = flow.trailRead ? `${flow.trail.length} server actions` : "server not read";
+  const fromTest: number = flow.trail.filter((row) => row.source === "test").length;
+  const serverRows: number = flow.trail.length - fromTest;
+  const server: string =
+    (flow.trailRead ? `${serverRows} server actions` : "server not read") +
+    (fromTest > 0 ? `, ${fromTest} noted by the test` : "");
   if (flow.verdict === "proved") {
     return `- **${flow.title}** (${flow.project}): proved, ${steps} steps, ${server}.`;
   }
