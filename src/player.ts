@@ -1,3 +1,4 @@
+import type { InlinedVideo } from "./media";
 import type { ProofRun } from "./types";
 
 function inline(run: ProofRun): string {
@@ -43,11 +44,18 @@ video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:bloc
 .more span{display:inline-block;margin-inline-end:12px}
 .kid{margin-inline-start:16px;border-inline-start:2px dashed var(--line)}
 .fold{font-size:13px;color:var(--mute);padding:4px 6px;cursor:pointer}
-.extras a{color:var(--ink)}
+.extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}.extras video{max-height:40vh}
 `;
 
 const script: string = `
 const run = JSON.parse(document.getElementById("run").textContent);
+const media = Object.fromEntries(JSON.parse(document.getElementById("media").textContent).map((video) => [video.file, video.base64]));
+function source(file) {
+  const data = media[file];
+  if (!data) return file;
+  const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+  return URL.createObjectURL(new Blob([bytes], { type: "video/webm" }));
+}
 function text(tag, value, className) {
   const node = document.createElement(tag);
   node.textContent = value;
@@ -74,7 +82,7 @@ run.flows.forEach((flow, number) => {
   video.controls = true;
   video.muted = true;
   video.playsInline = true;
-  if (flow.video) video.src = flow.video;
+  if (flow.video) video.src = source(flow.video);
   const caption = document.createElement("div");
   caption.className = "caption";
   left.append(video, caption);
@@ -174,12 +182,16 @@ run.flows.forEach((flow, number) => {
     draw();
   });
   if (flow.extraVideos.length) {
-    const extras = document.createElement("p");
+    const extras = document.createElement("div");
     extras.className = "extras";
     flow.extraVideos.forEach((file) => {
-      const link = text("a", file);
-      link.href = file;
-      extras.append(link, document.createTextNode(" "));
+      const clip = document.createElement("video");
+      clip.controls = true;
+      clip.muted = true;
+      clip.playsInline = true;
+      clip.src = source(file);
+      clip.title = file;
+      extras.append(clip);
     });
     left.append(extras);
   }
@@ -218,7 +230,7 @@ run.flows.forEach((flow, number) => {
 });
 `;
 
-export function playerOf(run: ProofRun): string {
+export function playerOf(run: ProofRun, videos: InlinedVideo[] = []): string {
   const proved: number = run.flows.filter((flow) => flow.verdict === "proved").length;
 
   return `<!DOCTYPE html>
@@ -229,6 +241,7 @@ export function playerOf(run: ProofRun): string {
 <p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav></header>
 <main id="flows"></main>
 <script type="application/json" id="run">${inline(run)}</script>
+<script type="application/json" id="media">${JSON.stringify(videos)}</script>
 <script>{${script}
 document.getElementById("where").textContent = run.against + " · " + run.baseUrl + " · " + run.commit + " · " + run.startedAt;
 }</script>

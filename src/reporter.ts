@@ -5,6 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { flowName, provenFlow, runFolderName } from "./folder";
 import { clockOffset, placed } from "./place";
+import { inlined } from "./media";
 import { playerOf } from "./player";
 import { recordName } from "./proof";
 import { summaryOf } from "./summary";
@@ -19,6 +20,8 @@ interface Options {
   trail?: string;
   /** The label of where it ran (local, staging…). Default: PROOF_AGAINST or "local". */
   against?: string;
+  /** Put the recordings inside index.html (base64) so the file alone plays. Default: true. */
+  inline?: boolean;
 }
 
 interface Ended {
@@ -59,6 +62,7 @@ export default class ProofReporter implements Reporter {
   private readonly against: string;
   private readonly root: string;
   private readonly trail: string | undefined;
+  private readonly inline: boolean;
   private baseUrl = "";
   private folder = "";
 
@@ -66,6 +70,7 @@ export default class ProofReporter implements Reporter {
     this.against = options.against ?? process.env.PROOF_AGAINST ?? "local";
     this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
     this.trail = options.trail ?? process.env.PROOF_TRAIL;
+    this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
   }
 
   onBegin(config: FullConfig): void {
@@ -118,7 +123,8 @@ export default class ProofReporter implements Reporter {
       flows: await this.withLanes(),
     };
 
-    writeFileSync(join(this.folder, "index.html"), playerOf(run));
+    const videos = this.inline ? inlined(this.folder, run.flows) : [];
+    writeFileSync(join(this.folder, "index.html"), playerOf(run, videos));
     writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
     writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
     process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);

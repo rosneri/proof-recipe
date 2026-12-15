@@ -75,6 +75,9 @@ describe("the player and summary", () => {
     const html = playerOf({ ...run, commit: "</script><b>" });
     expect(html).not.toContain("</script><b>");
   });
+  it("carries its videos inside, so the file alone plays them", () => {
+    expect(playerOf(run, [{ file: "a.webm", base64: "GkXfow==" }])).toContain('"base64":"GkXfow=="');
+  });
   it("leads with how many flows were proved", () => {
     expect(playerOf(run)).toContain("Proved 1 of 2 flows");
     expect(summaryOf(run)).toContain("failed at 1.2 s: expected 2, got 1");

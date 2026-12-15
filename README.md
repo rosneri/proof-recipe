@@ -7,11 +7,13 @@ mobile app that has a web build, such as Expo web or Flutter web).
 
 ```
 out/20260103-0905-staging/
-  index.html     the player: video + step timeline + server lane, all data inline
-  *.webm         Playwright's recordings, untouched (one per actor)
+  index.html     the player: one portable file with the videos (base64), timeline and lane inside
   summary.md     one line per flow: proved / failed at N s, steps, server actions
   run.json       the run's data, for tools
 ```
+
+`index.html` plays on its own: send it, attach it, open it from disk. For a run too large for
+one file, `PROOF_INLINE=0` keeps the `.webm` recordings beside it instead.
 
 ## How it works
 
@@ -28,8 +30,8 @@ out/20260103-0905-staging/
 5. **Each step gets a trace id.** Every request to `baseURL` carries a W3C `traceparent`
    header, with a new trace per step, so server work can be matched to the step that caused it.
 6. **A custom reporter assembles the run** in `onEnd` (videos are complete only after their
-   contexts close): copies the `.webm` files, optionally reads the server lane, and writes the
-   player, `summary.md` and `run.json`.
+   contexts close): optionally reads the server lane, inlines the recordings as base64, and
+   writes the player, `summary.md` and `run.json`.
 7. **The server lane is a plug-in.** Point `PROOF_TRAIL` at a module exporting
    `readTrail({ baseUrl, traceIds, from, until })`. Rows are placed by trace id, then by a sibling
    row of the same request, then by time (shifted by the server's `Date` header offset).
@@ -95,9 +97,8 @@ feeds the lane, and remove them once it does.
 
 ## Delivering the proof
 
-Publish or attach the whole run folder (the player plays its sibling `.webm` files by relative
-path and inlines everything else, so it works on any static host, in a PR artifact or opened from
-disk). The reply about it is written from `summary.md`, never from memory of the run.
+Publish or attach `index.html`: it carries the recordings inside and plays from blob URLs, so it
+works on any static host, in a PR or CI artifact, as an email attachment or opened from disk. The reply about it is written from `summary.md`, never from memory of the run.
 
 ## Gotchas
 
