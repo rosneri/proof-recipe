@@ -1,0 +1,165 @@
+import type { FullConfig, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { flowName, provenFlow, runFolderName } from "./folder";
+import { clockOffset, placed } from "./place";
+import { playerOf } from "./player";
+import { recordName } from "./proof";
+import { summaryOf } from "./summary";
+import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail } from "./types";
+
+type Attachment = TestResult["attachments"][number];
+
+interface Options {
+  /** Where run folders go. Default: ./out */
+  out?: string;
+  /** Path of a module exporting `readTrail: ReadTrail`. Leave out for no server lane. */
+  trail?: string;
+  /** The label of where it ran (local, staging…). Default: PROOF_AGAINST or "local". */
+  against?: string;
+}
+
+interface Ended {
+  flow: ProvenFlow;
+  record: ProofRecord;
+}
+
+const margin = 5_000;
+const longest = 60 * 60 * 1000;
+
+function commitOf(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "unknown";
+  }
+}
+
+function recordOf(result: TestResult): ProofRecord {
+  const attached: Attachment | undefined = result.attachments.find((a) => a.name === recordName);
+  if (attached?.body === undefined) return { shown: "none", events: [], actors: [], traces: [] };
+  return JSON.parse(attached.body.toString("utf8")) as ProofRecord;
+}
+
+async function trailReader(path: string | undefined): Promise<ReadTrail | undefined> {
+  if (!path) return undefined;
+  const file: string = isAbsolute(path) ? path : resolve(process.cwd(), path);
+  const loaded = (await import(pathToFileURL(file).href)) as { readTrail?: ReadTrail };
+  return loaded.readTrail;
+}
+
+export default class ProofReporter implements Reporter {
+  private readonly startedAt = new Date();
+  private readonly ended: Ended[] = [];
+  private readonly against: string;
+  private readonly root: string;
+  private readonly trail: string | undefined;
+  private baseUrl = "";
+  private folder = "";
+
+  constructor(options: Options = {}) {
+    this.against = options.against ?? process.env.PROOF_AGAINST ?? "local";
+    this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
+    this.trail = options.trail ?? process.env.PROOF_TRAIL;
+  }
+
+  onBegin(config: FullConfig): void {
+    const withUrl = config.projects.find((project) => project.use.baseURL);
+    this.baseUrl = String(withUrl?.use.baseURL ?? "");
+    this.folder = join(this.root, runFolderName(this.startedAt, this.against));
+  }
+
+  onTestEnd(test: TestCase, result: TestResult): void {
+    const project: string = test.parent.project()?.name ?? "unknown";
+    if (project === "setup") return;
+
+    const record: ProofRecord = recordOf(result);
+    const prefix = `${flowName(test.location.file)}-${project}-${this.ended.length + 1}`;
+    mkdirSync(this.folder, { recursive: true });
+
+    let video: string | undefined;
+    const extraVideos: string[] = [];
+    for (const each of result.attachments) {
+      if (each.path === undefined || !each.name.endsWith(".webm")) continue;
+      const file = `${prefix}-${each.name}`;
+      copyFileSync(each.path, join(this.folder, file));
+      if (each.name === `${record.shown}.webm` && video === undefined) video = file;
+      else extraVideos.push(file);
+    }
+
+    this.ended.push({
+      record,
+      flow: provenFlow({
+        flow: flowName(test.location.file),
+        title: test.title,
+        project,
+        passed: result.status === "passed",
+        error: result.error?.message?.split("\n").find((line) => line.trim() !== "")?.trim(),
+        record,
+        video,
+        extraVideos,
+      }),
+    });
+  }
+
+  async onEnd(): Promise<void> {
+    if (this.ended.length === 0) return;
+
+    const run: ProofRun = {
+      against: this.against,
+      baseUrl: this.baseUrl,
+      commit: commitOf(),
+      startedAt: this.startedAt.toISOString(),
+      flows: await this.withLanes(),
+    };
+
+    writeFileSync(join(this.folder, "index.html"), playerOf(run));
+    writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
+    writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
+    process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);
+  }
+
+  printsToStdio(): boolean {
+    return false;
+  }
+
+  private async withLanes(): Promise<ProvenFlow[]> {
+    const flows: ProvenFlow[] = this.ended.map((each) => each.flow);
+    let read: ReadTrail | undefined;
+    try {
+      read = await trailReader(this.trail);
+    } catch (error) {
+      process.stderr.write(`The trail source did not load: ${String(error)}\n`);
+    }
+    if (!read) return flows;
+
+    const offset: number = await clockOffset(this.baseUrl);
+    const reader: ReadTrail = read;
+
+    return Promise.all(
+      this.ended.map(async ({ flow, record }) => {
+        if (record.zeroAt === undefined || record.endedAt === undefined) return flow;
+        const from: number = record.zeroAt + offset - margin;
+        const until: number = Math.min(record.endedAt + offset + margin, from + longest);
+        try {
+          const rows = await reader({
+            baseUrl: this.baseUrl,
+            traceIds: record.traces.map((trace) => trace.traceId),
+            from: new Date(from).toISOString(),
+            until: new Date(until).toISOString(),
+          });
+          const trail = placed(rows, record.events, record.zeroAt, offset, record.traces);
+          return { ...flow, trail, trailRead: true };
+        } catch (error) {
+          process.stderr.write(`The server lane of ${flow.flow} was not read: ${String(error)}\n`);
+          return flow;
+        }
+      }),
+    );
+  }
+}

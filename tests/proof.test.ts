@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { flowName, provenFlow, runFolderName } from "../src/folder";
+import { waitBeforeNext } from "../src/hold";
+import { placed } from "../src/place";
+import { playerOf } from "../src/player";
+import { summaryOf } from "../src/summary";
+import type { ProofRun, ProvenFlow } from "../src/types";
+
+const proved: ProvenFlow = provenFlow({
+  flow: "open-the-home-page",
+  title: "a visitor opens the home page",
+  project: "web",
+  passed: true,
+  error: undefined,
+  record: {
+    shown: "visitor",
+    actors: ["visitor"],
+    traces: [],
+    events: [
+      { at: 0.4, kind: "step", text: "Open the home page" },
+      { at: 1.1, kind: "check", text: "The heading shows" },
+    ],
+  },
+  video: "open-the-home-page-web-1-visitor.webm",
+  extraVideos: [],
+});
+
+const failed: ProvenFlow = provenFlow({
+  flow: "held-steps",
+  title: "a step breaks",
+  project: "selftest",
+  passed: false,
+  error: "expected 2, got 1",
+  record: {
+    shown: "visitor",
+    actors: ["visitor"],
+    traces: [],
+    events: [
+      { at: 0.5, kind: "step", text: "Press it again" },
+      { at: 1.2, kind: "fail", text: "The count is two: expected 2" },
+    ],
+  },
+  video: undefined,
+  extraVideos: [],
+});
+
+const run: ProofRun = {
+  against: "local",
+  baseUrl: "http://localhost:3000",
+  commit: "abc1234",
+  startedAt: "2026-01-01T10:00:00.000Z",
+  flows: [proved, failed],
+};
+
+describe("the hold", () => {
+  it("waits out the rest of the half second", () => expect(waitBeforeNext(120, 500)).toBe(380));
+  it("does not wait when the last change showed long enough", () => expect(waitBeforeNext(900, 500)).toBe(0));
+});
+
+describe("a flow's ending", () => {
+  it("fails at the moment of the failed check", () => {
+    expect(failed.verdict).toBe("failed");
+    expect(failed.failedAt).toBe(1.2);
+  });
+  it("is named after its spec file", () => {
+    expect(flowName("/repo/flows/web/open-the-home-page.proof.ts")).toBe("open-the-home-page");
+  });
+  it("lives in a folder named for the minute and the deployment", () => {
+    expect(runFolderName(new Date(2026, 11, 3, 9, 5), "staging")).toBe("20261203-0905-staging");
+  });
+});
+
+describe("the player and summary", () => {
+  it("carries the run inline without closing its script early", () => {
+    const html = playerOf({ ...run, commit: "</script><b>" });
+    expect(html).not.toContain("</script><b>");
+  });
+  it("leads with how many flows were proved", () => {
+    expect(playerOf(run)).toContain("Proved 1 of 2 flows");
+    expect(summaryOf(run)).toContain("failed at 1.2 s: expected 2, got 1");
+  });
+});
+
+describe("placing server rows", () => {
+  const events = [
+    { at: 0.2, kind: "step" as const, text: "Open" },
+    { at: 1.5, kind: "step" as const, text: "Save" },
+  ];
+  const zeroAt = Date.parse("2026-01-01T10:00:00.000Z");
+
+  it("uses the step's trace id first, and a sibling row's request", () => {
+    const rows = placed(
+      [
+        { at: "2026-01-01T10:00:09.000Z", name: "save", traceId: "b", requestId: "r1" },
+        { at: "2026-01-01T10:00:09.500Z", name: "notify", requestId: "r1" },
+      ],
+      events,
+      zeroAt,
+      0,
+      [{ step: 0, traceId: "a" }, { step: 1, traceId: "b" }],
+    );
+    expect(rows.map((row) => row.step)).toEqual([1, 1]);
+  });
+
+  it("falls back to time, after the server clock's offset", () => {
+    const rows = placed([{ at: "2026-01-01T10:00:02.000Z", name: "open" }], events, zeroAt, 1_000);
+    expect(rows[0]?.step).toBe(0);
+  });
+});

@@ -1,0 +1,23 @@
+import { expect, test } from "../../src/proof";
+
+const page = `<!DOCTYPE html><html lang="en"><body style="font:24px system-ui;padding:40px">
+<h1>Steps</h1><p id="count">0</p>
+<button onclick="count.textContent = Number(count.textContent) + 1">Add one</button>
+</body></html>`;
+
+test("the recorder holds each step and the player can seek to it", async ({ actors, proof }) => {
+  const visitor = await actors.open("visitor");
+
+  await proof.step("Show a page of its own");
+  await visitor.setContent(page);
+  await proof.check("The heading shows", expect(visitor.getByRole("heading", { name: "Steps" })).toBeVisible());
+
+  await proof.hint("Each change stays on screen at least half a second");
+  await proof.step("Press the button");
+  await visitor.getByRole("button", { name: "Add one" }).click();
+  await proof.check("The count is one", expect(visitor.locator("#count")).toHaveText("1"));
+
+  await proof.step("Press it again");
+  await visitor.getByRole("button", { name: "Add one" }).click();
+  await proof.check("The count is two", expect(visitor.locator("#count")).toHaveText("2"));
+});
