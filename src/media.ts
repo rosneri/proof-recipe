@@ -1,6 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { ProvenFlow } from "./types";
+import type { ProvenFlow } from "./types.js";
 
 export interface InlinedVideo {
   file: string;

@@ -37,6 +37,23 @@ one file, `PROOF_INLINE=0` keeps the `.webm` recordings beside it instead.
    `readTrail({ baseUrl, traceIds, from, until })`. Rows are placed by trace id, then by a sibling
    row of the same request, then by time (shifted by the server's `Date` header offset).
 
+## Use it as a package
+
+Every push to `main` is checked, built and published to the `release` branch, so another repo can
+depend on it and take updates by refreshing its lockfile:
+
+```sh
+pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn the same way
+```
+
+- `import { test, expect } from "proof-recipe"` gives the `proof` and `actors` fixtures.
+- Have your own fixtures that open browser contexts (personas, signed-in users)? Use the core:
+  `const told = narrator(testInfo, { origin })`, hand each context to `told.watch(name, context,
+  { shown })`, give the test `told.proof`, then `await told.hold()` before the contexts close and
+  `await told.finish(shownName)` after. Attach each recording as `<name>.webm`.
+- The reporter is `proof-recipe/reporter`. To fill the server lane from code, subclass it:
+  `export default class extends ProofReporter { constructor() { super({ trail: readTrail }); } }`.
+
 ## Setup
 
 ```sh

@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { ProofEvent, ProofRecord, ProvenFlow } from "./types";
+import type { ProofEvent, ProofRecord, ProvenFlow } from "./types.js";
 
 function two(value: number): string {
   return String(value).padStart(2, "0");

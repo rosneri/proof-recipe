@@ -1,4 +1,4 @@
-import type { ProofRun, ProvenFlow } from "./types";
+import type { ProofRun, ProvenFlow } from "./types.js";
 
 function lineOf(flow: ProvenFlow): string {
   const steps: number = flow.events.filter((event) => event.kind === "step").length;

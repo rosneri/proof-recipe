@@ -1,5 +1,5 @@
-import type { InlinedVideo } from "./media";
-import type { ProofRun } from "./types";
+import type { InlinedVideo } from "./media.js";
+import type { ProofRun } from "./types.js";
 
 function inline(run: ProofRun): string {
   return JSON.stringify(run).replaceAll("<", "\\u003c");

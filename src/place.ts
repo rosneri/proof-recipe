@@ -1,4 +1,4 @@
-import type { ProofEvent, ServerRow, StepTrace, TrailRow } from "./types";
+import type { ProofEvent, ServerRow, StepTrace, TrailRow } from "./types.js";
 
 function stepAt(events: ProofEvent[], second: number): number {
   const reached: number = events.filter((e) => e.kind === "step" && e.at <= second).length;

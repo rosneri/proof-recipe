@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Publish the built package to the release branch
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse --short HEAD)"
+          stage="$(mktemp -d)"
+          cp -r dist README.md LICENSE "$stage/"
+          node -e '
+            const pkg = require("./package.json");
+            delete pkg.scripts; delete pkg.devDependencies; delete pkg.private;
+            require("fs").writeFileSync(process.argv[1] + "/package.json", JSON.stringify(pkg, null, 2) + "\n");
+          ' "$stage"
+          git config user.name "proof-recipe"
+          git config user.email "proof-recipe@users.noreply.github.com"
+          if git fetch --depth 1 origin release; then
+            git checkout -B release FETCH_HEAD
+          else
+            git checkout --orphan release
+          fi
+          git rm -rq --ignore-unmatch . || true
+          git clean -fdxq -e node_modules
+          rm -rf node_modules
+          cp -r "$stage"/. .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The release branch already has this build."
+            exit 0
+          fi
+          git commit -qm "Release ${source_sha}"
+          git push origin release

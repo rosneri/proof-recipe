@@ -1,4 +1,4 @@
-import type { ProofEvent } from "./types";
+import type { ProofEvent } from "./types.js";
 
 export const shotsFolder = "shots";
 

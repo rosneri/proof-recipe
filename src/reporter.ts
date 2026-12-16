@@ -3,22 +3,22 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { flowName, provenFlow, runFolderName } from "./folder";
-import { clockOffset, placed } from "./place";
-import { inlined } from "./media";
-import { playerOf } from "./player";
-import { recordName } from "./proof";
-import { placedShots, shotsFolder } from "./shots";
-import { summaryOf } from "./summary";
-import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail } from "./types";
+import { flowName, provenFlow, runFolderName } from "./folder.js";
+import { clockOffset, placed } from "./place.js";
+import { inlined } from "./media.js";
+import { playerOf } from "./player.js";
+import { recordName } from "./narrator.js";
+import { placedShots, shotsFolder } from "./shots.js";
+import { summaryOf } from "./summary.js";
+import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail } from "./types.js";
 
 type Attachment = TestResult["attachments"][number];
 
-interface Options {
+export interface ProofReporterOptions {
   /** Where run folders go. Default: ./out */
   out?: string;
-  /** Path of a module exporting `readTrail: ReadTrail`. Leave out for no server lane. */
-  trail?: string;
+  /** A `ReadTrail`, or the path of a module exporting `readTrail`. Leave out for no server lane. */
+  trail?: string | ReadTrail;
   /** The label of where it ran (local, staging…). Default: PROOF_AGAINST or "local". */
   against?: string;
   /** Put the recordings inside index.html (base64) so the file alone plays. Default: true. */
@@ -50,7 +50,8 @@ function recordOf(result: TestResult): ProofRecord {
   return JSON.parse(attached.body.toString("utf8")) as ProofRecord;
 }
 
-async function trailReader(path: string | undefined): Promise<ReadTrail | undefined> {
+async function trailReader(path: string | ReadTrail | undefined): Promise<ReadTrail | undefined> {
+  if (typeof path === "function") return path;
   if (!path) return undefined;
   const file: string = isAbsolute(path) ? path : resolve(process.cwd(), path);
   const loaded = (await import(pathToFileURL(file).href)) as { readTrail?: ReadTrail };
@@ -62,12 +63,12 @@ export default class ProofReporter implements Reporter {
   private readonly ended: Ended[] = [];
   private readonly against: string;
   private readonly root: string;
-  private readonly trail: string | undefined;
+  private readonly trail: string | ReadTrail | undefined;
   private readonly inline: boolean;
   private baseUrl = "";
   private folder = "";
 
-  constructor(options: Options = {}) {
+  constructor(options: ProofReporterOptions = {}) {
     this.against = options.against ?? process.env.PROOF_AGAINST ?? "local";
     this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
     this.trail = options.trail ?? process.env.PROOF_TRAIL;
