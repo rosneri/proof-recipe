@@ -1,0 +1,153 @@
+# Proof recipe: video proof of user flows
+
+Ask "prove it" and get a page you can watch: each flow's screen recording beside the steps the
+test took, the failing step marked, and (optionally) what the server did under each step. One
+command, no ffmpeg, no hosted service. Built on Playwright; works with any web app (and any
+mobile app that has a web build, such as Expo web or Flutter web).
+
+```
+out/20260103-0905-staging/
+  index.html     the player: one portable file with the videos (base64), timeline and lane inside
+  summary.md     one line per flow: proved / failed at N s, steps, server actions
+  run.json       the run's data, for tools: every step, hint and check with its time and screenshot
+  shots/         one PNG of the shown page per step, hint and check
+```
+
+`index.html` plays on its own: send it, attach it, open it from disk. For a run too large for
+one file, `PROOF_INLINE=0` keeps the `.webm` recordings beside it instead.
+
+## How it works
+
+1. **A proof is a Playwright test** in `flows/<project>/<name>.proof.ts`, one test per file. It
+   narrates itself with three calls: `proof.step("…")`, `proof.hint("…")` and
+   `proof.check("…", expect(…))`.
+2. **Holds make the video readable.** Each call waits until the previous one has been on screen
+   500 ms (`PROOF_MIN_HOLD`), and the end holds 2 s. Clicks between calls run at full speed.
+3. **Actors record themselves.** `actors.open("member")` opens its own browser context with
+   `recordVideo` (sized to the viewport) and the saved sign-in from the setup project. The first
+   actor opened (or `test.use({ shown })`) is the main video; others become extra clips.
+4. **Video zero is measured.** The moment the shown actor's first page opens is the video's
+   start; every event is stamped in seconds from it (accurate to about one frame).
+5. **Each step gets a trace id.** Every request to `baseURL` carries a W3C `traceparent`
+   header, with a new trace per step, so server work can be matched to the step that caused it.
+6. **A custom reporter assembles the run** in `onEnd` (videos are complete only after their
+   contexts close): optionally reads the server lane, inlines the recordings as base64, and
+   writes the player, `summary.md` and `run.json`.
+7. **The server lane is a plug-in.** Point `PROOF_TRAIL` at a module exporting
+   `readTrail({ baseUrl, traceIds, from, until })`. Rows are placed by trace id, then by a sibling
+   row of the same request, then by time (shifted by the server's `Date` header offset).
+
+## Use it as a package
+
+Every push to `main` is checked, built and published to the `release` branch, so another repo can
+depend on it and take updates by refreshing its lockfile:
+
+```sh
+pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn the same way
+```
+
+- `import { test, expect } from "proof-recipe"` gives the `proof` and `actors` fixtures.
+- Have your own fixtures that open browser contexts (personas, signed-in users)? Use the core:
+  `const told = narrator(testInfo, { origin })`, hand each context to `told.watch(name, context,
+  { shown })`, give the test `told.proof`, then `await told.hold()` before the contexts close and
+  `await told.finish(shownName)` after. Attach each recording as `<name>.webm`.
+- The reporter is `proof-recipe/reporter`. To fill the server lane from code, subclass it:
+  `export default class extends ProofReporter { constructor() { super({ trail: readTrail }); } }`.
+
+## Setup
+
+```sh
+# 1. copy this folder into your repo (e.g. apps/proof or e2e/proof), then
+npm install
+npx playwright install chromium      # skip if you already have a browser; or set PROOF_CHROMIUM
+npm run selftest                     # records a page of its own: checks recorder, reporter, player
+npm test                             # unit tests of the run data, placement and player
+```
+
+Then:
+
+1. **Sign-in.** Edit `flows/setup/sign-in.setup.ts` for your sign-in page and list your roles in
+   `signedIn` in `proof.config.ts`. Credentials come from the environment
+   (`PROOF_MEMBER_EMAIL`, `PROOF_MEMBER_PASSWORD`, …), never the repo. Use test accounts.
+2. **Deployments.** In `scripts/prove.ts`, `deployments` maps a name to an address (`local`
+   reads `PROOF_BASE_URL`/`PORT`, `staging` reads `PROOF_STAGING_URL`). Never prove against
+   production with real people's data.
+3. **First flow.** Copy `flows/web/member-updates-their-name.proof.ts` and replace its routes,
+   labels and texts. Prefer role and label locators so the steps read like the UI.
+4. **Run it:** `npm run prove -- member-updates-their-name --against staging`. It exits non-zero
+   if any flow failed, after writing the player.
+5. **Optional server lane.** Try it with the stand-in: `PROOF_TRAIL=examples/trail-fake.ts`.
+   For real rows either (a) build a staff-only, read-only, window-limited endpoint over your audit
+   log (`examples/server-trail.ts`) and use `examples/trail-http.ts`, or (b) if you run
+   OpenTelemetry/Sentry/Datadog, query spans by trace id there: they already read `traceparent`.
+6. **Tell your agent.** Paste `docs/agent-instructions.md` into AGENTS.md / CLAUDE.md.
+
+## Timeline rows from the test
+
+Where the server lane can't see something (another system, a job you trigger, a check in the
+database), the test puts it on the timeline itself, under the current step, marked as from the
+test (a dashed dot in the player):
+
+```ts
+const order = await proof.track("create_order", () => api.createOrder(cart), {
+  effect: "write",
+  result: (created) => ({ order: created.id }),
+});
+proof.note("email_sent", { to: "member", subject: "Your receipt" });
+```
+
+`track` times the call, records `done` or `failed` with the error's first line, returns the value
+and rethrows the error. `note` records a fact with optional details and an effect (`note` by
+default; `read` rows fold like the server's reads). Use them as a stand-in until the real system
+feeds the lane, and remove them once it does.
+
+## Writing a good proof
+
+- Happy path only unless asked. One user goal per file; the test title is the claim.
+- A step is what a person does ("Pay with the test card"); a check is what they see ("The
+  receipt is listed"). Put the exact account, order id or setting in a `hint`.
+- Wait on what the person waits on: `expect(async () => { await page.reload(); … }).toPass(…)`
+  for work that lands later (webhooks, jobs), with a hint saying why.
+- Several people in one flow: open each actor; the shown one is the video, the rest are clips.
+- Payment providers: use their test mode and test cards on a non-production deployment.
+- Native-only parts (push, camera, share sheet, in-app purchase) are stubbed or named in the
+  summary as not covered.
+
+## Delivering the proof
+
+Publish or attach `index.html`: it carries the recordings inside and plays from blob URLs, so it
+works on any static host, in a PR or CI artifact, as an email attachment or opened from disk. The reply about it is written from `summary.md`, never from memory of the run.
+
+## Gotchas
+
+- **Chromium and ffmpeg.** Recording needs the ffmpeg build that matches your Playwright
+  version. With a preinstalled browser set `PROOF_CHROMIUM` (its path) and, if needed,
+  `PLAYWRIGHT_BROWSERS_PATH`.
+- **`video` stays `off` in the config:** actors record their own contexts. Playwright's own `page`
+  fixture is not recorded; use `actors.open`.
+- **One worker.** Proofs run serially so holds and clocks are honest and shared test data doesn't
+  race.
+- **Cross-origin requests** are not stamped (only `baseURL`'s origin), so CORS is untouched.
+- **Clock skew.** Time placement has the 1 s resolution of the `Date` header and a ±5 s window;
+  trace ids are exact, so prefer them.
+- **Sessions on other origins.** An app served from another origin (e.g. a dev server) keeps its
+  own token; give its requests a trace by pointing it at the same `baseURL`.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `proof.config.ts` | Playwright config: projects per client, reporter, sign-in states |
+| `src/proof.ts` | The `test` with `proof` (step, hint, check, track, note) and `actors` fixtures: holds, video zero, traceparent |
+| `src/reporter.ts` | Copies videos, reads the lane, writes `index.html`, `summary.md`, `run.json` |
+| `src/player.ts` | The self-contained HTML player |
+| `src/place.ts` | Puts server rows under steps; server clock offset |
+| `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
+| `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |
+| `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (no app needed) |
+| `examples/` | Trail sources (HTTP, stand-in) and a server-side sketch |
+| `tests/` | Vitest unit tests |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
