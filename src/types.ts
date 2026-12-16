@@ -5,6 +5,10 @@ export interface ProofEvent {
   at: number;
   kind: ProofEventKind;
   text: string;
+  /** The runner's clock when the test said it, ISO 8601: the moment of its screenshot. */
+  takenAt?: string;
+  /** The shown page's screenshot at that moment, relative to the run folder (shots/…). */
+  shot?: string;
 }
 
 /** The trace id every request to the app carried during one step. */

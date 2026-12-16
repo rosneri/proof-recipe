@@ -8,6 +8,7 @@ import { clockOffset, placed } from "./place";
 import { inlined } from "./media";
 import { playerOf } from "./player";
 import { recordName } from "./proof";
+import { placedShots, shotsFolder } from "./shots";
 import { summaryOf } from "./summary";
 import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail } from "./types";
 
@@ -83,9 +84,16 @@ export default class ProofReporter implements Reporter {
     const project: string = test.parent.project()?.name ?? "unknown";
     if (project === "setup") return;
 
-    const record: ProofRecord = recordOf(result);
+    const recorded: ProofRecord = recordOf(result);
     const prefix = `${flowName(test.location.file)}-${project}-${this.ended.length + 1}`;
     mkdirSync(this.folder, { recursive: true });
+
+    const attached = new Map<string, string>();
+    for (const each of result.attachments) if (each.path) attached.set(each.name, each.path);
+    const shots = placedShots(recorded.events, attached, prefix);
+    if (shots.copies.length > 0) mkdirSync(join(this.folder, shotsFolder), { recursive: true });
+    for (const copy of shots.copies) copyFileSync(copy.from, join(this.folder, copy.to));
+    const record: ProofRecord = { ...recorded, events: shots.events };
 
     let video: string | undefined;
     const extraVideos: string[] = [];

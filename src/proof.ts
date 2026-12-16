@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold";
+import { shotName } from "./shots";
 import type { ProofEvent, ProofEventKind, ProofRecord, StepTrace, TrailRow } from "./types";
 
 export { expect } from "@playwright/test";
@@ -109,10 +110,29 @@ function sessionOf(
     return zero === undefined ? 0 : Math.max(0, (Date.now() - zero) / 1000);
   }
 
+  async function shoot(name: string): Promise<string | undefined> {
+    const page: Page | undefined = opened
+      .find((each) => each.name === shown)
+      ?.context.pages()
+      .filter((each) => !each.isClosed())
+      .at(-1);
+    if (!page) return undefined;
+    try {
+      const path: string = testInfo.outputPath(name);
+      await page.screenshot({ path, timeout: 2_000, caret: "initial" });
+      await testInfo.attach(name, { path, contentType: "image/png" });
+      return name;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function say(kind: ProofEventKind, text: string): Promise<void> {
     if (last !== undefined) await sleep(waitBeforeNext(Date.now() - last));
     last = Date.now();
-    events.push({ at: seconds(), kind, text });
+    const event: ProofEvent = { at: seconds(), kind, text, takenAt: new Date(last).toISOString() };
+    const shot: string | undefined = await shoot(shotName(events.length));
+    events.push(shot === undefined ? event : { ...event, shot });
   }
 
   async function stamped(route: Route): Promise<void> {

@@ -1,3 +1,4 @@
+import { placedShots, shotName } from "../src/shots";
 import { describe, expect, it } from "vitest";
 import { flowName, provenFlow, runFolderName } from "../src/folder";
 import { waitBeforeNext } from "../src/hold";
@@ -131,5 +132,26 @@ describe("placing server rows", () => {
   it("falls back to time, after the server clock's offset", () => {
     const rows = placed([{ at: "2026-01-01T10:00:02.000Z", name: "open" }], events, zeroAt, 1_000);
     expect(rows[0]?.step).toBe(0);
+  });
+});
+
+describe("the screenshots", () => {
+  it("move into the run folder under the flow's name, beside the moment they show", () => {
+    const placed = placedShots(
+      [
+        { at: 0.4, kind: "step", text: "Open the page", shot: shotName(0) },
+        { at: 1.1, kind: "check", text: "The heading shows", shot: shotName(1) },
+      ],
+      new Map([[shotName(0), "/tmp/results/proof-shot-001.png"]]),
+      "home-web-1",
+    );
+
+    expect(placed.events).toEqual([
+      { at: 0.4, kind: "step", text: "Open the page", shot: "shots/home-web-1-001.png" },
+      { at: 1.1, kind: "check", text: "The heading shows" },
+    ]);
+    expect(placed.copies).toEqual([
+      { from: "/tmp/results/proof-shot-001.png", to: "shots/home-web-1-001.png" },
+    ]);
   });
 });

@@ -9,7 +9,8 @@ mobile app that has a web build, such as Expo web or Flutter web).
 out/20260103-0905-staging/
   index.html     the player: one portable file with the videos (base64), timeline and lane inside
   summary.md     one line per flow: proved / failed at N s, steps, server actions
-  run.json       the run's data, for tools
+  run.json       the run's data, for tools: every step, hint and check with its time and screenshot
+  shots/         one PNG of the shown page per step, hint and check
 ```
 
 `index.html` plays on its own: send it, attach it, open it from disk. For a run too large for
