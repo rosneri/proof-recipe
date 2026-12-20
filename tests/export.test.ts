@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { exportNameOf, exportPageOf, framesOf } from "../src/export";
+import { provenFlow } from "../src/folder";
+import type { ProofEvent, ProvenFlow } from "../src/types";
+import { webmOf, type EncodedFrame } from "../src/webm";
+
+interface Element {
+  id: number;
+  start: number;
+  dataStart: number;
+  end: number;
+}
+
+function vint(bytes: Uint8Array, at: number, keepMarker: boolean): { value: number; length: number } {
+  const first = bytes[at] ?? 0;
+  let length = 1;
+  while (length <= 8 && !(first & (0x80 >> (length - 1)))) length += 1;
+  let value = keepMarker ? first : first & (0xff >> length);
+  for (let index = 1; index < length; index += 1) value = value * 256 + (bytes[at + index] ?? 0);
+  return { value, length };
+}
+
+/** The elements directly inside bytes[from, to). */
+function children(bytes: Uint8Array, from: number, to: number): Element[] {
+  const out: Element[] = [];
+  for (let at = from; at < to; ) {
+    const id = vint(bytes, at, true);
+    const size = vint(bytes, at + id.length, false);
+    const dataStart = at + id.length + size.length;
+    out.push({ id: id.value, start: at, dataStart, end: dataStart + size.value });
+    at = dataStart + size.value;
+  }
+  return out;
+}
+
+function uintOf(bytes: Uint8Array, element: Element): number {
+  let value = 0;
+  for (let at = element.dataStart; at < element.end; at += 1) value = value * 256 + (bytes[at] ?? 0);
+  return value;
+}
+
+const events: ProofEvent[] = [
+  { at: 0.2, kind: "step", text: "Open it" },
+  { at: 1, kind: "check", text: "It opened" },
+  { at: 2, kind: "step", text: "Close it" },
+];
+
+describe("framesOf", () => {
+  it("advances one recorded frame per exported frame away from checks", () => {
+    const times = framesOf([], 1, 25);
+    expect(times).toHaveLength(25);
+    expect(times[1]).toBeCloseTo(0.04);
+  });
+
+  it("plays at a quarter speed within half a second of a check, as the player does", () => {
+    const times = framesOf(events, 3, 25);
+    const slowed = times.filter((at) => Math.abs(at - 1) < 0.5).length;
+    expect(slowed).toBeGreaterThanOrEqual(97);
+    expect(slowed).toBeLessThanOrEqual(101);
+    expect(times.length).toBeGreaterThan(3 * 25 + 70);
+    expect(framesOf(events, 3, 25, false)).toHaveLength(75);
+  });
+});
+
+describe("webmOf", () => {
+  const frame = (index: number, key: boolean): EncodedFrame => ({
+    at: index * 40,
+    key,
+    data: Uint8Array.from([index, index, index]),
+  });
+  const frames = Array.from({ length: 120 }, (_, index) => frame(index, index % 50 === 0));
+  const bytes = webmOf({ codec: "V_VP9", width: 1920, height: 1080, fps: 25 }, frames);
+  const [header, segment] = children(bytes, 0, bytes.length);
+
+  it("writes an EBML header for webm and one segment", () => {
+    expect(header?.id).toBe(0x1a45dfa3);
+    expect(new TextDecoder().decode(bytes.subarray(header!.dataStart, header!.end))).toContain("webm");
+    expect(segment?.id).toBe(0x18538067);
+    expect(segment?.end).toBe(bytes.length);
+  });
+
+  it("starts a cluster on each key frame and points the cues and seek head at the right places", () => {
+    const top = children(bytes, segment!.dataStart, segment!.end);
+    const clusters = top.filter((element) => element.id === 0x1f43b675);
+    expect(clusters).toHaveLength(3);
+    const cues = top.find((element) => element.id === 0x1c53bb6b)!;
+    const positions = children(bytes, cues.dataStart, cues.end).map((point) => {
+      const [time, track] = children(bytes, point.dataStart, point.end);
+      const cluster = children(bytes, track!.dataStart, track!.end).find((element) => element.id === 0xf1)!;
+      return { time: uintOf(bytes, time!), at: uintOf(bytes, cluster) };
+    });
+    expect(positions.map((cue) => cue.time)).toEqual([0, 2000, 4000]);
+    expect(positions.map((cue) => cue.at + segment!.dataStart)).toEqual(clusters.map((cluster) => cluster.start));
+
+    const seekHead = top[0]!;
+    expect(seekHead.id).toBe(0x114d9b74);
+    const targets = children(bytes, seekHead.dataStart, seekHead.end).map((seek) => {
+      const [, position] = children(bytes, seek.dataStart, seek.end);
+      return children(bytes, segment!.dataStart + uintOf(bytes, position!), segment!.end)[0]?.id;
+    });
+    expect(targets).toEqual([0x1549a966, 0x1654ae6b, 0x1c53bb6b]);
+  });
+
+  it("refuses to start on a frame that is not a key frame", () => {
+    expect(() => webmOf({ codec: "V_VP9", width: 2, height: 2, fps: 25 }, [frame(0, false)])).toThrow();
+  });
+});
+
+describe("exportPageOf", () => {
+  const flow: ProvenFlow = provenFlow({
+    flow: "open-it",
+    title: "a visitor opens </script><b>it</b>",
+    project: "web",
+    passed: true,
+    error: undefined,
+    record: { shown: "visitor", actors: ["visitor"], traces: [], events },
+    video: "open-it-web-1-visitor.webm",
+    extraVideos: [],
+  });
+
+  it("carries the flow as data that cannot close its script", () => {
+    const html = exportPageOf(flow);
+    expect(html).not.toContain("</script><b>");
+    expect(html).toContain('"panel":true');
+    expect(exportPageOf(flow, { panel: false })).toContain('"panel":false');
+  });
+
+  it("names the export after the recording, under videos/", () => {
+    expect(exportNameOf(flow)).toBe("videos/open-it-web-1-visitor.webm");
+  });
+});

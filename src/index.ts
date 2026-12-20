@@ -40,3 +40,14 @@ export {
   type SeqItem,
 } from "./diagram.js";
 export { capturePage, type CaptureOptions } from "./capture.js";
+export {
+  exportFlow,
+  exportNameOf,
+  exportPageOf,
+  exportRun,
+  framesOf,
+  recordingOf,
+  type ExportOptions,
+  type ExportRunOptions,
+} from "./export.js";
+export { webmOf, type EncodedFrame, type WebmTrack } from "./webm.js";
