@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { flowName, provenFlow, runFolderName } from "./folder.js";
 import { clockOffset, placed } from "./place.js";
 import { pagesOf } from "./diagram.js";
+import { exportRun } from "./export.js";
 import { inlined, inlinedPages, inlinedShots } from "./media.js";
 import { playerOf } from "./player.js";
 import { recordName } from "./narrator.js";
@@ -53,6 +54,7 @@ export default class ProofReporter {
     root;
     trail;
     inline;
+    video;
     baseUrl = "";
     folder = "";
     constructor(options = {}) {
@@ -60,6 +62,7 @@ export default class ProofReporter {
         this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
         this.trail = options.trail ?? process.env.PROOF_TRAIL;
         this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
+        this.video = options.video ?? process.env.PROOF_VIDEO === "1";
     }
     onBegin(config) {
         const withUrl = config.projects.find((project) => project.use.baseURL);
@@ -119,6 +122,9 @@ export default class ProofReporter {
             startedAt: this.startedAt.toISOString(),
             flows: withForks(await this.withLanes()),
         };
+        // Before inlining, which removes the recordings from the folder.
+        if (this.video)
+            await this.exportVideos(run);
         const videos = this.inline ? inlined(this.folder, run.flows) : [];
         const pages = this.inline ? inlinedPages(this.folder, run.flows) : [];
         const pictured = run.flows.flatMap((flow) => pagesOf(flow).flatMap((lane) => lane.nodes.flatMap((node) => (node.shot ? [node.shot] : []))));
@@ -130,6 +136,26 @@ export default class ProofReporter {
     }
     printsToStdio() {
         return false;
+    }
+    async exportVideos(run) {
+        const { chromium } = await import("@playwright/test");
+        const executablePath = process.env.PROOF_CHROMIUM;
+        try {
+            const browser = await chromium.launch(executablePath ? { executablePath } : {});
+            try {
+                const written = await exportRun(browser, this.folder, run, {
+                    log: (line) => process.stdout.write(`Video export · ${line}\n`),
+                });
+                if (written.length)
+                    process.stdout.write(`Exported ${written.length} video${written.length === 1 ? "" : "s"} to ${join(this.folder, "videos")}\n`);
+            }
+            finally {
+                await browser.close();
+            }
+        }
+        catch (error) {
+            process.stderr.write(`The video export failed: ${String(error)}\n`);
+        }
     }
     async withLanes() {
         const flows = this.ended.map((each) => each.flow);

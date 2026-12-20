@@ -9,6 +9,8 @@ export interface ProofReporterOptions {
     against?: string;
     /** Put the recordings and HTML captures inside index.html so the file alone plays. Default: true. */
     inline?: boolean;
+    /** Also export each flow as a video with its steps, checks and server lane drawn on (videos/). Default: PROOF_VIDEO=1. */
+    video?: boolean;
 }
 export default class ProofReporter implements Reporter {
     private readonly startedAt;
@@ -17,6 +19,7 @@ export default class ProofReporter implements Reporter {
     private readonly root;
     private readonly trail;
     private readonly inline;
+    private readonly video;
     private baseUrl;
     private folder;
     constructor(options?: ProofReporterOptions);
@@ -24,5 +27,6 @@ export default class ProofReporter implements Reporter {
     onTestEnd(test: TestCase, result: TestResult): void;
     onEnd(): Promise<void>;
     printsToStdio(): boolean;
+    private exportVideos;
     private withLanes;
 }

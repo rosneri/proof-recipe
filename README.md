@@ -12,6 +12,7 @@ out/20260103-0905-staging/
   run.json       the run's data, for tools: every step, hint and check with its time and screenshot, and every page visited
   shots/         one PNG of the shown page per step, hint and check
   snaps/         the shown page as HTML at chosen moments (the failing check, by default)
+  videos/        with PROOF_VIDEO=1 or `npm run export`: each flow as one video with its story drawn on
 ```
 
 `index.html` plays on its own: send it, attach it, open it from disk. For a run too large for
@@ -140,6 +141,33 @@ timeline rows and corner label, and "Slow down at selected severities" slows pla
 around those. Critical marks are taller and minor ones shorter. A failed check always stays
 visible and slows playback, whatever its severity.
 
+## Exporting a proof as a video
+
+For a place that takes a video but not a page (Slack, a ticket, a slide), export each flow as one
+`.webm` with its story drawn on: the recording, the latest check (or failure) captioned over it,
+a side panel with the steps (done ✓, current, failed ✕), the failure's message and what the
+server did in the current step, and a timeline with every mark and the playhead along the
+bottom. It slows to a quarter speed around each check, as the player does.
+
+```sh
+PROOF_VIDEO=1 npm run prove -- member-updates-their-name   # export as part of the run
+npm run export                                             # or afterwards, from the newest run in out/
+npm run export -- out/20260103-0905-staging --failed --size 1280x720 --no-panel
+```
+
+Options: `--flow <text>` (only flows whose name or title contains it), `--failed`, `--no-panel`
+(captions and timeline only), `--no-slow`, `--size WxH` (default 1920x1080; the layout scales with
+the height) and `--fps` (default 25). From code: `exportRun(browser, folder, run, options)` or
+`exportFlow(browser, flow, recording, options)` from `proof-recipe/export`, or
+`new ProofReporter({ video: true })`.
+
+It needs no ffmpeg. Chromium opens an export layout of the flow, seeks the recording one frame at
+a time and screenshots it, and WebCodecs in the same browser encodes VP9, which `src/webm.ts`
+writes as a seekable WebM. Pages film separate parts at once (one per core, up to four), so a
+flow takes about its own length to export on four cores. The output is WebM only: it plays in
+Chrome, Firefox, Edge, Slack and GitHub; convert it if you need MP4 for Safari or PowerPoint. Only
+the shown actor's recording is exported.
+
 ## The page as HTML
 
 A screenshot shows the page; an HTML capture lets you read it: select and search its text, see
@@ -252,12 +280,14 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/proof.ts` | The `test` with `proof` (step, hint, check, snapshot, track, note) and `actors` fixtures: holds, video zero, traceparent; `variations()` |
 | `src/reporter.ts` | Copies videos, reads the lane, writes `index.html`, `summary.md`, `run.json` |
 | `src/player.ts` | The self-contained HTML player |
+| `src/export.ts`, `src/webm.ts` | The video export: export layout, frame stepping, WebCodecs, WebM muxer |
 | `src/capture.ts` | The page as one HTML file, with photos for what HTML can't hold |
 | `src/place.ts` | Puts server rows under steps; server clock offset |
 | `src/diagram.ts` | Each flow's sequence diagram and page map: data, Mermaid and SVG |
 | `src/scenarios.ts` | Groups the variations of a claim and finds where they fork |
 | `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
 | `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |
+| `scripts/export.ts` | `npm run export`: exports a run folder's flows as videos |
 | `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (no app needed) |
 | `examples/` | Trail sources (HTTP, stand-in) and a server-side sketch |
 | `tests/` | Vitest unit tests |

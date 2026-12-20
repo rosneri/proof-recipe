@@ -17,6 +17,10 @@
       "types": "./dist/player.d.ts",
       "default": "./dist/player.js"
     },
+    "./export": {
+      "types": "./dist/export.d.ts",
+      "default": "./dist/export.js"
+    },
     "./summary": {
       "types": "./dist/summary.d.ts",
       "default": "./dist/summary.js"

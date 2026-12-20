@@ -5,3 +5,5 @@ export { descriptionOf, forkOf, paramsOf, shownOf, withForks } from "./scenarios
 export { minimumHold, tailHold, waitBeforeNext } from "./hold.js";
 export { mermaidOf, pagesMermaid, pagesOf, pagesSvg, routeOf, sequenceMermaid, sequenceOf, sequenceSvg, } from "./diagram.js";
 export { capturePage } from "./capture.js";
+export { exportFlow, exportNameOf, exportPageOf, exportRun, framesOf, recordingOf, } from "./export.js";
+export { webmOf } from "./webm.js";
