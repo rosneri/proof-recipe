@@ -114,6 +114,12 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .said{font-size:12.5px;padding:0 8px;color:var(--ok)}.said.fail{color:var(--bad)}
 .same{color:var(--mute)}.said.same{color:var(--mute)}
 .fork{font-size:12px;color:var(--ink);font-weight:600;padding-top:2px}
+.fork-box{margin-bottom:6px;border:1px dashed var(--line);border-radius:10px;padding:6px}
+.fork-box .fork{padding:2px 4px 6px}
+.var{margin-bottom:4px}.var>.head{background:none;border:1px solid var(--line)}.var.mine>.head{background:var(--row)}
+.var .dot{margin-inline-end:2px}.var>.head .n{margin-inline-start:6px}
+.var.mine .vbody{display:none;padding-top:6px}.var.mine.open .vbody{display:block}
+.var:not(.mine)>.head .chev,.var.mine:not(.open)>.head .chev{transform:rotate(-90deg)}
 .variation{padding:0}.variation h3{font-size:16px;margin:0 0 4px}
 .focusbar{display:none;position:sticky;top:0;z-index:5;align-items:center;gap:10px;padding:8px max(4vw,16px);background:var(--panel);border-bottom:1px solid var(--line)}
 .focusbar .what{flex:1;text-align:center;font-weight:500}
@@ -147,7 +153,7 @@ function seconds(value) {
 }
 const verdicts = document.getElementById("verdicts");
 const flows = document.getElementById("flows");
-function flowSection(flow, number, inGroup) {
+function flowSection(flow, number, inGroup, group) {
   const section = document.createElement("section");
   section.id = "flow-" + number;
   if (inGroup) section.className = "variation";
@@ -253,10 +259,38 @@ function flowSection(flow, number, inGroup) {
     node.addEventListener("click", () => node.classList.toggle("open"));
     return node;
   }
+  let branch = null;
   function draw() {
     list.replaceChildren();
     evNodes.length = 0;
+    branch = null;
+    let into = list;
     steps.forEach((step, at) => {
+      if (group && step.title && flow.scenario && flow.scenario.forksAt === steps.slice(0, at + 1).filter((each) => each.title).length - 1) {
+        branch = { at: step.at, node: document.createElement("div"), open: null };
+        branch.node.className = "fork-box";
+        branch.node.append(text("div", "Variations fork here", "fork"));
+        group.flows.forEach((other, index) => {
+          const params = paramsText(other.scenario);
+          const mine = index === group.index;
+          const item = document.createElement("div");
+          item.className = "var" + (mine ? " mine" : "");
+          const label = document.createElement("button");
+          label.type = "button";
+          label.className = "head";
+          label.append(text("span", "▾", "chev"), dot(other), document.createTextNode(other.scenario.name), text("span", params, "n"), text("span", mine ? "this one" : "show", "t"));
+          label.addEventListener("click", () => {
+            if (!mine) { group.pick(index); return; }
+            branch.open = !(branch.open === null ? video.currentTime >= branch.at : branch.open);
+            paint();
+          });
+          item.append(label);
+          if (mine) { branch.body = document.createElement("div"); branch.body.className = "vbody"; item.append(branch.body); branch.item = item; }
+          branch.node.append(item);
+        });
+        list.append(branch.node);
+        into = branch.body;
+      }
       const box = document.createElement("div");
       box.className = "step" + (folded.has(at) ? " closed" : "");
       const rows = flow.trail.filter((entry) => entry.step === at);
@@ -301,7 +335,7 @@ function flowSection(flow, number, inGroup) {
       }
       box.append(head, body);
       step.box = box;
-      list.append(box);
+      into.append(box);
     });
     last = -2;
     paint();
@@ -369,6 +403,7 @@ function flowSection(flow, number, inGroup) {
     });
     evNodes.forEach((node) => node.classList.toggle("on", Number(node.dataset.at) <= time));
     scrub.value = String(time);
+    if (branch) branch.item.classList.toggle("open", branch.open === null ? time >= branch.at : branch.open);
     clock.textContent = when(time);
     const current = shown().filter((event) => event.at <= time).pop();
     overlay.hidden = !options.overlay || !current;
@@ -665,7 +700,7 @@ function groupSection(item) {
   item.flows.forEach((flow, at) => {
     tab(flow.scenario.name, flow);
     compare.append(column(flow, forksAt, () => pick(at + 1)));
-    const view = flowSection(flow, item.numbers[at], true);
+    const view = flowSection(flow, item.numbers[at], true, { flows: item.flows, index: at, pick: (to) => pick(to + 1) });
     const params = paramsText(flow.scenario);
     if (params) view.querySelector("p").textContent += " · " + params;
     views.push(view);
