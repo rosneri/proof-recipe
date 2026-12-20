@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import { flowName, provenFlow, runFolderName } from "./folder.js";
 import { clockOffset, placed } from "./place.js";
 import { pagesOf } from "./diagram.js";
+import { exportRun } from "./export.js";
 import { inlined, inlinedPages, inlinedShots } from "./media.js";
 import { playerOf } from "./player.js";
 import { recordName } from "./narrator.js";
@@ -31,6 +32,8 @@ export interface ProofReporterOptions {
   against?: string;
   /** Put the recordings and HTML captures inside index.html so the file alone plays. Default: true. */
   inline?: boolean;
+  /** Also export each flow as a video with its steps, checks and server lane drawn on (videos/). Default: PROOF_VIDEO=1. */
+  video?: boolean;
 }
 
 interface Ended {
@@ -80,6 +83,7 @@ export default class ProofReporter implements Reporter {
   private readonly root: string;
   private readonly trail: string | ReadTrail | undefined;
   private readonly inline: boolean;
+  private readonly video: boolean;
   private baseUrl = "";
   private folder = "";
 
@@ -88,6 +92,7 @@ export default class ProofReporter implements Reporter {
     this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
     this.trail = options.trail ?? process.env.PROOF_TRAIL;
     this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
+    this.video = options.video ?? process.env.PROOF_VIDEO === "1";
   }
 
   onBegin(config: FullConfig): void {
@@ -149,6 +154,8 @@ export default class ProofReporter implements Reporter {
       flows: withForks(await this.withLanes()),
     };
 
+    // Before inlining, which removes the recordings from the folder.
+    if (this.video) await this.exportVideos(run);
     const videos = this.inline ? inlined(this.folder, run.flows) : [];
     const pages = this.inline ? inlinedPages(this.folder, run.flows) : [];
     const pictured: string[] = run.flows.flatMap((flow) =>
@@ -163,6 +170,24 @@ export default class ProofReporter implements Reporter {
 
   printsToStdio(): boolean {
     return false;
+  }
+
+  private async exportVideos(run: ProofRun): Promise<void> {
+    const { chromium } = await import("@playwright/test");
+    const executablePath: string | undefined = process.env.PROOF_CHROMIUM;
+    try {
+      const browser = await chromium.launch(executablePath ? { executablePath } : {});
+      try {
+        const written = await exportRun(browser, this.folder, run, {
+          log: (line) => process.stdout.write(`Video export · ${line}\n`),
+        });
+        if (written.length) process.stdout.write(`Exported ${written.length} video${written.length === 1 ? "" : "s"} to ${join(this.folder, "videos")}\n`);
+      } finally {
+        await browser.close();
+      }
+    } catch (error) {
+      process.stderr.write(`The video export failed: ${String(error)}\n`);
+    }
   }
 
   private async withLanes(): Promise<ProvenFlow[]> {

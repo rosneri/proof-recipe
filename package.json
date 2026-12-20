@@ -18,6 +18,10 @@
       "types": "./dist/player.d.ts",
       "default": "./dist/player.js"
     },
+    "./export": {
+      "types": "./dist/export.d.ts",
+      "default": "./dist/export.js"
+    },
     "./summary": {
       "types": "./dist/summary.d.ts",
       "default": "./dist/summary.js"
@@ -31,6 +35,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prove": "tsx scripts/prove.ts",
+    "export": "tsx scripts/export.ts",
     "selftest": "tsx scripts/prove.ts held-steps counter-variations evidence-pages two-people phone --project selftest && tsx scripts/check-player.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
