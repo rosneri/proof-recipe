@@ -1,4 +1,10 @@
-import type { FullConfig, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
+import type {
+  FullConfig,
+  Reporter,
+  Suite,
+  TestCase,
+  TestResult,
+} from "@playwright/test/reporter";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
@@ -10,6 +16,7 @@ import { inlined, inlinedShots } from "./media.js";
 import { playerOf } from "./player.js";
 import { recordName } from "./narrator.js";
 import { placedShots, shotsFolder } from "./shots.js";
+import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
 import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail } from "./types.js";
 
@@ -51,6 +58,13 @@ function recordOf(result: TestResult): ProofRecord {
   return JSON.parse(attached.body.toString("utf8")) as ProofRecord;
 }
 
+/** The spec file a test is written in (a test made by `variations()` is located in this package). */
+function specFileOf(test: TestCase): string {
+  let suite: Suite | undefined = test.parent;
+  while (suite && suite.type !== "file") suite = suite.parent;
+  return suite?.location?.file ?? test.location.file;
+}
+
 async function trailReader(path: string | ReadTrail | undefined): Promise<ReadTrail | undefined> {
   if (typeof path === "function") return path;
   if (!path) return undefined;
@@ -87,7 +101,7 @@ export default class ProofReporter implements Reporter {
     if (project === "setup") return;
 
     const recorded: ProofRecord = recordOf(result);
-    const prefix = `${flowName(test.location.file)}-${project}-${this.ended.length + 1}`;
+    const prefix = `${flowName(specFileOf(test))}-${project}-${this.ended.length + 1}`;
     mkdirSync(this.folder, { recursive: true });
 
     const attached = new Map<string, string>();
@@ -110,8 +124,8 @@ export default class ProofReporter implements Reporter {
     this.ended.push({
       record,
       flow: provenFlow({
-        flow: flowName(test.location.file),
-        title: test.title,
+        flow: flowName(specFileOf(test)),
+        title: record.scenario ? `${record.scenario.group} › ${record.scenario.name}` : test.title,
         project,
         passed: result.status === "passed",
         error: result.error?.message?.split("\n").find((line) => line.trim() !== "")?.trim(),
@@ -130,7 +144,7 @@ export default class ProofReporter implements Reporter {
       baseUrl: this.baseUrl,
       commit: commitOf(),
       startedAt: this.startedAt.toISOString(),
-      flows: await this.withLanes(),
+      flows: withForks(await this.withLanes()),
     };
 
     const videos = this.inline ? inlined(this.folder, run.flows) : [];

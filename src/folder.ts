@@ -43,6 +43,7 @@ export function provenFlow(ending: Ending): ProvenFlow {
     actors: ending.record.actors,
     shown: ending.record.shown,
     visits: ending.record.visits ?? [],
+    ...(ending.record.scenario && { scenario: ending.record.scenario }),
   };
   if (ending.passed) return flow;
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { flowName, provenFlow, runFolderName } from "../src/folder";
 import { waitBeforeNext } from "../src/hold";
 import { placed } from "../src/place";
+import { forkOf, paramsOf, shownOf, withForks } from "../src/scenarios";
 import { playerOf } from "../src/player";
 import { summaryOf } from "../src/summary";
 import type { ProofRun, ProvenFlow } from "../src/types";
@@ -83,6 +84,12 @@ describe("the player and summary", () => {
     expect(playerOf(run)).toContain("Proved 1 of 2 flows");
     expect(summaryOf(run)).toContain("failed at 1.2 s: expected 2, got 1");
   });
+  it("draws its own timeline with marks, instead of the browser's video controls", () => {
+    const html = playerOf(run);
+    expect(html).not.toContain("video.controls = true;");
+    expect(html).toContain('className = "mk "');
+    expect(html).toContain('"ArrowLeft"');
+  });
 });
 
 describe("rows the test adds", () => {
@@ -153,5 +160,66 @@ describe("the screenshots", () => {
     expect(placed.copies).toEqual([
       { from: "/tmp/results/proof-shot-001.png", to: "shots/home-web-1-001.png" },
     ]);
+  });
+});
+
+describe("variations of one claim", () => {
+  function variation(name: string, steps: string[], passed = true): ProvenFlow {
+    return provenFlow({
+      flow: "member-pays",
+      title: `a member pays › ${name}`,
+      project: "web",
+      passed,
+      error: passed ? undefined : "declined",
+      record: {
+        shown: "member",
+        actors: ["member"],
+        traces: [],
+        scenario: { group: "a member pays", name, params: { method: name } },
+        events: steps.map((text, at) => ({ at, kind: "step" as const, text })),
+      },
+      video: undefined,
+      extraVideos: [],
+    });
+  }
+  const card = variation("card", ["Open plans", "Choose Pro", "Pay by card"]);
+  const paypal = variation("paypal", ["Open plans", "Choose Pro", "Pay with PayPal"], false);
+
+  it("turn a table entry into text to show", () => {
+    expect(paramsOf({ method: "card", tries: 2, nested: { a: 1 }, none: null })).toEqual({
+      method: "card",
+      tries: "2",
+    });
+    expect(paramsOf("paypal")).toEqual({ value: "paypal" });
+    expect(paramsOf({})).toBeUndefined();
+  });
+
+  it("fork at the first step they don't share", () => {
+    expect(forkOf([card, paypal])).toBe(2);
+    expect(forkOf([card, variation("again", ["Open plans", "Choose Pro", "Pay by card"])])).toBeUndefined();
+    expect(forkOf([card, variation("short", ["Open plans"])])).toBe(1);
+    expect(forkOf([card])).toBeUndefined();
+  });
+
+  it("are shown together where the first ran, and marked with the fork", () => {
+    const flows = withForks([card, proved, paypal]);
+    expect(flows.map((flow) => flow.scenario?.forksAt)).toEqual([2, undefined, 2]);
+    const shown = shownOf(flows);
+    expect(shown.map((each) => ("group" in each ? each.flows.length : each.flow.title))).toEqual([
+      2,
+      "a visitor opens the home page",
+    ]);
+  });
+
+  it("are summarised under their claim", () => {
+    const text = summaryOf({ ...run, flows: withForks([card, paypal]) });
+    expect(text).toContain("- **a member pays** (web): 1 of 2 variations proved, forking at step 3.");
+    expect(text).toContain("  - **card** (web): proved, 3 steps");
+    expect(text).toContain("  - **paypal** (web): failed");
+  });
+
+  it("are kept apart when they come from different files", () => {
+    const other: ProvenFlow = { ...card, flow: "other-file" };
+    expect(shownOf([card, other])).toHaveLength(2);
   });
 });

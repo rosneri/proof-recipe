@@ -18,7 +18,8 @@ one file, `PROOF_INLINE=0` keeps the `.webm` recordings beside it instead.
 
 ## How it works
 
-1. **A proof is a Playwright test** in `flows/<project>/<name>.proof.ts`, one test per file. It
+1. **A proof is a Playwright test** in `flows/<project>/<name>.proof.ts`, one claim per file
+   (one test, or one test per variation with `variations()`). It
    narrates itself with three calls: `proof.step("…")`, `proof.hint("…")` and
    `proof.check("…", expect(…))`.
 2. **Holds make the video readable.** Each call waits until the previous one has been on screen
@@ -119,9 +120,55 @@ and rethrows the error. `note` records a fact with optional details and an effec
 default; `read` rows fold like the server's reads). Use them as a stand-in until the real system
 feeds the lane, and remove them once it does.
 
+## Watching a proof
+
+Each flow's video has its own timeline. Every check is a mark on it (green when it passed, amber
+for the one that failed), and steps and hints can be marked too. Hover a mark to see the check,
+its time and frame, and the screenshot taken when it passed; click it to stop on that frame.
+With the player focused, ← and → jump between marks, Shift+← and Shift+→ step one frame, and
+Space plays or pauses. The current check stays in the video's corner (switch it off with "Check
+on the video"), and "Slow down at checks" plays at a quarter of the speed around each check. The
+player remembers both switches in that browser.
+
+## Scenarios and variations of one proof
+
+When one claim has several versions (pay by card, with PayPal, with a declined card), write it
+once with `variations()`. Each entry of the table becomes its own test with its own video, and the
+body gets the entry as `variant`:
+
+```ts
+import { expect, variations } from "proof-recipe";
+
+variations("a member pays for the Pro plan", {
+  card: { method: "card", number: "4242 4242 4242 4242" },
+  paypal: { method: "paypal" },
+  declined: { method: "card", number: "4000 0000 0000 0002", ends: "declined" },
+}, async ({ actors, proof, variant }) => {
+  const member = await actors.open("member");
+  await proof.step("Choose Pro");
+  // …
+  await proof.step(`Pay with ${variant.method}`);
+  // …
+});
+```
+
+- The tests are titled `<claim> › <name>`, so `--grep paypal` runs one.
+- `run.json` gives each one a `scenario`: its `group` (the claim), `name`, `params` (the entry's
+  simple fields as text) and `forksAt`, the first step (from 0) whose text differs between the
+  variations. Word shared steps the same in every variation so the fork lands where it really is.
+- The player shows the claim once, with a tab per variation and a **Compare all** view: one
+  column per variation with its steps lined up, the shared ones greyed, the fork marked, and the
+  last screenshot (shown when `shots/` sits beside `index.html`). `summary.md` puts the variations
+  under their claim: `2 of 3 variations proved, forking at step 3`.
+- An unhappy variation proves what the person sees ("A clear decline shows"), so it is still
+  "proved" when the app behaves.
+- Prefer your own loop? `test.use({ scenario: { group, name, params } })` in a `test.describe`
+  groups tests the same way.
+
 ## Writing a good proof
 
-- Happy path only unless asked. One user goal per file; the test title is the claim.
+- Happy path only unless asked. One user goal per file; the test title is the claim. Versions of
+  the same goal (another payment method, an expected refusal) are `variations()` of it.
 - A step is what a person does ("Pay with the test card"); a check is what they see ("The
   receipt is listed"). Put the exact account, order id or setting in a `hint`.
 - Wait on what the person waits on: `expect(async () => { await page.reload(); … }).toPass(…)`
@@ -156,11 +203,12 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | Path | What it is |
 | --- | --- |
 | `proof.config.ts` | Playwright config: projects per client, reporter, sign-in states |
-| `src/proof.ts` | The `test` with `proof` (step, hint, check, track, note) and `actors` fixtures: holds, video zero, traceparent |
+| `src/proof.ts` | The `test` with `proof` (step, hint, check, track, note) and `actors` fixtures: holds, video zero, traceparent; `variations()` |
 | `src/reporter.ts` | Copies videos, reads the lane, writes `index.html`, `summary.md`, `run.json` |
 | `src/player.ts` | The self-contained HTML player |
 | `src/place.ts` | Puts server rows under steps; server clock offset |
 | `src/diagram.ts` | Each flow's sequence diagram and page map: data, Mermaid and SVG |
+| `src/scenarios.ts` | Groups the variations of a claim and finds where they fork |
 | `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
 | `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |
 | `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (no app needed) |

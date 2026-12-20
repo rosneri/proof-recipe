@@ -152,3 +152,12 @@ describe("the diagrams in the run's files", () => {
     expect(html).not.toMatch(/id="diagrams">[^<]*<svg/);
   });
 });
+
+describe("the player's script", () => {
+  it("parses, with the diagrams beside the rest of the player", () => {
+    const run = { against: "local", baseUrl: app, commit: "abc", startedAt: at(0), flows: [bought] };
+    const html = playerOf(run);
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? "");
+    for (const script of scripts) expect(() => new Function(script)).not.toThrow();
+  });
+});
