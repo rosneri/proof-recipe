@@ -760,7 +760,11 @@ function showProof(next) {
   window.scrollTo(0, 0);
   // The old player is hidden now, so focus would be lost: put it on the new one so the arrows work at once.
   const shownPlayer = [...proof.section.querySelectorAll(".player")].find((each) => each.offsetParent !== null);
-  if (shownPlayer) shownPlayer.focus({ preventScroll: true });
+  if (shownPlayer) {
+    shownPlayer.focus({ preventScroll: true });
+    const start = shownPlayer.querySelector("video");
+    if (start) { start.currentTime = 0; start.dispatchEvent(new Event("seeked")); }
+  }
 }
 function setFocus(on) {
   focusMode = on && proofs.length > 0;
