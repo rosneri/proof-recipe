@@ -165,7 +165,7 @@ a small page; the proof's hold covers it.
 
 In the player, a mark with a capture says so in its tooltip, and its row in the timeline has an
 HTML tag. Stop on that moment (click the mark, or ← and →) and the capture replaces the video
-frame, scaled to fit, with the check overlay still on top; "Video" shows the frame again, "Open"
+frame (only while stopped on the mark: not while the video plays, nor a few frames after it), scaled to fit, with the check overlay still on top; "Video" shows the frame again, "Open"
 opens the capture in its own tab, and "Page as HTML when stopped" turns it off. Hover and focus
 states, animations mid-way and closed shadow roots are not kept: the element that had focus gets
 a blue outline instead, and animations show their resting state.
