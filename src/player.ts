@@ -414,7 +414,17 @@ function flowSection(flow, number, inGroup) {
       });
     } catch {}
   }
-  page.addEventListener("load", restore);
+  function forwardKeys() {
+    // Keys pressed inside the page belong to the player too, so arrows keep working after a click or scroll in it.
+    try {
+      page.contentDocument.addEventListener("keydown", (key) => {
+        const forwarded = new KeyboardEvent("keydown", { key: key.key, shiftKey: key.shiftKey, bubbles: true, cancelable: true });
+        player.dispatchEvent(forwarded);
+        if (forwarded.defaultPrevented) key.preventDefault();
+      });
+    } catch {}
+  }
+  page.addEventListener("load", () => { restore(); forwardKeys(); });
   function showPage(event) {
     const on = event !== null;
     screen.classList.toggle("html", on);
