@@ -758,6 +758,9 @@ function showProof(next) {
   if (proof.variation !== undefined) proof.section.pickVariation(proof.variation);
   document.getElementById("focuswhat").textContent = proof.title + " (" + (at + 1) + " of " + proofs.length + ")";
   window.scrollTo(0, 0);
+  // The old player is hidden now, so focus would be lost: put it on the new one so the arrows work at once.
+  const shownPlayer = [...proof.section.querySelectorAll(".player")].find((each) => each.offsetParent !== null);
+  if (shownPlayer) shownPlayer.focus({ preventScroll: true });
 }
 function setFocus(on) {
   focusMode = on && proofs.length > 0;
