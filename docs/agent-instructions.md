@@ -8,3 +8,7 @@
   and reply from its `summary.md`, never from memory of the run. Happy path only unless asked.
   Never run it as part of a check or a commit hook. When asked for several versions of one flow
   (another payment method, a refusal), write them as `variations()` of one proof in that file.
+
+- **Changing proof-recipe itself:** every new feature or changed behaviour also edits the
+  self-test (`flows/selftest/`, run by `npm run selftest`) so it exercises that feature, and
+  the README's selftest line stays true. A feature with no self-test coverage is not done.
