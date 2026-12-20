@@ -411,7 +411,8 @@ function flowSection(flow, number, inGroup, group) {
     const said = flow.events.filter((event) => event.at <= time).pop();
     caption.replaceChildren();
     if (said) caption.append(text("b", said.kind), document.createTextNode(said.text));
-    showPage(video.paused && options.html && !peek && said && said.html ? said : null);
+    // The page replaces the video only when stopped on its mark (within a frame and a half of it), never while playing or paused somewhere after it.
+    showPage(video.paused && options.html && !peek && said && said.html && time - said.at < 1.5 / 25 ? said : null);
     if (now !== last && now >= 0) {
       last = now;
       const box = steps[now].box;
@@ -433,7 +434,7 @@ function flowSection(flow, number, inGroup, group) {
   const options = { overlay: remembered("overlay", true), slow: remembered("slow", true), html: remembered("html", true) };
   let peek = false;
   let pageFile = null;
-  const pageStyle = "<style>*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}[data-proof-photo]{outline:2px dashed #d6127e;outline-offset:-2px}[data-proof-focus]{outline:2px solid #4c9ffe!important;outline-offset:1px}</style>";
+  const pageStyle = "<style>html{background:#fff}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}[data-proof-photo]{outline:2px dashed #d6127e;outline-offset:-2px}[data-proof-focus]{outline:2px solid #4c9ffe!important;outline-offset:1px}</style>";
   function viewportOf(file) {
     const found = /data-proof-viewport="(\\d+)x(\\d+)"/.exec(pages[file] || "");
     if (found) return [Number(found[1]), Number(found[2])];
