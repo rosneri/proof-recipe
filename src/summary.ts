@@ -1,6 +1,7 @@
+import { shownOf, type Shown } from "./scenarios.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
 
-function lineOf(flow: ProvenFlow): string {
+function lineOf(flow: ProvenFlow, title: string = flow.title): string {
   const steps: number = flow.events.filter((event) => event.kind === "step").length;
   const fromTest: number = flow.trail.filter((row) => row.source === "test").length;
   const serverRows: number = flow.trail.length - fromTest;
@@ -8,10 +9,22 @@ function lineOf(flow: ProvenFlow): string {
     (flow.trailRead ? `${serverRows} server actions` : "server not read") +
     (fromTest > 0 ? `, ${fromTest} noted by the test` : "");
   if (flow.verdict === "proved") {
-    return `- **${flow.title}** (${flow.project}): proved, ${steps} steps, ${server}.`;
+    return `- **${title}** (${flow.project}): proved, ${steps} steps, ${server}.`;
   }
   const where: string = flow.failedAt === undefined ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
-  return `- **${flow.title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.`;
+  return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.`;
+}
+
+function linesOf(shown: Shown): string[] {
+  if ("flow" in shown) return [lineOf(shown.flow)];
+  const proved: number = shown.flows.filter((flow) => flow.verdict === "proved").length;
+  const first: ProvenFlow | undefined = shown.flows[0];
+  const forksAt: number | undefined = first?.scenario?.forksAt;
+  const fork: string = forksAt === undefined ? "" : `, forking at step ${forksAt + 1}`;
+  return [
+    `- **${shown.group}** (${first?.project ?? "unknown"}): ${proved} of ${shown.flows.length} variations proved${fork}.`,
+    ...shown.flows.map((flow) => `  ${lineOf(flow, flow.scenario?.name ?? flow.title)}`),
+  ];
 }
 
 /** The text an agent replies from: never from its memory of the run. */
@@ -22,7 +35,7 @@ export function summaryOf(run: ProofRun): string {
     "",
     `Proved ${proved} of ${run.flows.length} flows against ${run.against} (${run.baseUrl}), commit ${run.commit}.`,
     "",
-    ...run.flows.map(lineOf),
+    ...shownOf(run.flows).flatMap(linesOf),
     "",
   ].join("\n");
 }

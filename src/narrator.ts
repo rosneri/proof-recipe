@@ -3,7 +3,14 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { shotName } from "./shots.js";
-import type { ProofEvent, ProofEventKind, ProofRecord, StepTrace, TrailRow } from "./types.js";
+import type {
+  ProofEvent,
+  ProofEventKind,
+  ProofRecord,
+  Scenario,
+  StepTrace,
+  TrailRow,
+} from "./types.js";
 
 /** The attachment the narrator writes its record to, read by the reporter. */
 export const recordName = "proof.json";
@@ -38,6 +45,8 @@ export interface NarratorOptions {
   origin?: string;
   /** Screenshot the shown page at each step, hint and check. Default: true. */
   screenshots?: boolean;
+  /** The variation of a claim this test is, written into the record for the reporter. */
+  scenario?: Scenario;
 }
 
 /**
@@ -198,6 +207,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   async function finish(shown: string): Promise<ProofRecord> {
     const record: ProofRecord = {
       shown,
+      ...(options.scenario && { scenario: options.scenario }),
       events: [...events],
       ...(zero !== undefined && { zeroAt: zero }),
       endedAt: Date.now(),
