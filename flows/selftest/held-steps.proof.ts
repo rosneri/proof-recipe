@@ -6,6 +6,9 @@ const site = "https://selftest.invalid";
 const pages: Record<string, string> = {
   "/steps": `<h1>Steps</h1><p id="count">0</p>
 <button onclick="count.textContent = Number(count.textContent) + 1">Add one</button>
+<canvas id="drawn" width="120" height="40"></canvas>
+<iframe srcdoc="<p style='font:16px system-ui'>Inside a frame</p>" width="240" height="60"></iframe>
+<script>const c = drawn.getContext("webgl"); c.clearColor(0.2, 0.6, 0.3, 1); c.clear(c.COLOR_BUFFER_BIT);</script>
 <a href="/go-to-done">Finish</a>`,
   "/done": "<h1>Done</h1>",
   "/watch": "<h1>Watching</h1>",
@@ -40,6 +43,8 @@ test("the recorder holds each step and the player can seek to it", async ({ acto
     effect: "read",
     result: (count) => ({ count: count ?? "" }),
   });
+
+  await proof.snapshot("The page with one, as HTML (the WebGL canvas comes back as a photo)");
 
   await proof.step("Press it again");
   await visitor.getByRole("button", { name: "Add one" }).click();

@@ -11,6 +11,7 @@ export {
 export {
   narrator,
   recordName,
+  type HtmlMoments,
   type Narrator,
   type NarratorOptions,
   type Proof,
@@ -37,3 +38,4 @@ export {
   type SeqBand,
   type SeqItem,
 } from "./diagram.js";
+export { capturePage, type CaptureOptions } from "./capture.js";

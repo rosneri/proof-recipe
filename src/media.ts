@@ -33,3 +33,22 @@ export function inlinedShots(folder: string, shots: string[]): Record<string, st
   }
   return out;
 }
+
+export interface InlinedPage {
+  file: string;
+  html: string;
+}
+
+/** Reads each HTML capture into the player and leaves the files beside it for opening on their own. */
+export function inlinedPages(folder: string, flows: ProvenFlow[]): InlinedPage[] {
+  const files: string[] = [
+    ...new Set(flows.flatMap((flow) => flow.events.flatMap((event) => (event.html ? [event.html] : [])))),
+  ];
+  return files.flatMap((file) => {
+    try {
+      return [{ file, html: readFileSync(join(folder, file), "utf8") }];
+    } catch {
+      return [];
+    }
+  });
+}

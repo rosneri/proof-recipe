@@ -1,4 +1,4 @@
-import { placedShots, shotName } from "../src/shots";
+import { htmlName, placedShots, shotName } from "../src/shots";
 import { describe, expect, it } from "vitest";
 import { flowName, provenFlow, runFolderName } from "../src/folder";
 import { waitBeforeNext } from "../src/hold";
@@ -84,6 +84,16 @@ describe("the player and summary", () => {
     expect(playerOf(run)).toContain("Proved 1 of 2 flows");
     expect(summaryOf(run)).toContain("failed at 1.2 s: expected 2, got 1");
   });
+  it("carries its HTML captures inside, without closing its script early", () => {
+    const html = playerOf(run, [], [{ file: "snaps/a-001.html", html: "<p>x</p></script><b>" }]);
+    expect(html).not.toContain("</script><b>");
+    expect(html).toContain('"file":"snaps/a-001.html"');
+  });
+  it("shows a capture over the video when stopped on its moment", () => {
+    const html = playerOf(run);
+    expect(html).toContain('page.setAttribute("sandbox", "allow-same-origin")');
+    expect(html).toContain("said.html");
+  });
   it("draws its own timeline with marks, instead of the browser's video controls", () => {
     const html = playerOf(run);
     expect(html).not.toContain("video.controls = true;");
@@ -160,6 +170,30 @@ describe("the screenshots", () => {
     expect(placed.copies).toEqual([
       { from: "/tmp/results/proof-shot-001.png", to: "shots/home-web-1-001.png" },
     ]);
+  });
+});
+
+describe("the HTML captures", () => {
+  it("move into snaps/ beside the screenshot of the same moment", () => {
+    const placed = placedShots(
+      [{ at: 2.4, kind: "snapshot", text: "Card typed in", shot: shotName(2), html: htmlName(2) }],
+      new Map([
+        [shotName(2), "/tmp/results/proof-shot-003.png"],
+        [htmlName(2), "/tmp/results/proof-html-003.html"],
+      ]),
+      "pay-web-1",
+    );
+
+    expect(placed.events).toEqual([
+      {
+        at: 2.4,
+        kind: "snapshot",
+        text: "Card typed in",
+        shot: "shots/pay-web-1-003.png",
+        html: "snaps/pay-web-1-003.html",
+      },
+    ]);
+    expect(placed.copies.map((copy) => copy.to)).toEqual(["shots/pay-web-1-003.png", "snaps/pay-web-1-003.html"]);
   });
 });
 

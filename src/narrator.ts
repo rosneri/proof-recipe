@@ -2,7 +2,8 @@ import type { BrowserContext, Page, Route, TestInfo } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold.js";
-import { shotName } from "./shots.js";
+import { capturePage } from "./capture.js";
+import { htmlName, shotName } from "./shots.js";
 import type {
   PageVisit,
   ProofEvent,
@@ -36,11 +37,22 @@ export interface Proof {
    * rethrows its error. `result` turns the value into details to show.
    */
   track<T>(name: string, work: () => Promise<T> | T, options?: TrackOptions<T>): Promise<T>;
+  /**
+   * Captures the shown page as HTML now, with a label, and marks the moment on the timeline.
+   * Parts HTML can't hold (WebGL, video, a frame that refuses) are kept as photos.
+   */
+  snapshot(text: string): Promise<void>;
 }
 
 export interface StepOptions {
   actor?: string;
 }
+
+/**
+ * Which moments are captured as HTML besides `proof.snapshot`: only the failing check,
+ * every check and the failure, every step, hint and check, or none.
+ */
+export type HtmlMoments = "fails" | "checks" | "all" | false;
 
 export interface TrackOptions<T> {
   effect?: string;
@@ -53,6 +65,10 @@ export interface NarratorOptions {
   origin?: string;
   /** Screenshot the shown page at each step, hint and check. Default: true. */
   screenshots?: boolean;
+  /** Also capture the page as HTML at these moments. Default: "fails". */
+  html?: HtmlMoments;
+  /** Selectors whose content is blanked in HTML captures (screenshots are not changed). */
+  mask?: string[];
   /** The variation of a claim this test is, written into the record for the reporter. */
   scenario?: Scenario;
 }
@@ -94,6 +110,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   const acted = new Map<number, string>();
   const sent = new Map<number, string>();
   const screenshots: boolean = options.screenshots ?? true;
+  const moments: HtmlMoments = options.html ?? "fails";
+  const assets = new Map<string, string>();
   let shownContext: BrowserContext | undefined;
   let zero: number | undefined;
   let last: number | undefined;
@@ -103,12 +121,34 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     return zero === undefined ? 0 : Math.max(0, (Date.now() - zero) / 1000);
   }
 
-  async function shoot(name: string): Promise<string | undefined> {
-    if (!screenshots) return undefined;
-    const page: Page | undefined = shownContext
+  function shownPage(): Page | undefined {
+    return shownContext
       ?.pages()
       .filter((each) => !each.isClosed())
       .at(-1);
+  }
+
+  function capturesHtml(kind: ProofEventKind): boolean {
+    if (kind === "snapshot" || kind === "fail") return moments !== false;
+    if (kind === "check") return moments === "checks" || moments === "all";
+    return moments === "all";
+  }
+
+  async function capture(name: string): Promise<string | undefined> {
+    const page: Page | undefined = shownPage();
+    if (!page) return undefined;
+    try {
+      const html: string = await capturePage(page, { mask: options.mask ?? [], assets });
+      await testInfo.attach(name, { body: html, contentType: "text/html" });
+      return name;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function shoot(name: string): Promise<string | undefined> {
+    if (!screenshots) return undefined;
+    const page: Page | undefined = shownPage();
     if (!page) return undefined;
     try {
       const path: string = testInfo.outputPath(name);
@@ -124,8 +164,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     if (last !== undefined) await sleep(waitBeforeNext(Date.now() - last));
     last = Date.now();
     const event: ProofEvent = { at: seconds(), kind, text, takenAt: new Date(last).toISOString() };
-    const shot: string | undefined = await shoot(shotName(events.length));
-    events.push(shot === undefined ? event : { ...event, shot });
+    const index: number = events.length;
+    const shot: string | undefined = await shoot(shotName(index));
+    const html: string | undefined = capturesHtml(kind) ? await capture(htmlName(index)) : undefined;
+    events.push({ ...event, ...(shot !== undefined && { shot }), ...(html !== undefined && { html }) });
   }
 
   function currentStep(): number {
@@ -262,6 +304,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     }
   }
 
+  async function snapshot(text: string): Promise<void> {
+    await say("snapshot", text);
+  }
+
   async function hold(): Promise<void> {
     if (last !== undefined) await sleep(Math.max(0, tailHold - (Date.now() - last)));
   }
@@ -297,5 +343,5 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     return record;
   }
 
-  return { proof: { step, hint, check, note, track }, watch, hold, finish };
+  return { proof: { step, hint, check, note, track, snapshot }, watch, hold, finish };
 }
