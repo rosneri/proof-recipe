@@ -11,7 +11,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { existsSync } from "node:fs";
-import { narrator, type Narrator, type Proof } from "./narrator.js";
+import { narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
 import { paramsOf } from "./scenarios.js";
 import type { Scenario } from "./types.js";
 
@@ -38,6 +38,10 @@ export interface ProofOptions {
   signedIn: Record<string, string>;
   /** Stamp a W3C traceparent on every request to baseURL, one trace per step. */
   stampTraces: boolean;
+  /** Also capture the page as HTML at these moments, besides proof.snapshot. Default: "fails". */
+  htmlMoments: HtmlMoments;
+  /** Selectors whose content is blanked in HTML captures. */
+  htmlMask: string[];
   /** Which variation of a claim this test is. `variations()` sets it; `value` becomes `variant`. */
   scenario: ScenarioOption | undefined;
 }
@@ -78,6 +82,8 @@ function sessionOf(
   const told: Narrator = narrator(testInfo, {
     ...(origin && { origin }),
     ...(scenario && { scenario }),
+    html: options.htmlMoments,
+    mask: options.htmlMask,
   });
   let shown: string | undefined = options.shown;
 
@@ -134,6 +140,8 @@ export const test = base.extend<ProofOptions & Fixtures>({
   recordingSize: [undefined, { option: true }],
   signedIn: [{}, { option: true }],
   stampTraces: [true, { option: true }],
+  htmlMoments: ["fails", { option: true }],
+  htmlMask: [[], { option: true }],
   scenario: [undefined, { option: true }],
 
   async session(
@@ -152,6 +160,8 @@ export const test = base.extend<ProofOptions & Fixtures>({
       recordingSize,
       signedIn,
       stampTraces,
+      htmlMoments,
+      htmlMask,
       scenario,
     },
     use,
@@ -171,7 +181,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
     const session: Session = sessionOf(
       browser,
       contextOptions,
-      { shown, recordingSize, signedIn, stampTraces, scenario },
+      { shown, recordingSize, signedIn, stampTraces, htmlMoments, htmlMask, scenario },
       testInfo,
     );
     await use(session);

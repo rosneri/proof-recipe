@@ -7,14 +7,14 @@ import type {
 } from "@playwright/test/reporter";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { flowName, provenFlow, runFolderName } from "./folder.js";
 import { clockOffset, placed } from "./place.js";
-import { inlined } from "./media.js";
+import { inlined, inlinedPages } from "./media.js";
 import { playerOf } from "./player.js";
 import { recordName } from "./narrator.js";
-import { placedShots, shotsFolder } from "./shots.js";
+import { placedShots } from "./shots.js";
 import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
 import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail } from "./types.js";
@@ -28,7 +28,7 @@ export interface ProofReporterOptions {
   trail?: string | ReadTrail;
   /** The label of where it ran (local, staging…). Default: PROOF_AGAINST or "local". */
   against?: string;
-  /** Put the recordings inside index.html (base64) so the file alone plays. Default: true. */
+  /** Put the recordings and HTML captures inside index.html so the file alone plays. Default: true. */
   inline?: boolean;
 }
 
@@ -106,8 +106,10 @@ export default class ProofReporter implements Reporter {
     const attached = new Map<string, string>();
     for (const each of result.attachments) if (each.path) attached.set(each.name, each.path);
     const shots = placedShots(recorded.events, attached, prefix);
-    if (shots.copies.length > 0) mkdirSync(join(this.folder, shotsFolder), { recursive: true });
-    for (const copy of shots.copies) copyFileSync(copy.from, join(this.folder, copy.to));
+    for (const copy of shots.copies) {
+      mkdirSync(dirname(join(this.folder, copy.to)), { recursive: true });
+      copyFileSync(copy.from, join(this.folder, copy.to));
+    }
     const record: ProofRecord = { ...recorded, events: shots.events };
 
     let video: string | undefined;
@@ -147,7 +149,8 @@ export default class ProofReporter implements Reporter {
     };
 
     const videos = this.inline ? inlined(this.folder, run.flows) : [];
-    writeFileSync(join(this.folder, "index.html"), playerOf(run, videos));
+    const pages = this.inline ? inlinedPages(this.folder, run.flows) : [];
+    writeFileSync(join(this.folder, "index.html"), playerOf(run, videos, pages));
     writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
     writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
     process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);
