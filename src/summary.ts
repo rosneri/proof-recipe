@@ -1,3 +1,4 @@
+import { mermaidOf } from "./diagram.js";
 import { shownOf, type Shown } from "./scenarios.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
 
@@ -27,6 +28,15 @@ function linesOf(shown: Shown): string[] {
   ];
 }
 
+/** Each flow's sequence and page map, as Mermaid blocks (GitHub draws them in PRs and comments). */
+function diagrams(flows: ProvenFlow[]): string[] {
+  const drawn = flows
+    .map((flow) => ({ flow, text: mermaidOf(flow) }))
+    .filter((each) => each.text !== "");
+  if (drawn.length === 0) return [];
+  return ["## Diagrams", "", ...drawn.flatMap(({ flow, text }) => [`### ${flow.title}`, "", text, ""])];
+}
+
 /** The text an agent replies from: never from its memory of the run. */
 export function summaryOf(run: ProofRun): string {
   const proved: number = run.flows.filter((flow) => flow.verdict === "proved").length;
@@ -37,5 +47,6 @@ export function summaryOf(run: ProofRun): string {
     "",
     ...shownOf(run.flows).flatMap(linesOf),
     "",
+    ...diagrams(run.flows),
   ].join("\n");
 }

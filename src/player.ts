@@ -1,3 +1,4 @@
+import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
 import type { InlinedPage, InlinedVideo } from "./media.js";
 import type { ProofRun } from "./types.js";
 
@@ -90,6 +91,14 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .more span{display:inline-block;margin-inline-end:12px}
 .kid{margin-inline-start:16px;border-inline-start:2px dashed var(--line)}
 .fold{font-size:13px;color:var(--mute);padding:4px 6px;cursor:pointer}
+.diagrams{margin-top:16px;background:var(--panel);border-radius:10px;overflow:hidden}
+.dtabs{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--mute);font-size:13px}
+.dtabs button{min-height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer}
+.dtabs button[aria-pressed=true]{background:var(--now);color:var(--on-now)}
+.dtabs span{margin-inline-start:auto}
+.view{overflow-x:auto;padding:12px;color:var(--ink)}
+.view svg{display:block;max-width:none}
+.seek{cursor:pointer}.seek:hover text{text-decoration:underline}
 [hidden]{display:none!important}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .tab{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--ink);font:500 13px system-ui,sans-serif;cursor:pointer}
@@ -118,6 +127,7 @@ body.focus main>section:not(.current){display:none}
 
 const script: string = `
 const run = JSON.parse(document.getElementById("run").textContent);
+const diagrams = JSON.parse(document.getElementById("diagrams").textContent);
 const pages = Object.fromEntries(JSON.parse(document.getElementById("pages").textContent).map((page) => [page.file, page.html]));
 const media = Object.fromEntries(JSON.parse(document.getElementById("media").textContent).map((video) => [video.file, video.base64]));
 function source(file) {
@@ -319,6 +329,35 @@ function flowSection(flow, number, inGroup) {
   grid.append(left, side);
   section.append(grid);
   section.stop = () => video.pause();
+  const drawn = diagrams[number] || {};
+  const drawings = [["sequence", "Sequence"], ["pages", "Pages"]].filter(([kind]) => drawn[kind]);
+  if (drawings.length) {
+    const box = document.createElement("div");
+    box.className = "diagrams";
+    const tabs = document.createElement("div");
+    tabs.className = "dtabs";
+    const view = document.createElement("div");
+    view.className = "view";
+    const buttons = drawings.map(([kind, label]) => {
+      const button = text("button", label);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        view.innerHTML = drawn[kind];
+        buttons.forEach((each) => each.setAttribute("aria-pressed", String(each === button)));
+      });
+      return button;
+    });
+    tabs.append(...buttons, text("span", "Click a step, page or arrow to see it"));
+    view.addEventListener("click", (click) => {
+      const hit = click.target.closest(".seek");
+      if (!hit) return;
+      seek(Number(hit.dataset.at));
+      video.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+    box.append(tabs, view);
+    section.append(box);
+    buttons[0].click();
+  }
   let last = -2;
   function paint() {
     const time = video.currentTime;
@@ -706,7 +745,24 @@ document.addEventListener("keydown", (event) => {
 try { if (localStorage.getItem("proof-player.focus") === "1") setFocus(true); } catch {}
 `;
 
-export function playerOf(run: ProofRun, videos: InlinedVideo[] = [], pages: InlinedPage[] = []): string {
+/** Each flow's diagrams as SVG. `shots` maps a screenshot path to a data: URI; others load by path. */
+function diagramsOf(run: ProofRun, shots: Record<string, string>): { sequence: string; pages: string }[] {
+  return run.flows.map((flow) => {
+    const lanes = pagesOf(flow);
+    const images: Record<string, string> = {};
+    for (const node of lanes.flatMap((lane) => lane.nodes)) {
+      if (node.shot) images[node.shot] = shots[node.shot] ?? node.shot;
+    }
+    return { sequence: sequenceSvg(sequenceOf(flow)), pages: pagesSvg(lanes, images) };
+  });
+}
+
+export function playerOf(
+  run: ProofRun,
+  videos: InlinedVideo[] = [],
+  pages: InlinedPage[] = [],
+  shots: Record<string, string> = {},
+): string {
   const proved: number = run.flows.filter((flow) => flow.verdict === "proved").length;
 
   return `<!DOCTYPE html>
@@ -719,6 +775,7 @@ export function playerOf(run: ProofRun, videos: InlinedVideo[] = [], pages: Inli
 <div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (←)">◂ Previous</button><span class="what" id="focuswhat"></span><button type="button" id="nextproof" title="Next proof (→)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
 <main id="flows"></main>
 <script type="application/json" id="run">${inline(run)}</script>
+<script type="application/json" id="diagrams">${JSON.stringify(diagramsOf(run, shots)).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="pages">${JSON.stringify(pages).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="media">${JSON.stringify(videos)}</script>
 <script>{${script}

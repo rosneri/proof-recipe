@@ -11,7 +11,8 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { flowName, provenFlow, runFolderName } from "./folder.js";
 import { clockOffset, placed } from "./place.js";
-import { inlined, inlinedPages } from "./media.js";
+import { pagesOf } from "./diagram.js";
+import { inlined, inlinedPages, inlinedShots } from "./media.js";
 import { playerOf } from "./player.js";
 import { recordName } from "./narrator.js";
 import { placedShots } from "./shots.js";
@@ -150,7 +151,11 @@ export default class ProofReporter implements Reporter {
 
     const videos = this.inline ? inlined(this.folder, run.flows) : [];
     const pages = this.inline ? inlinedPages(this.folder, run.flows) : [];
-    writeFileSync(join(this.folder, "index.html"), playerOf(run, videos, pages));
+    const pictured: string[] = run.flows.flatMap((flow) =>
+      pagesOf(flow).flatMap((lane) => lane.nodes.flatMap((node) => (node.shot ? [node.shot] : []))),
+    );
+    const shots = this.inline ? inlinedShots(this.folder, pictured) : {};
+    writeFileSync(join(this.folder, "index.html"), playerOf(run, videos, pages, shots));
     writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
     writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
     process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);
