@@ -44,6 +44,30 @@ try {
   await section.locator("video").evaluate((video) => (video as HTMLVideoElement).play());
   await page.waitForTimeout(300);
   expectThat(!(await shown(page, section)), "while the video plays: the video shows");
+
+  const group: Locator = page.locator("section.group", { hasText: "a visitor counts up" }).first();
+  await group.scrollIntoViewIfNeeded();
+  expectThat(await group.getByRole("tab", { name: "Press Add one once" }).isVisible(), "variation tab shows its description, not only the slug");
+  expectThat(await group.getByRole("tab", { name: "Press Add one twice" }).isVisible(), "each variation tab has its own description");
+  await group.getByRole("tab", { name: "Compare all" }).click();
+  expectThat(await group.locator(".col h4", { hasText: "Press Add one three times" }).isVisible(), "compare view names the variation by its description");
+  expectThat(await group.locator(".col .params", { hasText: "thrice" }).first().isVisible(), "compare view still shows the slug beside the description");
+
+  await group.getByRole("tab", { name: "Press Add one twice" }).click();
+  const twice: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Press Add one twice" }) }).first();
+  await twice.locator("video").evaluate((video) => {
+    const clip = video as HTMLVideoElement;
+    clip.pause();
+    clip.currentTime = 0;
+    clip.dispatchEvent(new Event("seeked"));
+  });
+  const lead: Locator = twice.locator(".lead");
+  expectThat(await lead.isVisible(), "first frame of a variation: the explanation card shows, not the video");
+  expectThat((await lead.innerText()).includes("Press Add one twice"), "the card names the variation");
+  expectThat((await lead.innerText()).includes("The count is 2"), "the card lists the check about to play");
+  await twice.locator("video").evaluate((video) => (video as HTMLVideoElement).play());
+  await page.waitForTimeout(300);
+  expectThat(!(await lead.isVisible()), "once the video plays: the explanation card hides");
 } finally {
   await browser.close();
 }

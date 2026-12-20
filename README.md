@@ -180,9 +180,9 @@ body gets the entry as `variant`:
 import { expect, variations } from "proof-recipe";
 
 variations("a member pays for the Pro plan", {
-  card: { method: "card", number: "4242 4242 4242 4242" },
-  paypal: { method: "paypal" },
-  declined: { method: "card", number: "4000 0000 0000 0002", ends: "declined" },
+  card: { description: "Pay with a Visa test card", method: "card", number: "4242 4242 4242 4242" },
+  paypal: { description: "Pay with PayPal", method: "paypal" },
+  declined: { description: "A declined card shows a clear refusal", method: "card", number: "4000 0000 0000 0002", ends: "declined" },
 }, async ({ actors, proof, variant }) => {
   const member = await actors.open("member");
   await proof.step("Choose Pro");
@@ -192,18 +192,24 @@ variations("a member pays for the Pro plan", {
 });
 ```
 
-- The tests are titled `<claim> › <name>`, so `--grep paypal` runs one.
-- `run.json` gives each one a `scenario`: its `group` (the claim), `name`, `params` (the entry's
-  simple fields as text) and `forksAt`, the first step (from 0) whose text differs between the
-  variations. Word shared steps the same in every variation so the fork lands where it really is.
+- The tests are titled `<claim> › <name>`, so `--grep paypal` runs one. `name` is the table key
+  (a slug). Give each entry a `description` so the player and `summary.md` can say what the
+  variation is, not only the slug: `"Pay with PayPal"`.
+- `run.json` gives each one a `scenario`: its `group` (the claim), `name`, optional
+  `description`, `params` (the entry's other simple fields as text) and `forksAt`, the first
+  step (from 0) whose text differs between the variations. Word shared steps the same in every
+  variation so the fork lands where it really is.
 - The player shows the claim once, with a tab per variation and a **Compare all** view: one
-  column per variation with its steps lined up, the shared ones greyed, the fork marked, and the
-  last screenshot (shown when `shots/` sits beside `index.html`). `summary.md` puts the variations
-  under their claim: `2 of 3 variations proved, forking at step 3`.
+  column per variation with its description, its steps lined up, the shared ones greyed, the
+  fork marked, and the last screenshot (shown when `shots/` sits beside `index.html`).
+  Opening a variation starts on a card, not the video: the variation, what it sets, and the
+  checks about to play. Play, or jump to a mark, to see the recording.
+  `summary.md` puts the variations under their claim: `2 of 3 variations proved, forking at step 3`,
+  and each line names the slug and the description.
 - An unhappy variation proves what the person sees ("A clear decline shows"), so it is still
   "proved" when the app behaves.
-- Prefer your own loop? `test.use({ scenario: { group, name, params } })` in a `test.describe`
-  groups tests the same way.
+- Prefer your own loop? `test.use({ scenario: { group, name, description, params } })` in a
+  `test.describe` groups tests the same way.
 
 ## Writing a good proof
 

@@ -16,6 +16,13 @@ function lineOf(flow: ProvenFlow, title: string = flow.title): string {
   return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.`;
 }
 
+/** The slug, and the description when the test gave one: "paypal: Pay with PayPal". */
+function variationTitle(flow: ProvenFlow): string {
+  const name: string = flow.scenario?.name ?? flow.title;
+  const description: string | undefined = flow.scenario?.description;
+  return description ? `${name}: ${description}` : name;
+}
+
 function linesOf(shown: Shown): string[] {
   if ("flow" in shown) return [lineOf(shown.flow)];
   const proved: number = shown.flows.filter((flow) => flow.verdict === "proved").length;
@@ -24,7 +31,7 @@ function linesOf(shown: Shown): string[] {
   const fork: string = forksAt === undefined ? "" : `, forking at step ${forksAt + 1}`;
   return [
     `- **${shown.group}** (${first?.project ?? "unknown"}): ${proved} of ${shown.flows.length} variations proved${fork}.`,
-    ...shown.flows.map((flow) => `  ${lineOf(flow, flow.scenario?.name ?? flow.title)}`),
+    ...shown.flows.map((flow) => `  ${lineOf(flow, variationTitle(flow))}`),
   ];
 }
 

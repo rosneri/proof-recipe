@@ -7,7 +7,8 @@
   (`out/<run>/index.html`, one portable file with the videos inside),
   and reply from its `summary.md`, never from memory of the run. Happy path only unless asked.
   Never run it as part of a check or a commit hook. When asked for several versions of one flow
-  (another payment method, a refusal), write them as `variations()` of one proof in that file.
+  (another payment method, a refusal), write them as `variations()` of one proof in that file,
+  and give each entry a `description` so the player shows what the variation is, not only its slug.
 
 - **Changing proof-recipe itself:** every new feature or changed behaviour also edits the
   self-test (`flows/selftest/`, run by `npm run selftest`) so it exercises that feature, and
