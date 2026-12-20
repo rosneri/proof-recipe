@@ -4,10 +4,16 @@ import {
   type BrowserContext,
   type BrowserContextOptions,
   type Page,
+  type PlaywrightTestArgs,
+  type PlaywrightTestOptions,
+  type PlaywrightWorkerArgs,
+  type PlaywrightWorkerOptions,
   type TestInfo,
 } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { narrator, type Narrator, type Proof } from "./narrator.js";
+import { paramsOf } from "./scenarios.js";
+import type { Scenario } from "./types.js";
 
 export { expect } from "@playwright/test";
 
@@ -32,6 +38,13 @@ export interface ProofOptions {
   signedIn: Record<string, string>;
   /** Stamp a W3C traceparent on every request to baseURL, one trace per step. */
   stampTraces: boolean;
+  /** Which variation of a claim this test is. `variations()` sets it; `value` becomes `variant`. */
+  scenario: ScenarioOption | undefined;
+}
+
+export interface ScenarioOption extends Scenario {
+  /** The variation's own value from the table, handed to the test as `variant`. */
+  value?: unknown;
 }
 
 interface Opened {
@@ -57,7 +70,15 @@ function sessionOf(
     options.stampTraces && contextOptions.baseURL
       ? new URL(contextOptions.baseURL).origin
       : undefined;
-  const told: Narrator = narrator(testInfo, origin ? { origin } : {});
+  const scenario: Scenario | undefined = options.scenario && {
+    group: options.scenario.group,
+    name: options.scenario.name,
+    ...(options.scenario.params && { params: options.scenario.params }),
+  };
+  const told: Narrator = narrator(testInfo, {
+    ...(origin && { origin }),
+    ...(scenario && { scenario }),
+  });
   let shown: string | undefined = options.shown;
 
   async function open(name: string): Promise<Page> {
@@ -104,6 +125,8 @@ interface Fixtures {
   session: Session;
   proof: Proof;
   actors: Actors;
+  /** The current variation's value from the `variations()` table (undefined outside one). */
+  variant: unknown;
 }
 
 export const test = base.extend<ProofOptions & Fixtures>({
@@ -111,6 +134,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
   recordingSize: [undefined, { option: true }],
   signedIn: [{}, { option: true }],
   stampTraces: [true, { option: true }],
+  scenario: [undefined, { option: true }],
 
   async session(
     {
@@ -128,6 +152,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
       recordingSize,
       signedIn,
       stampTraces,
+      scenario,
     },
     use,
     testInfo,
@@ -146,7 +171,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
     const session: Session = sessionOf(
       browser,
       contextOptions,
-      { shown, recordingSize, signedIn, stampTraces },
+      { shown, recordingSize, signedIn, stampTraces, scenario },
       testInfo,
     );
     await use(session);
@@ -160,4 +185,45 @@ export const test = base.extend<ProofOptions & Fixtures>({
   async actors({ session }, use) {
     await use(session.actors);
   },
+
+  async variant(
+    { scenario }: { scenario: ScenarioOption | undefined },
+    use: (value: unknown) => Promise<void>,
+  ) {
+    await use(scenario?.value);
+  },
 });
+
+/** Everything a proof's body can ask for, with `variant` typed as the table's values. */
+export type VariationArgs<V> = Omit<
+  PlaywrightTestArgs & PlaywrightTestOptions & PlaywrightWorkerArgs & PlaywrightWorkerOptions,
+  keyof ProofOptions
+> &
+  ProofOptions & { proof: Proof; actors: Actors; variant: V };
+
+/**
+ * One claim, several variations of it: one test per entry of `table`, each with its own video,
+ * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
+ *
+ *     variations("a member pays for the Pro plan", {
+ *       card: { method: "card" },
+ *       paypal: { method: "paypal" },
+ *     }, async ({ actors, proof, variant }) => { … });
+ */
+export function variations<V>(
+  claim: string,
+  table: Record<string, V>,
+  body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void,
+): void {
+  const entries: [string, V][] = Object.entries(table);
+  if (entries.length === 0) throw new Error(`variations("${claim}") needs at least one entry.`);
+  test.describe(claim, () => {
+    for (const [name, value] of entries) {
+      test.describe(() => {
+        const params: Record<string, string> | undefined = paramsOf(value);
+        test.use({ scenario: { group: claim, name, ...(params && { params }), value } });
+        test(name, body as never);
+      });
+    }
+  });
+}
