@@ -18,6 +18,40 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0 0 10px}
 .flow{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:16px;align-items:start}
 @media(max-width:720px){.flow{grid-template-columns:minmax(0,1fr)}}
 video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:block}
+.player{border-radius:10px}.player:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+.screen{position:relative}.screen>video{cursor:pointer}
+.overlay{position:absolute;left:12px;top:12px;max-width:70%;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.82);font-size:14px;pointer-events:none}
+.overlay[hidden]{display:none}
+.overlay b{color:var(--mute);font-weight:500;font-size:12px}
+.sq{flex:none;width:10px;height:10px;border-radius:3px;background:var(--mute)}.sq.check{background:var(--ok)}.sq.fail{background:var(--bad)}.sq.hint{background:none;border:1px solid var(--mute)}
+.clock{position:absolute;right:12px;bottom:10px;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.75);font:12px ui-monospace,monospace;pointer-events:none}
+.controls{display:flex;align-items:center;gap:8px;margin-top:8px}
+.controls button,.tools button{min-height:34px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.controls .play{min-width:72px;background:var(--row)}
+.controls select{min-height:34px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:13px}
+.track{position:relative;flex:1;height:44px}
+.marks{position:absolute;inset:0 0 18px}
+.controls .mk{position:absolute;top:0;width:14px;min-height:0;height:26px;margin-left:-7px;padding:0;border:0;border-radius:0;background:none;cursor:pointer}
+.mk::before{content:"";position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:4px;height:22px;border-radius:2px;background:var(--ok);box-sizing:border-box}
+.mk.step::before{background:var(--mute);height:12px}
+.mk.hint::before{background:none;border:1px solid var(--mute);height:12px}
+.mk.fail::before{background:var(--bad);width:8px}
+.mk.picked::before{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+.mk:focus-visible{outline:2px solid var(--ink);border-radius:3px}
+.scrub{position:absolute;left:0;right:0;bottom:0;width:100%;height:18px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
+.scrub::-webkit-slider-runnable-track{height:2px;background:var(--line)}
+.scrub::-moz-range-track{height:2px;background:var(--line)}
+.scrub::-webkit-slider-thumb{-webkit-appearance:none;width:4px;height:16px;margin-top:-7px;border-radius:2px;background:var(--ink)}
+.scrub::-moz-range-thumb{width:4px;height:16px;border:0;border-radius:2px;background:var(--ink)}
+.tip{position:absolute;bottom:calc(100% + 6px);z-index:2;width:260px;padding:8px;border-radius:8px;background:#000;border:1px solid var(--line);font-size:13px;pointer-events:none;transform:translateX(-50%)}
+.tip[hidden]{display:none}
+.tip .line{display:flex;align-items:center;gap:6px}.tip .line+.line{margin-top:4px}
+.tip .when{margin-inline-start:auto;color:var(--mute);font:12px ui-monospace,monospace}
+.tip .kind{color:var(--mute)}
+.tip img{display:block;width:100%;margin-top:6px;border-radius:4px;background:#fff}
+.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:13px;color:var(--mute)}
+.tools button[aria-pressed=false]{color:var(--mute)}.tools button[aria-pressed=true]{background:var(--row)}
+.tools .gap{flex:1}
 .caption{margin-top:8px;background:#000;border-radius:8px;padding:8px 12px;min-height:40px}
 .caption b{color:var(--mute);margin-inline-end:8px}
 .side{background:var(--panel);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;height:60vh}
@@ -92,14 +126,49 @@ function flowSection(flow, number, inGroup) {
   const grid = document.createElement("div");
   grid.className = "flow";
   const left = document.createElement("div");
+  const player = document.createElement("div");
+  player.className = "player";
+  player.tabIndex = 0;
+  player.setAttribute("aria-label", "Video of " + flow.title + ". Left and right arrows jump between marks, Shift with an arrow steps one frame, Space plays or pauses.");
+  const screen = document.createElement("div");
+  screen.className = "screen";
   const video = document.createElement("video");
-  video.controls = true;
   video.muted = true;
   video.playsInline = true;
   if (flow.video) video.src = source(flow.video);
+  const overlay = text("div", "", "overlay");
+  const clock = text("div", "", "clock");
+  screen.append(video, overlay, clock);
+  const controls = document.createElement("div");
+  controls.className = "controls";
+  const play = text("button", "Play", "play");
+  play.type = "button";
+  const track = document.createElement("div");
+  track.className = "track";
+  const markBox = document.createElement("div");
+  markBox.className = "marks";
+  const scrub = document.createElement("input");
+  scrub.type = "range";
+  scrub.className = "scrub";
+  scrub.min = "0";
+  scrub.step = "any";
+  scrub.value = "0";
+  scrub.setAttribute("aria-label", "Video position");
+  const tip = text("div", "", "tip");
+  tip.hidden = true;
+  track.append(markBox, scrub, tip);
+  const speed = document.createElement("select");
+  speed.setAttribute("aria-label", "Speed");
+  [1, 0.5, 0.25].forEach((rate) => { const option = text("option", rate + "×"); option.value = String(rate); speed.append(option); });
+  const full = text("button", "Full screen");
+  full.type = "button";
+  controls.append(play, track, speed, full);
+  const tools = document.createElement("div");
+  tools.className = "tools";
   const caption = document.createElement("div");
   caption.className = "caption";
-  left.append(video, caption);
+  player.append(screen, controls, tools);
+  left.append(player, caption);
   const side = document.createElement("div");
   side.className = "side";
   const bar = document.createElement("div");
@@ -124,7 +193,7 @@ function flowSection(flow, number, inGroup) {
   const folded = new Set();
   const readsOpen = new Set();
   const evNodes = [];
-  function seek(at) { video.currentTime = at + 0.05; video.pause(); }
+  function seek(at) { seekTo(at + 0.001, flow.events.find((event) => event.at === at)); }
   function row(entry) {
     const node = document.createElement("div");
     node.className = "r" + (/^(refused|failed|error)$/.test(entry.outcome || "") ? " bad" : "");
@@ -221,6 +290,12 @@ function flowSection(flow, number, inGroup) {
       step.box.classList.toggle("fail", step.events.some(({ event }) => event.kind === "fail" && event.at <= time));
     });
     evNodes.forEach((node) => node.classList.toggle("on", Number(node.dataset.at) <= time));
+    scrub.value = String(time);
+    clock.textContent = when(time);
+    const current = shown().filter((event) => event.at <= time).pop();
+    overlay.hidden = !options.overlay || !current;
+    overlay.replaceChildren();
+    if (current) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind), text("span", current.text));
     const said = flow.events.filter((event) => event.at <= time).pop();
     caption.replaceChildren();
     if (said) caption.append(text("b", said.kind), document.createTextNode(said.text));
@@ -230,13 +305,140 @@ function flowSection(flow, number, inGroup) {
       list.scrollTo({ top: box.offsetTop - list.offsetTop - Math.max(0, (list.clientHeight - box.clientHeight) / 2), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     }
   }
+  const frame = 1 / 25;
+  const kinds = { check: true, fail: true, step: false, hint: false };
+  const remembered = (key, fallback) => { try { const value = localStorage.getItem("proof-player." + key); return value === null ? fallback : value === "1"; } catch { return fallback; } };
+  const remember = (key, value) => { try { localStorage.setItem("proof-player." + key, value ? "1" : "0"); } catch {} };
+  const options = { overlay: remembered("overlay", true), slow: remembered("slow", false) };
+  let picked = null;
+  let markNodes = [];
+  function length() {
+    if (Number.isFinite(video.duration) && video.duration > 0) return video.duration;
+    return (flow.events.length ? flow.events[flow.events.length - 1].at : 0) + 2;
+  }
+  function shown() { return flow.events.filter((event) => kinds[event.kind]); }
+  function toggle(label, on, flip) {
+    const button = text("button", label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(on));
+    button.addEventListener("click", () => { const next = flip(); button.setAttribute("aria-pressed", String(next)); });
+    return button;
+  }
+  tools.append(text("span", "Mark"));
+  [["Checks", "check"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
+    tools.append(toggle(label, kinds[kind], () => { kinds[kind] = !kinds[kind]; layMarks(); paint(); return kinds[kind]; }));
+  });
+  tools.append(text("span", "", "gap"));
+  [["◂ Mark", "Previous mark (←)", () => hop(-1)], ["◂ Frame", "Back one frame (Shift+←)", () => nudge(-1)],
+   ["Frame ▸", "Forward one frame (Shift+→)", () => nudge(1)], ["Mark ▸", "Next mark (→)", () => hop(1)]].forEach(([label, title, act]) => {
+    const button = text("button", label);
+    button.type = "button";
+    button.title = title;
+    button.addEventListener("click", act);
+    tools.append(button);
+  });
+  const switches = document.createElement("div");
+  switches.className = "tools";
+  switches.append(
+    toggle("Check on the video", options.overlay, () => { options.overlay = !options.overlay; remember("overlay", options.overlay); paint(); return options.overlay; }),
+    toggle("Slow down at checks", options.slow, () => { options.slow = !options.slow; remember("slow", options.slow); return options.slow; }),
+  );
+  player.append(switches);
+  function seekTo(at, event) {
+    video.pause();
+    video.currentTime = Math.min(length(), Math.max(0, at));
+    picked = event || null;
+    markNodes.forEach(({ node, event: marked }) => node.classList.toggle("picked", marked === picked));
+    paint();
+  }
+  function hop(direction) {
+    const time = video.currentTime;
+    const list = shown();
+    const found = direction > 0 ? list.find((event) => event.at > time - 0.0005) : list.filter((event) => event.at < time - 0.0015).pop();
+    if (found) seekTo(found.at + 0.001, found);
+  }
+  function nudge(direction) { seekTo(Math.floor(video.currentTime / frame + 1e-6) * frame + direction * frame + 0.001); }
+  function when(at) { return at.toFixed(2) + " s · frame " + Math.floor(at / frame + 1e-6); }
+  function showTip(event) {
+    const width = markBox.clientWidth || 1;
+    const x = (event.at / length()) * width;
+    const near = shown().filter((other) => Math.abs((other.at / length()) * width - x) < 8);
+    tip.replaceChildren();
+    near.forEach((other) => {
+      const line = document.createElement("div");
+      line.className = "line";
+      line.append(text("span", "", "sq " + other.kind), text("span", other.kind, "kind"), text("span", when(other.at), "when"));
+      tip.append(line, text("div", other.text));
+    });
+    if (event.shot) {
+      const image = document.createElement("img");
+      image.alt = "";
+      image.src = event.shot;
+      image.addEventListener("error", () => image.remove());
+      tip.append(image);
+    }
+    tip.style.left = Math.min(width - 130, Math.max(130, x)) + "px";
+    tip.hidden = false;
+  }
+  function layMarks() {
+    markBox.replaceChildren();
+    markNodes = shown().map((event) => {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.className = "mk " + event.kind + (event === picked ? " picked" : "");
+      node.style.left = (event.at / length()) * 100 + "%";
+      node.setAttribute("aria-label", event.kind + " at " + event.at.toFixed(2) + " s: " + event.text);
+      node.addEventListener("mouseenter", () => showTip(event));
+      node.addEventListener("focus", () => showTip(event));
+      node.addEventListener("mouseleave", () => { tip.hidden = true; });
+      node.addEventListener("blur", () => { tip.hidden = true; });
+      node.addEventListener("click", () => seekTo(event.at + 0.001, event));
+      markBox.append(node);
+      return { node, event };
+    });
+  }
+  function playPause() {
+    if (video.paused) { if (video.ended || video.currentTime >= length() - 0.01) video.currentTime = 0; picked = null; layMarks(); video.play(); }
+    else video.pause();
+  }
+  play.addEventListener("click", playPause);
+  video.addEventListener("click", playPause);
+  full.addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); else screen.requestFullscreen?.(); });
+  speed.addEventListener("change", () => { video.playbackRate = Number(speed.value); });
+  scrub.addEventListener("input", () => seekTo(Number(scrub.value)));
+  scrub.addEventListener("keydown", (event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") event.preventDefault(); });
+  player.addEventListener("keydown", (event) => {
+    if (event.target.tagName === "SELECT") return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const direction = event.key === "ArrowRight" ? 1 : -1;
+      if (event.shiftKey) nudge(direction); else hop(direction);
+    } else if (event.key === " " && event.target.tagName !== "BUTTON") {
+      event.preventDefault();
+      playPause();
+    }
+  });
+  function tick() {
+    if (options.slow) {
+      const time = video.currentTime;
+      const near = flow.events.some((event) => (event.kind === "check" || event.kind === "fail") && Math.abs(event.at - time) < 0.5);
+      video.playbackRate = near ? Math.min(0.25, Number(speed.value)) : Number(speed.value);
+    }
+    paint();
+    if (!video.paused) requestAnimationFrame(tick);
+  }
+  video.addEventListener("play", () => { play.textContent = "Pause"; requestAnimationFrame(tick); });
+  video.addEventListener("pause", () => { play.textContent = "Play"; video.playbackRate = Number(speed.value); paint(); });
+  video.addEventListener("durationchange", () => { scrub.max = String(length()); layMarks(); });
+  scrub.max = String(length());
+  layMarks();
   function fit() {
     if (matchMedia("(min-width: 721px)").matches && video.clientHeight > 0) side.style.height = left.clientHeight + "px";
     else side.style.height = "";
   }
   video.addEventListener("timeupdate", paint);
   video.addEventListener("seeked", paint);
-  video.addEventListener("loadedmetadata", () => { fit(); draw(); });
+  video.addEventListener("loadedmetadata", () => { fit(); draw(); scrub.max = String(length()); layMarks(); });
   const sized = new ResizeObserver(fit);
   sized.observe(left);
   draw();

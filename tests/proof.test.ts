@@ -84,6 +84,12 @@ describe("the player and summary", () => {
     expect(playerOf(run)).toContain("Proved 1 of 2 flows");
     expect(summaryOf(run)).toContain("failed at 1.2 s: expected 2, got 1");
   });
+  it("draws its own timeline with marks, instead of the browser's video controls", () => {
+    const html = playerOf(run);
+    expect(html).not.toContain("video.controls = true;");
+    expect(html).toContain('className = "mk "');
+    expect(html).toContain('"ArrowLeft"');
+  });
 });
 
 describe("rows the test adds", () => {

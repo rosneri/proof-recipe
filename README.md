@@ -102,6 +102,16 @@ and rethrows the error. `note` records a fact with optional details and an effec
 default; `read` rows fold like the server's reads). Use them as a stand-in until the real system
 feeds the lane, and remove them once it does.
 
+## Watching a proof
+
+Each flow's video has its own timeline. Every check is a mark on it (green when it passed, amber
+for the one that failed), and steps and hints can be marked too. Hover a mark to see the check,
+its time and frame, and the screenshot taken when it passed; click it to stop on that frame.
+With the player focused, ← and → jump between marks, Shift+← and Shift+→ step one frame, and
+Space plays or pauses. The current check stays in the video's corner (switch it off with "Check
+on the video"), and "Slow down at checks" plays at a quarter of the speed around each check. The
+player remembers both switches in that browser.
+
 ## Scenarios and variations of one proof
 
 When one claim has several versions (pay by card, with PayPal, with a declined card), write it
