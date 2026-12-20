@@ -1,4 +1,5 @@
-export { test, expect } from "./proof.js";
+export { test, expect, variations, } from "./proof.js";
 export { narrator, recordName, } from "./narrator.js";
 export { clockOffset, placed } from "./place.js";
+export { forkOf, paramsOf, shownOf, withForks } from "./scenarios.js";
 export { minimumHold, tailHold, waitBeforeNext } from "./hold.js";

@@ -1,5 +1,5 @@
 import type { BrowserContext, TestInfo } from "@playwright/test";
-import type { ProofRecord } from "./types.js";
+import type { ProofRecord, Scenario } from "./types.js";
 /** The attachment the narrator writes its record to, read by the reporter. */
 export declare const recordName = "proof.json";
 export interface Proof {
@@ -30,6 +30,8 @@ export interface NarratorOptions {
     origin?: string;
     /** Screenshot the shown page at each step, hint and check. Default: true. */
     screenshots?: boolean;
+    /** The variation of a claim this test is, written into the record for the reporter. */
+    scenario?: Scenario;
 }
 /**
  * The core of a proof, for any fixture that opens its own browser contexts: hand it each

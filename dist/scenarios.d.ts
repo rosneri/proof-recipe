@@ -1,0 +1,19 @@
+import type { ProvenFlow } from "./types.js";
+/** What a variation sets, as text: a plain object's simple fields, or the value itself. */
+export declare function paramsOf(value: unknown): Record<string, string> | undefined;
+/** The flows of a run in order, with the variations of one claim (same file and project) together. */
+export type Shown = {
+    flow: ProvenFlow;
+} | {
+    group: string;
+    flows: ProvenFlow[];
+};
+/**
+ * The first step (counted from 0) whose text is not the same in every flow: where the variations
+ * stop sharing steps. Undefined when they all take the same steps, or there is only one.
+ */
+export declare function forkOf(flows: ProvenFlow[]): number | undefined;
+/** Puts the flows in showing order: each claim's variations together, where its first one ran. */
+export declare function shownOf(flows: ProvenFlow[]): Shown[];
+/** Marks each variation with where its group forks, from the steps every variation took. */
+export declare function withForks(flows: ProvenFlow[]): ProvenFlow[];

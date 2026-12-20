@@ -8,6 +8,7 @@ import { inlined } from "./media.js";
 import { playerOf } from "./player.js";
 import { recordName } from "./narrator.js";
 import { placedShots, shotsFolder } from "./shots.js";
+import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
 const margin = 5_000;
 const longest = 60 * 60 * 1000;
@@ -27,6 +28,13 @@ function recordOf(result) {
     if (attached?.body === undefined)
         return { shown: "none", events: [], actors: [], traces: [] };
     return JSON.parse(attached.body.toString("utf8"));
+}
+/** The spec file a test is written in (a test made by `variations()` is located in this package). */
+function specFileOf(test) {
+    let suite = test.parent;
+    while (suite && suite.type !== "file")
+        suite = suite.parent;
+    return suite?.location?.file ?? test.location.file;
 }
 async function trailReader(path) {
     if (typeof path === "function")
@@ -62,7 +70,7 @@ export default class ProofReporter {
         if (project === "setup")
             return;
         const recorded = recordOf(result);
-        const prefix = `${flowName(test.location.file)}-${project}-${this.ended.length + 1}`;
+        const prefix = `${flowName(specFileOf(test))}-${project}-${this.ended.length + 1}`;
         mkdirSync(this.folder, { recursive: true });
         const attached = new Map();
         for (const each of result.attachments)
@@ -89,8 +97,8 @@ export default class ProofReporter {
         this.ended.push({
             record,
             flow: provenFlow({
-                flow: flowName(test.location.file),
-                title: test.title,
+                flow: flowName(specFileOf(test)),
+                title: record.scenario ? `${record.scenario.group} › ${record.scenario.name}` : test.title,
                 project,
                 passed: result.status === "passed",
                 error: result.error?.message?.split("\n").find((line) => line.trim() !== "")?.trim(),
@@ -108,7 +116,7 @@ export default class ProofReporter {
             baseUrl: this.baseUrl,
             commit: commitOf(),
             startedAt: this.startedAt.toISOString(),
-            flows: await this.withLanes(),
+            flows: withForks(await this.withLanes()),
         };
         const videos = this.inline ? inlined(this.folder, run.flows) : [];
         writeFileSync(join(this.folder, "index.html"), playerOf(run, videos));

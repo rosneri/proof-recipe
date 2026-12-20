@@ -1,6 +1,7 @@
 import { test as base, } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { narrator } from "./narrator.js";
+import { paramsOf } from "./scenarios.js";
 export { expect } from "@playwright/test";
 export { recordName } from "./narrator.js";
 function sessionOf(browser, contextOptions, options, testInfo) {
@@ -8,7 +9,15 @@ function sessionOf(browser, contextOptions, options, testInfo) {
     const origin = options.stampTraces && contextOptions.baseURL
         ? new URL(contextOptions.baseURL).origin
         : undefined;
-    const told = narrator(testInfo, origin ? { origin } : {});
+    const scenario = options.scenario && {
+        group: options.scenario.group,
+        name: options.scenario.name,
+        ...(options.scenario.params && { params: options.scenario.params }),
+    };
+    const told = narrator(testInfo, {
+        ...(origin && { origin }),
+        ...(scenario && { scenario }),
+    });
     let shown = options.shown;
     async function open(name) {
         const already = opened.find((each) => each.name === name);
@@ -50,7 +59,8 @@ export const test = base.extend({
     recordingSize: [undefined, { option: true }],
     signedIn: [{}, { option: true }],
     stampTraces: [true, { option: true }],
-    async session({ browser, baseURL, viewport, locale, timezoneId, colorScheme, isMobile, hasTouch, userAgent, deviceScaleFactor, shown, recordingSize, signedIn, stampTraces, }, use, testInfo) {
+    scenario: [undefined, { option: true }],
+    async session({ browser, baseURL, viewport, locale, timezoneId, colorScheme, isMobile, hasTouch, userAgent, deviceScaleFactor, shown, recordingSize, signedIn, stampTraces, scenario, }, use, testInfo) {
         const contextOptions = {
             baseURL,
             viewport,
@@ -62,7 +72,7 @@ export const test = base.extend({
             userAgent,
             deviceScaleFactor,
         };
-        const session = sessionOf(browser, contextOptions, { shown, recordingSize, signedIn, stampTraces }, testInfo);
+        const session = sessionOf(browser, contextOptions, { shown, recordingSize, signedIn, stampTraces, scenario }, testInfo);
         await use(session);
         await session.finish();
     },
@@ -72,4 +82,30 @@ export const test = base.extend({
     async actors({ session }, use) {
         await use(session.actors);
     },
+    async variant({ scenario }, use) {
+        await use(scenario?.value);
+    },
 });
+/**
+ * One claim, several variations of it: one test per entry of `table`, each with its own video,
+ * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
+ *
+ *     variations("a member pays for the Pro plan", {
+ *       card: { method: "card" },
+ *       paypal: { method: "paypal" },
+ *     }, async ({ actors, proof, variant }) => { … });
+ */
+export function variations(claim, table, body) {
+    const entries = Object.entries(table);
+    if (entries.length === 0)
+        throw new Error(`variations("${claim}") needs at least one entry.`);
+    test.describe(claim, () => {
+        for (const [name, value] of entries) {
+            test.describe(() => {
+                const params = paramsOf(value);
+                test.use({ scenario: { group: claim, name, ...(params && { params }), value } });
+                test(name, body);
+            });
+        }
+    });
+}

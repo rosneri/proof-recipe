@@ -14,9 +14,27 @@ export interface StepTrace {
     step: number;
     traceId: string;
 }
+/**
+ * Which variation of a claim a test is: written by `variations()` (or `test.use({ scenario })`).
+ * Tests that share a `group` in one file and project are shown and summarised together.
+ */
+export interface Scenario {
+    /** The claim the variations share, e.g. "a member pays for the Pro plan". */
+    group: string;
+    /** This variation's name, e.g. "paypal". */
+    name: string;
+    /** What this variation sets, as text to show (method: paypal). */
+    params?: Record<string, string>;
+}
+/** A scenario as the run shows it: with the step where its group's variations stop sharing steps. */
+export interface PlacedScenario extends Scenario {
+    /** Index of the first step (counted from 0) whose text is not the same in every variation. */
+    forksAt?: number;
+}
 /** What the proof fixture writes about one test (attached as proof.json, read by the reporter). */
 export interface ProofRecord {
     shown: string;
+    scenario?: Scenario;
     events: ProofEvent[];
     zeroAt?: number;
     endedAt?: number;
@@ -56,6 +74,8 @@ export interface ProvenFlow {
     events: ProofEvent[];
     trail: TrailRow[];
     trailRead: boolean;
+    /** Set when the flow is one variation of a claim. */
+    scenario?: PlacedScenario;
 }
 /** A whole run: what the player, summary.md and run.json are written from. */
 export interface ProofRun {

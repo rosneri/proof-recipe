@@ -129,6 +129,7 @@ export function narrator(testInfo, options = {}) {
     async function finish(shown) {
         const record = {
             shown,
+            ...(options.scenario && { scenario: options.scenario }),
             events: [...events],
             ...(zero !== undefined && { zeroAt: zero }),
             endedAt: Date.now(),

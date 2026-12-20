@@ -23,6 +23,7 @@ export function provenFlow(ending) {
         events: ending.record.events,
         trail: [...(ending.record.lane ?? [])],
         trailRead: false,
+        ...(ending.record.scenario && { scenario: ending.record.scenario }),
     };
     if (ending.passed)
         return flow;

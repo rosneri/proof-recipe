@@ -1,5 +1,6 @@
-import { type Page } from "@playwright/test";
+import { type Page, type PlaywrightTestArgs, type PlaywrightTestOptions, type PlaywrightWorkerArgs, type PlaywrightWorkerOptions, type TestInfo } from "@playwright/test";
 import { type Proof } from "./narrator.js";
+import type { Scenario } from "./types.js";
 export { expect } from "@playwright/test";
 export { recordName, type Proof, type TrackOptions } from "./narrator.js";
 export interface Actors {
@@ -19,6 +20,12 @@ export interface ProofOptions {
     signedIn: Record<string, string>;
     /** Stamp a W3C traceparent on every request to baseURL, one trace per step. */
     stampTraces: boolean;
+    /** Which variation of a claim this test is. `variations()` sets it; `value` becomes `variant`. */
+    scenario: ScenarioOption | undefined;
+}
+export interface ScenarioOption extends Scenario {
+    /** The variation's own value from the table, handed to the test as `variant`. */
+    value?: unknown;
 }
 interface Session {
     proof: Proof;
@@ -29,5 +36,23 @@ interface Fixtures {
     session: Session;
     proof: Proof;
     actors: Actors;
+    /** The current variation's value from the `variations()` table (undefined outside one). */
+    variant: unknown;
 }
-export declare const test: import("@playwright/test").TestType<import("@playwright/test").PlaywrightTestArgs & import("@playwright/test").PlaywrightTestOptions & ProofOptions & Fixtures, import("@playwright/test").PlaywrightWorkerArgs & import("@playwright/test").PlaywrightWorkerOptions>;
+export declare const test: import("@playwright/test").TestType<PlaywrightTestArgs & PlaywrightTestOptions & ProofOptions & Fixtures, PlaywrightWorkerArgs & PlaywrightWorkerOptions>;
+/** Everything a proof's body can ask for, with `variant` typed as the table's values. */
+export type VariationArgs<V> = Omit<PlaywrightTestArgs & PlaywrightTestOptions & PlaywrightWorkerArgs & PlaywrightWorkerOptions, keyof ProofOptions> & ProofOptions & {
+    proof: Proof;
+    actors: Actors;
+    variant: V;
+};
+/**
+ * One claim, several variations of it: one test per entry of `table`, each with its own video,
+ * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
+ *
+ *     variations("a member pays for the Pro plan", {
+ *       card: { method: "card" },
+ *       paypal: { method: "paypal" },
+ *     }, async ({ actors, proof, variant }) => { … });
+ */
+export declare function variations<V>(claim: string, table: Record<string, V>, body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void): void;
