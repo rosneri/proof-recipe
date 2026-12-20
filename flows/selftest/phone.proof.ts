@@ -22,5 +22,5 @@ test("a visitor taps through on a phone", async ({ actors, proof }) => {
 
   await proof.step("Tap the button");
   await visitor.getByRole("button", { name: "Tap me" }).tap();
-  await proof.check("It was tapped", expect(visitor.locator("#out")).toHaveText("Tapped"));
+  await proof.check("It was tapped", expect(visitor.locator("#out")).toHaveText("Tapped"), { severity: "critical" });
 });

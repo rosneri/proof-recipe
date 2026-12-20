@@ -22,7 +22,7 @@ test("two people act in turn, each in their own recording", async ({ actors, pro
 
   await proof.step("The buyer opens the shop", { actor: "buyer" });
   await buyer.goto(`${site}/shop`);
-  await proof.check("The shop shows", expect(buyer.getByRole("heading", { name: "Shop" })).toBeVisible());
+  await proof.check("The shop shows", expect(buyer.getByRole("heading", { name: "Shop" })).toBeVisible(), { severity: "major" });
 
   await proof.step("The buyer places an order", { actor: "buyer" });
   await buyer.getByRole("button", { name: "Place order" }).click();
