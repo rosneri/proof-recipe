@@ -159,7 +159,7 @@ function flowSection(flow, number, inGroup) {
   const player = document.createElement("div");
   player.className = "player";
   player.tabIndex = 0;
-  player.setAttribute("aria-label", "Video of " + flow.title + ". Left and right arrows jump between marks (between proofs in the focused view, where [ and ] jump between marks), Shift with an arrow steps one frame, Space plays or pauses.");
+  player.setAttribute("aria-label", "Video of " + flow.title + ". Left and right arrows jump between marks, up and down arrows move between proofs in the focused view, Shift with an arrow steps one frame, Space plays or pauses.");
   const screen = document.createElement("div");
   screen.className = "screen";
   const video = document.createElement("video");
@@ -541,9 +541,7 @@ function flowSection(flow, number, inGroup) {
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       const direction = event.key === "ArrowRight" ? 1 : -1;
-      if (event.shiftKey) nudge(direction); else if (!focusMode) hop(direction);
-    } else if (focusMode && (event.key === "[" || event.key === "]")) {
-      hop(event.key === "]" ? 1 : -1);
+      if (event.shiftKey) nudge(direction); else hop(direction);
     } else if (event.key === " " && event.target.tagName !== "BUTTON") {
       event.preventDefault();
       playPause();
@@ -737,9 +735,9 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "f" || event.key === "F") { setFocus(!focusMode); return; }
   if (!focusMode) return;
   if (event.key === "Escape") setFocus(false);
-  else if (!event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+  else if (!event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault();
-    showProof(at + (event.key === "ArrowRight" ? 1 : -1));
+    showProof(at + (event.key === "ArrowDown" ? 1 : -1));
   }
 });
 try { if (localStorage.getItem("proof-player.focus") === "1") setFocus(true); } catch {}
@@ -772,7 +770,7 @@ export function playerOf(
 <header><h1>Proved ${proved} of ${run.flows.length} flows</h1>
 <p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav>
 <button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
-<div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (←)">◂ Previous</button><span class="what" id="focuswhat"></span><button type="button" id="nextproof" title="Next proof (→)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
+<div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what" id="focuswhat"></span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
 <main id="flows"></main>
 <script type="application/json" id="run">${inline(run)}</script>
 <script type="application/json" id="diagrams">${JSON.stringify(diagramsOf(run, shots)).replaceAll("<", "\\u003c")}</script>
