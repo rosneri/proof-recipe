@@ -31,7 +31,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prove": "tsx scripts/prove.ts",
-    "selftest": "tsx scripts/prove.ts held-steps counter-variations --project selftest",
+    "selftest": "tsx scripts/prove.ts held-steps counter-variations evidence-pages two-people phone --project selftest",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
