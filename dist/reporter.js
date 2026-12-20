@@ -1,0 +1,157 @@
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { flowName, provenFlow, runFolderName } from "./folder.js";
+import { clockOffset, placed } from "./place.js";
+import { inlined } from "./media.js";
+import { playerOf } from "./player.js";
+import { recordName } from "./narrator.js";
+import { placedShots, shotsFolder } from "./shots.js";
+import { summaryOf } from "./summary.js";
+const margin = 5_000;
+const longest = 60 * 60 * 1000;
+function commitOf() {
+    try {
+        return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+        }).trim();
+    }
+    catch {
+        return "unknown";
+    }
+}
+function recordOf(result) {
+    const attached = result.attachments.find((a) => a.name === recordName);
+    if (attached?.body === undefined)
+        return { shown: "none", events: [], actors: [], traces: [] };
+    return JSON.parse(attached.body.toString("utf8"));
+}
+async function trailReader(path) {
+    if (typeof path === "function")
+        return path;
+    if (!path)
+        return undefined;
+    const file = isAbsolute(path) ? path : resolve(process.cwd(), path);
+    const loaded = (await import(pathToFileURL(file).href));
+    return loaded.readTrail;
+}
+export default class ProofReporter {
+    startedAt = new Date();
+    ended = [];
+    against;
+    root;
+    trail;
+    inline;
+    baseUrl = "";
+    folder = "";
+    constructor(options = {}) {
+        this.against = options.against ?? process.env.PROOF_AGAINST ?? "local";
+        this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
+        this.trail = options.trail ?? process.env.PROOF_TRAIL;
+        this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
+    }
+    onBegin(config) {
+        const withUrl = config.projects.find((project) => project.use.baseURL);
+        this.baseUrl = String(withUrl?.use.baseURL ?? "");
+        this.folder = join(this.root, runFolderName(this.startedAt, this.against));
+    }
+    onTestEnd(test, result) {
+        const project = test.parent.project()?.name ?? "unknown";
+        if (project === "setup")
+            return;
+        const recorded = recordOf(result);
+        const prefix = `${flowName(test.location.file)}-${project}-${this.ended.length + 1}`;
+        mkdirSync(this.folder, { recursive: true });
+        const attached = new Map();
+        for (const each of result.attachments)
+            if (each.path)
+                attached.set(each.name, each.path);
+        const shots = placedShots(recorded.events, attached, prefix);
+        if (shots.copies.length > 0)
+            mkdirSync(join(this.folder, shotsFolder), { recursive: true });
+        for (const copy of shots.copies)
+            copyFileSync(copy.from, join(this.folder, copy.to));
+        const record = { ...recorded, events: shots.events };
+        let video;
+        const extraVideos = [];
+        for (const each of result.attachments) {
+            if (each.path === undefined || !each.name.endsWith(".webm"))
+                continue;
+            const file = `${prefix}-${each.name}`;
+            copyFileSync(each.path, join(this.folder, file));
+            if (each.name === `${record.shown}.webm` && video === undefined)
+                video = file;
+            else
+                extraVideos.push(file);
+        }
+        this.ended.push({
+            record,
+            flow: provenFlow({
+                flow: flowName(test.location.file),
+                title: test.title,
+                project,
+                passed: result.status === "passed",
+                error: result.error?.message?.split("\n").find((line) => line.trim() !== "")?.trim(),
+                record,
+                video,
+                extraVideos,
+            }),
+        });
+    }
+    async onEnd() {
+        if (this.ended.length === 0)
+            return;
+        const run = {
+            against: this.against,
+            baseUrl: this.baseUrl,
+            commit: commitOf(),
+            startedAt: this.startedAt.toISOString(),
+            flows: await this.withLanes(),
+        };
+        const videos = this.inline ? inlined(this.folder, run.flows) : [];
+        writeFileSync(join(this.folder, "index.html"), playerOf(run, videos));
+        writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
+        writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
+        process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);
+    }
+    printsToStdio() {
+        return false;
+    }
+    async withLanes() {
+        const flows = this.ended.map((each) => each.flow);
+        let read;
+        try {
+            read = await trailReader(this.trail);
+        }
+        catch (error) {
+            process.stderr.write(`The trail source did not load: ${String(error)}\n`);
+        }
+        if (!read)
+            return flows;
+        const offset = await clockOffset(this.baseUrl);
+        const reader = read;
+        return Promise.all(this.ended.map(async ({ flow, record }) => {
+            if (record.zeroAt === undefined || record.endedAt === undefined)
+                return flow;
+            const from = record.zeroAt + offset - margin;
+            const until = Math.min(record.endedAt + offset + margin, from + longest);
+            try {
+                const rows = await reader({
+                    baseUrl: this.baseUrl,
+                    traceIds: record.traces.map((trace) => trace.traceId),
+                    from: new Date(from).toISOString(),
+                    until: new Date(until).toISOString(),
+                });
+                const server = placed(rows, record.events, record.zeroAt, offset, record.traces);
+                const trail = [...flow.trail, ...server].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+                return { ...flow, trail, trailRead: true };
+            }
+            catch (error) {
+                process.stderr.write(`The server lane of ${flow.flow} was not read: ${String(error)}\n`);
+                return flow;
+            }
+        }));
+    }
+}
