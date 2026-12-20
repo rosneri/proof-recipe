@@ -11,10 +11,11 @@ out/20260103-0905-staging/
   summary.md     one line per flow: proved / failed at N s, steps, server actions
   run.json       the run's data, for tools: every step, hint and check with its time and screenshot
   shots/         one PNG of the shown page per step, hint and check
+  snaps/         the shown page as HTML at chosen moments (the failing check, by default)
 ```
 
 `index.html` plays on its own: send it, attach it, open it from disk. For a run too large for
-one file, `PROOF_INLINE=0` keeps the `.webm` recordings beside it instead.
+one file, `PROOF_INLINE=0` keeps the `.webm` recordings and HTML captures beside it instead.
 
 ## How it works
 
@@ -47,6 +48,7 @@ pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn t
 ```
 
 - `import { test, expect } from "proof-recipe"` gives the `proof` and `actors` fixtures.
+- `capturePage(page, { mask })` gives the HTML capture on its own, for any Playwright page.
 - Have your own fixtures that open browser contexts (personas, signed-in users)? Use the core:
   `const told = narrator(testInfo, { origin })`, hand each context to `told.watch(name, context,
   { shown })`, give the test `told.proof`, then `await told.hold()` before the contexts close and
@@ -111,6 +113,36 @@ Space plays or pauses. The current check stays in the video's corner (switch it 
 on the video"), and "Slow down at checks" plays at a quarter of the speed around each check. The
 player remembers both switches in that browser.
 
+## The page as HTML
+
+A screenshot shows the page; an HTML capture lets you read it: select and search its text, see
+the values in its fields, open it in a tab and inspect it. Ask for one at any moment:
+
+```ts
+await proof.snapshot("Cart before paying");
+```
+
+and choose which other moments are captured with `test.use({ htmlMoments })`: `"fails"` (the
+failing check, the default), `"checks"` (every check and the failure), `"all"` (every step, hint
+and check) or `false` (only `proof.snapshot`). `test.use({ htmlMask: ["[data-secret]"] })`
+blanks what must not be stored; password fields are always written as dots, and hidden inputs,
+scripts and meta tags are dropped.
+
+Each capture is one file that opens without the app. Styles are inlined; images and fonts are
+fetched with the test's cookies and inlined; typed values, ticked boxes and open `<details>` are
+written into the markup; open shadow roots become declarative shadow DOM. Every iframe,
+cross-origin ones too, is captured the same way into a sandboxed `srcdoc`. What HTML can't hold
+is photographed where it sits and placed as an image with a dashed outline: a WebGL canvas, a
+video, an `<embed>` or `<object>`, or a frame that can't be read. A capture takes about 0.1 s on
+a small page; the proof's hold covers it.
+
+In the player, a mark with a capture says so in its tooltip, and its row in the timeline has an
+HTML tag. Stop on that moment (click the mark, or ← and →) and the capture replaces the video
+frame, scaled to fit, with the check overlay still on top; "Video" shows the frame again, "Open"
+opens the capture in its own tab, and "Page as HTML when stopped" turns it off. Hover and focus
+states, animations mid-way and closed shadow roots are not kept: the element that had focus gets
+a blue outline instead, and animations show their resting state.
+
 ## Writing a good proof
 
 - Happy path only unless asked. One user goal per file; the test title is the claim.
@@ -148,9 +180,10 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | Path | What it is |
 | --- | --- |
 | `proof.config.ts` | Playwright config: projects per client, reporter, sign-in states |
-| `src/proof.ts` | The `test` with `proof` (step, hint, check, track, note) and `actors` fixtures: holds, video zero, traceparent |
+| `src/proof.ts` | The `test` with `proof` (step, hint, check, snapshot, track, note) and `actors` fixtures: holds, video zero, traceparent |
 | `src/reporter.ts` | Copies videos, reads the lane, writes `index.html`, `summary.md`, `run.json` |
 | `src/player.ts` | The self-contained HTML player |
+| `src/capture.ts` | The page as one HTML file, with photos for what HTML can't hold |
 | `src/place.ts` | Puts server rows under steps; server clock offset |
 | `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
 | `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |

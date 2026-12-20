@@ -7,7 +7,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { existsSync } from "node:fs";
-import { narrator, type Narrator, type Proof } from "./narrator.js";
+import { narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
 
 export { expect } from "@playwright/test";
 
@@ -32,6 +32,10 @@ export interface ProofOptions {
   signedIn: Record<string, string>;
   /** Stamp a W3C traceparent on every request to baseURL, one trace per step. */
   stampTraces: boolean;
+  /** Also capture the page as HTML at these moments, besides proof.snapshot. Default: "fails". */
+  htmlMoments: HtmlMoments;
+  /** Selectors whose content is blanked in HTML captures. */
+  htmlMask: string[];
 }
 
 interface Opened {
@@ -57,7 +61,11 @@ function sessionOf(
     options.stampTraces && contextOptions.baseURL
       ? new URL(contextOptions.baseURL).origin
       : undefined;
-  const told: Narrator = narrator(testInfo, origin ? { origin } : {});
+  const told: Narrator = narrator(testInfo, {
+    ...(origin && { origin }),
+    html: options.htmlMoments,
+    mask: options.htmlMask,
+  });
   let shown: string | undefined = options.shown;
 
   async function open(name: string): Promise<Page> {
@@ -111,6 +119,8 @@ export const test = base.extend<ProofOptions & Fixtures>({
   recordingSize: [undefined, { option: true }],
   signedIn: [{}, { option: true }],
   stampTraces: [true, { option: true }],
+  htmlMoments: ["fails", { option: true }],
+  htmlMask: [[], { option: true }],
 
   async session(
     {
@@ -128,6 +138,8 @@ export const test = base.extend<ProofOptions & Fixtures>({
       recordingSize,
       signedIn,
       stampTraces,
+      htmlMoments,
+      htmlMask,
     },
     use,
     testInfo,
@@ -146,7 +158,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
     const session: Session = sessionOf(
       browser,
       contextOptions,
-      { shown, recordingSize, signedIn, stampTraces },
+      { shown, recordingSize, signedIn, stampTraces, htmlMoments, htmlMask },
       testInfo,
     );
     await use(session);
