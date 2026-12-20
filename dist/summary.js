@@ -1,3 +1,4 @@
+import { mermaidOf } from "./diagram.js";
 import { shownOf } from "./scenarios.js";
 function lineOf(flow, title = flow.title) {
     const steps = flow.events.filter((event) => event.kind === "step").length;
@@ -23,6 +24,15 @@ function linesOf(shown) {
         ...shown.flows.map((flow) => `  ${lineOf(flow, flow.scenario?.name ?? flow.title)}`),
     ];
 }
+/** Each flow's sequence and page map, as Mermaid blocks (GitHub draws them in PRs and comments). */
+function diagrams(flows) {
+    const drawn = flows
+        .map((flow) => ({ flow, text: mermaidOf(flow) }))
+        .filter((each) => each.text !== "");
+    if (drawn.length === 0)
+        return [];
+    return ["## Diagrams", "", ...drawn.flatMap(({ flow, text }) => [`### ${flow.title}`, "", text, ""])];
+}
 /** The text an agent replies from: never from its memory of the run. */
 export function summaryOf(run) {
     const proved = run.flows.filter((flow) => flow.verdict === "proved").length;
@@ -33,5 +43,6 @@ export function summaryOf(run) {
         "",
         ...shownOf(run.flows).flatMap(linesOf),
         "",
+        ...diagrams(run.flows),
     ].join("\n");
 }

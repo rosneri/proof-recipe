@@ -2,7 +2,7 @@ import { type Page, type PlaywrightTestArgs, type PlaywrightTestOptions, type Pl
 import { type HtmlMoments, type Proof } from "./narrator.js";
 import type { Scenario } from "./types.js";
 export { expect } from "@playwright/test";
-export { recordName, type Proof, type TrackOptions } from "./narrator.js";
+export { recordName, type Proof, type StepOptions, type TrackOptions } from "./narrator.js";
 export interface Actors {
     /** Opens a recorded browser context for this actor (signed in if `signedIn` names a state for it). */
     open(name: string): Promise<Page>;

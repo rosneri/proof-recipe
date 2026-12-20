@@ -13,6 +13,19 @@ export function inlined(folder, flows) {
         return { file, base64 };
     });
 }
+/** Reads the screenshots the page maps show into data: URIs, keyed by their path. Leaves the files. */
+export function inlinedShots(folder, shots) {
+    const out = {};
+    for (const shot of new Set(shots)) {
+        try {
+            out[shot] = `data:image/png;base64,${readFileSync(join(folder, shot)).toString("base64")}`;
+        }
+        catch {
+            continue;
+        }
+    }
+    return out;
+}
 /** Reads each HTML capture into the player and leaves the files beside it for opening on their own. */
 export function inlinedPages(folder, flows) {
     const files = [

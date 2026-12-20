@@ -10,6 +10,21 @@ export interface ProofEvent {
     shot?: string;
     /** The shown page captured as one HTML file at that moment, relative to the run folder (snaps/…). */
     html?: string;
+    /** On a step: the actor who acted in it (named by the test, else the first to navigate or send). */
+    actor?: string;
+}
+/** A page an actor landed on: a load, a redirect's end, or an in-app route change. */
+export interface PageVisit {
+    /** Seconds from the start of the shown video. */
+    at: number;
+    /** The runner's clock, ISO 8601. */
+    takenAt: string;
+    actor: string;
+    url: string;
+    /** The step it happened in (0 before the first step, like the lane). */
+    step: number;
+    /** The addresses the browser was redirected through to get here, first to last. */
+    redirects?: string[];
 }
 /** The trace id every request to the app carried during one step. */
 export interface StepTrace {
@@ -44,6 +59,8 @@ export interface ProofRecord {
     traces: StepTrace[];
     /** Rows the test added with proof.track / proof.note, already under their step. */
     lane?: TrailRow[];
+    /** Every page each actor landed on, in order. */
+    visits?: PageVisit[];
 }
 /** One thing the server did, as your trail source answers it. Only `at` and `name` are required. */
 export interface ServerRow {
@@ -76,6 +93,10 @@ export interface ProvenFlow {
     events: ProofEvent[];
     trail: TrailRow[];
     trailRead: boolean;
+    /** The actors the test opened, in order, and the one whose video is the proof's. */
+    actors?: string[];
+    shown?: string;
+    visits?: PageVisit[];
     /** Set when the flow is one variation of a claim. */
     scenario?: PlacedScenario;
 }

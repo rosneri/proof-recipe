@@ -19,6 +19,11 @@ export function narrator(testInfo, options = {}) {
     const traces = [];
     const lane = [];
     const actors = [];
+    const visits = [];
+    /** Per step: the actor named by the test, the first to navigate or write, the first to send anything. */
+    const named = new Map();
+    const acted = new Map();
+    const sent = new Map();
     const screenshots = options.screenshots ?? true;
     const moments = options.html ?? "fails";
     const assets = new Map();
@@ -81,14 +86,68 @@ export function narrator(testInfo, options = {}) {
         const html = capturesHtml(kind) ? await capture(htmlName(index)) : undefined;
         events.push({ ...event, ...(shot !== undefined && { shot }), ...(html !== undefined && { html }) });
     }
+    function currentStep() {
+        return Math.max(0, traces.length - 1);
+    }
+    function seen(actor, strongly) {
+        if (traces.length === 0)
+            return;
+        const step = currentStep();
+        if (strongly && !acted.has(step))
+            acted.set(step, actor);
+        if (!sent.has(step))
+            sent.set(step, actor);
+    }
+    function follow(actor, page) {
+        const redirected = new Map();
+        page.on("request", (request) => {
+            let main = false;
+            try {
+                main = request.isNavigationRequest() && request.frame() === page.mainFrame();
+            }
+            catch {
+                main = false;
+            }
+            if (!/^https?:/.test(request.url()))
+                return;
+            seen(actor, main || request.method() !== "GET");
+            if (!main)
+                return;
+            const chain = [];
+            for (let from = request.redirectedFrom(); from; from = from.redirectedFrom())
+                chain.unshift(from.url());
+            if (chain.length > 0)
+                redirected.set(request.url(), chain);
+        });
+        page.on("framenavigated", (frame) => {
+            if (frame !== page.mainFrame() || !/^https?:/.test(frame.url()))
+                return;
+            const url = frame.url();
+            const redirects = redirected.get(url);
+            redirected.delete(url);
+            const now = Date.now();
+            visits.push({
+                at: seconds(),
+                takenAt: new Date(now).toISOString(),
+                actor,
+                url,
+                step: currentStep(),
+                ...(redirects && { redirects }),
+            });
+        });
+    }
     async function stamped(route) {
         await route.continue({
             headers: { ...route.request().headers(), traceparent: traceparentOf(traceId) },
         });
     }
     async function watch(name, context, watched = {}) {
-        if (!actors.includes(name))
+        if (!actors.includes(name)) {
             actors.push(name);
+            for (const page of context.pages())
+                follow(name, page);
+            context.on("page", (page) => follow(name, page));
+        }
         if (watched.shown) {
             shownContext = context;
             if (context.pages().length > 0)
@@ -111,7 +170,9 @@ export function narrator(testInfo, options = {}) {
         }
         await say("check", text);
     }
-    async function step(text) {
+    async function step(text, stepOptions = {}) {
+        if (stepOptions.actor !== undefined)
+            named.set(traces.length, stepOptions.actor);
         await say("step", text);
         traceId = newTraceId();
         traces.push({ step: traces.length, traceId });
@@ -157,16 +218,29 @@ export function narrator(testInfo, options = {}) {
         if (last !== undefined)
             await sleep(Math.max(0, tailHold - (Date.now() - last)));
     }
+    /** Each step event with the actor who acted in it, carrying the last one forward. */
+    function withActors(shown) {
+        let step = -1;
+        let actor = shown;
+        return events.map((event) => {
+            if (event.kind !== "step")
+                return event;
+            step += 1;
+            actor = named.get(step) ?? acted.get(step) ?? sent.get(step) ?? actor;
+            return { ...event, actor };
+        });
+    }
     async function finish(shown) {
         const record = {
             shown,
             ...(options.scenario && { scenario: options.scenario }),
-            events: [...events],
+            events: withActors(shown),
             ...(zero !== undefined && { zeroAt: zero }),
             endedAt: Date.now(),
             actors: [...actors],
             traces: [...traces],
             lane: [...lane],
+            visits: [...visits],
         };
         await testInfo.attach(recordName, {
             body: JSON.stringify(record),

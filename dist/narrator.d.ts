@@ -3,8 +3,11 @@ import type { ProofRecord, Scenario } from "./types.js";
 /** The attachment the narrator writes its record to, read by the reporter. */
 export declare const recordName = "proof.json";
 export interface Proof {
-    /** A step the flow takes. Starts a new trace id for the server lane. */
-    step(text: string): Promise<void>;
+    /**
+     * A step the flow takes. Starts a new trace id for the server lane. Name the `actor` who acts
+     * in it when several are open; otherwise it is the first one to navigate or send a request.
+     */
+    step(text: string, options?: StepOptions): Promise<void>;
     /** Context for the viewer (who is signed in, why we wait). */
     hint(text: string): Promise<void>;
     /** Awaits the assertion; records "check" when it holds, "fail" (and rethrows) when it breaks. */
@@ -24,6 +27,9 @@ export interface Proof {
      * Parts HTML can't hold (WebGL, video, a frame that refuses) are kept as photos.
      */
     snapshot(text: string): Promise<void>;
+}
+export interface StepOptions {
+    actor?: string;
 }
 /**
  * Which moments are captured as HTML besides `proof.snapshot`: only the failing check,
