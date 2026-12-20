@@ -20,7 +20,7 @@ export {
   type TrackOptions,
 } from "./narrator.js";
 export { clockOffset, placed } from "./place.js";
-export { forkOf, paramsOf, shownOf, withForks, type Shown } from "./scenarios.js";
+export { descriptionOf, forkOf, paramsOf, shownOf, withForks, type Shown } from "./scenarios.js";
 export { minimumHold, tailHold, waitBeforeNext } from "./hold.js";
 export type * from "./types.js";
 export {
