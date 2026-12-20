@@ -8,8 +8,8 @@ mobile app that has a web build, such as Expo web or Flutter web).
 ```
 out/20260103-0905-staging/
   index.html     the player: one portable file with the videos (base64), timeline and lane inside
-  summary.md     one line per flow: proved / failed at N s, steps, server actions
-  run.json       the run's data, for tools: every step, hint and check with its time and screenshot
+  summary.md     one line per flow: proved / failed at N s, steps, server actions; each flow's diagrams as Mermaid
+  run.json       the run's data, for tools: every step, hint and check with its time and screenshot, and every page visited
   shots/         one PNG of the shown page per step, hint and check
   snaps/         the shown page as HTML at chosen moments (the failing check, by default)
 ```
@@ -84,6 +84,24 @@ Then:
    log (`examples/server-trail.ts`) and use `examples/trail-http.ts`, or (b) if you run
    OpenTelemetry/Sentry/Datadog, query spans by trace id there: they already read `traceparent`.
 6. **Tell your agent.** Paste `docs/agent-instructions.md` into AGENTS.md / CLAUDE.md.
+
+## Diagrams of each proof
+
+Each flow gets two diagrams, drawn from what the run recorded, with nothing to write in the test:
+
+- **Sequence.** One band per step, a lifeline per actor, then `app` and `test`. Arrows are the
+  pages the step's actor opened and the server lane's rows under that step (reads fold into one
+  arrow, writes are bold, failures marked); rows from `proof.track` / `proof.note` sit on the
+  dashed `test` lifeline; checks are ticks (or a cross) on the actor's lifeline.
+- **Pages.** A lane per actor with each page it landed on, in order, ids folded (`/orders/:id`).
+  Edges carry the step that moved it; a redirect is dashed and names the addresses it went
+  through. The shown actor's pages carry the step screenshot, and each page lists its checks.
+
+The player shows them under the video (click any part to seek to it), and `summary.md` has them
+as Mermaid blocks, which GitHub draws in PRs and comments. To get them, the narrator records each
+actor's main-frame navigations (with redirect chains) and which actor acted in each step: the one
+the test names with `proof.step("…", { actor: "admin" })`, else the first to navigate or send a
+non-GET request, else the first to send anything, else the previous step's.
 
 ## Timeline rows from the test
 
@@ -222,6 +240,7 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/player.ts` | The self-contained HTML player |
 | `src/capture.ts` | The page as one HTML file, with photos for what HTML can't hold |
 | `src/place.ts` | Puts server rows under steps; server clock offset |
+| `src/diagram.ts` | Each flow's sequence diagram and page map: data, Mermaid and SVG |
 | `src/scenarios.ts` | Groups the variations of a claim and finds where they fork |
 | `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
 | `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |

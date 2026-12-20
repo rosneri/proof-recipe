@@ -21,6 +21,19 @@ export function inlined(folder: string, flows: ProvenFlow[]): InlinedVideo[] {
   });
 }
 
+/** Reads the screenshots the page maps show into data: URIs, keyed by their path. Leaves the files. */
+export function inlinedShots(folder: string, shots: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const shot of new Set(shots)) {
+    try {
+      out[shot] = `data:image/png;base64,${readFileSync(join(folder, shot)).toString("base64")}`;
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
 export interface InlinedPage {
   file: string;
   html: string;
