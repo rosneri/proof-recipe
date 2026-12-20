@@ -41,12 +41,12 @@ test("the recorder holds each step and the player can seek to it", async ({ acto
 
   await proof.step("Show a page of its own");
   await visitor.goto(`${site}/steps`);
-  await proof.check("The heading shows", expect(visitor.getByRole("heading", { name: "Steps" })).toBeVisible());
+  await proof.check("The heading shows", expect(visitor.getByRole("heading", { name: "Steps" })).toBeVisible(), { severity: "critical" });
 
   await proof.hint("Each change stays on screen at least half a second");
   await proof.step("Press the button");
   await visitor.getByRole("button", { name: "Add one" }).click();
-  await proof.check("The count is one", expect(visitor.locator("#count")).toHaveText("1"));
+  await proof.check("The count is one", expect(visitor.locator("#count")).toHaveText("1"), { severity: "minor" });
   await proof.track("read_count", () => visitor.locator("#count").textContent(), {
     effect: "read",
     result: (count) => ({ count: count ?? "" }),

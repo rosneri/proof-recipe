@@ -129,8 +129,16 @@ for the one that failed), and steps and hints can be marked too. Hover a mark to
 its time and frame, and the screenshot taken when it passed; click it to stop on that frame.
 With the player focused, ← and → jump between marks, Shift+← and Shift+→ step one frame, and
 Space plays or pauses. The current check stays in the video's corner (switch it off with "Check
-on the video"), and "Slow down at checks" plays at a quarter of the speed around each check. The
-player remembers both switches in that browser.
+on the video"), and "Slow down at checks" (on by default) plays at a quarter of the speed around each check. The
+player opens in the focused view (one proof at a time; "Show all" or F leaves it) and remembers
+these switches in that browser.
+
+Say how much a check matters with `proof.check("…", expect(…), { severity: "critical" })`
+(`"critical"`, `"major"` or `"minor"`; no severity counts as `"major"`). When a proof has any, its
+timeline gets Critical / Major / Minor switches: only the selected severities keep their marks,
+timeline rows and corner label, and "Slow down at selected severities" slows playback only
+around those. Critical marks are taller and minor ones shorter. A failed check always stays
+visible and slows playback, whatever its severity.
 
 ## The page as HTML
 

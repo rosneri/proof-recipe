@@ -49,6 +49,9 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .mk.step::before{background:var(--mute);height:12px}
 .mk.hint::before{background:none;border:1px solid var(--mute);height:12px}
 .mk.fail::before{background:var(--bad);width:8px}
+.mk.sev-critical::before{height:26px;width:6px}.mk.sev-minor::before{height:14px}
+.mk.check.sev-critical::before{box-shadow:0 0 0 1px var(--bg)}
+.sevtag{margin-inline-start:6px;padding:0 5px;border-radius:4px;border:1px solid var(--line);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}.sevtag.critical{color:var(--bad);border-color:var(--bad)}
 .mk.picked::before{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
 .mk:focus-visible{outline:2px solid var(--ink);border-radius:3px}
 .scrub{position:absolute;left:0;right:0;bottom:0;width:100%;height:18px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
@@ -114,6 +117,12 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .said{font-size:12.5px;padding:0 8px;color:var(--ok)}.said.fail{color:var(--bad)}
 .same{color:var(--mute)}.said.same{color:var(--mute)}
 .fork{font-size:12px;color:var(--ink);font-weight:600;padding-top:2px}
+.fork-box{margin-bottom:6px;border:1px dashed var(--line);border-radius:10px;padding:6px}
+.fork-box .fork{padding:2px 4px 6px}
+.var{margin-bottom:4px}.var>.head{background:none;border:1px solid var(--line)}.var.mine>.head{background:var(--row)}
+.var .dot{margin-inline-end:2px}.var>.head .n{margin-inline-start:6px}
+.var.mine .vbody{display:none;padding-top:6px}.var.mine.open .vbody{display:block}
+.var:not(.mine)>.head .chev,.var.mine:not(.open)>.head .chev{transform:rotate(-90deg)}
 .variation{padding:0}.variation h3{font-size:16px;margin:0 0 4px}
 .focusbar{display:none;position:sticky;top:0;z-index:5;align-items:center;gap:10px;padding:8px max(4vw,16px);background:var(--panel);border-bottom:1px solid var(--line)}
 .focusbar .what{flex:1;text-align:center;font-weight:500}
@@ -147,7 +156,7 @@ function seconds(value) {
 }
 const verdicts = document.getElementById("verdicts");
 const flows = document.getElementById("flows");
-function flowSection(flow, number, inGroup) {
+function flowSection(flow, number, inGroup, group) {
   const section = document.createElement("section");
   section.id = "flow-" + number;
   if (inGroup) section.className = "variation";
@@ -253,10 +262,38 @@ function flowSection(flow, number, inGroup) {
     node.addEventListener("click", () => node.classList.toggle("open"));
     return node;
   }
+  let branch = null;
   function draw() {
     list.replaceChildren();
     evNodes.length = 0;
+    branch = null;
+    let into = list;
     steps.forEach((step, at) => {
+      if (group && step.title && flow.scenario && flow.scenario.forksAt === steps.slice(0, at + 1).filter((each) => each.title).length - 1) {
+        branch = { at: step.at, node: document.createElement("div"), open: null };
+        branch.node.className = "fork-box";
+        branch.node.append(text("div", "Variations fork here", "fork"));
+        group.flows.forEach((other, index) => {
+          const params = paramsText(other.scenario);
+          const mine = index === group.index;
+          const item = document.createElement("div");
+          item.className = "var" + (mine ? " mine" : "");
+          const label = document.createElement("button");
+          label.type = "button";
+          label.className = "head";
+          label.append(text("span", "▾", "chev"), dot(other), document.createTextNode(other.scenario.name), text("span", params, "n"), text("span", mine ? "this one" : "show", "t"));
+          label.addEventListener("click", () => {
+            if (!mine) { group.pick(index); return; }
+            branch.open = !(branch.open === null ? video.currentTime >= branch.at : branch.open);
+            paint();
+          });
+          item.append(label);
+          if (mine) { branch.body = document.createElement("div"); branch.body.className = "vbody"; item.append(branch.body); branch.item = item; }
+          branch.node.append(item);
+        });
+        list.append(branch.node);
+        into = branch.body;
+      }
       const box = document.createElement("div");
       box.className = "step" + (folded.has(at) ? " closed" : "");
       const rows = flow.trail.filter((entry) => entry.step === at);
@@ -271,9 +308,10 @@ function flowSection(flow, number, inGroup) {
       const body = document.createElement("div");
       body.className = "body";
       step.events.forEach(({ event, index }) => {
-        if (event.kind === "step") return;
+        if (event.kind === "step" || !wanted(event)) return;
         const node = text("div", "", "ev" + (event.kind === "fail" ? " fail" : ""));
         node.append(text("span", event.kind, "k"), document.createTextNode(event.text));
+        if (hasSeverity && event.kind === "check") node.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
         if (event.html) node.append(text("span", "HTML", "pg"));
         node.addEventListener("click", () => seek(event.at));
         node.dataset.at = event.at;
@@ -301,7 +339,7 @@ function flowSection(flow, number, inGroup) {
       }
       box.append(head, body);
       step.box = box;
-      list.append(box);
+      into.append(box);
     });
     last = -2;
     paint();
@@ -369,11 +407,12 @@ function flowSection(flow, number, inGroup) {
     });
     evNodes.forEach((node) => node.classList.toggle("on", Number(node.dataset.at) <= time));
     scrub.value = String(time);
+    if (branch) branch.item.classList.toggle("open", branch.open === null ? time >= branch.at : branch.open);
     clock.textContent = when(time);
     const current = shown().filter((event) => event.at <= time).pop();
     overlay.hidden = !options.overlay || !current;
     overlay.replaceChildren();
-    if (current) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind), text("span", current.text));
+    if (current) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text));
     const said = flow.events.filter((event) => event.at <= time).pop();
     caption.replaceChildren();
     if (said) caption.append(text("b", said.kind), document.createTextNode(said.text));
@@ -388,7 +427,15 @@ function flowSection(flow, number, inGroup) {
   const kinds = { check: true, fail: true, snapshot: true, step: false, hint: false };
   const remembered = (key, fallback) => { try { const value = localStorage.getItem("proof-player." + key); return value === null ? fallback : value === "1"; } catch { return fallback; } };
   const remember = (key, value) => { try { localStorage.setItem("proof-player." + key, value ? "1" : "0"); } catch {} };
-  const options = { overlay: remembered("overlay", true), slow: remembered("slow", false), html: remembered("html", true) };
+  const severities = ["critical", "major", "minor"];
+  const chosen = new Set(severities.filter((level) => remembered("sev-" + level, true)));
+  const severityOf = (event) => event.severity || "major";
+  const isCheck = (event) => event.kind === "check" || event.kind === "fail";
+  const hasSeverity = flow.events.some((event) => isCheck(event) && event.severity);
+  // A failed check stays visible and slows playback whatever its severity: the filter must not hide a failure.
+  const wanted = (event) => !isCheck(event) || event.kind === "fail" || chosen.has(severityOf(event));
+  const sevText = (event) => (hasSeverity && event.kind === "check" ? " [" + severityOf(event) + "]" : "");
+  const options = { overlay: remembered("overlay", true), slow: remembered("slow", true), html: remembered("html", true) };
   let peek = false;
   let pageFile = null;
   const pageStyle = "<style>*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}[data-proof-photo]{outline:2px dashed #d6127e;outline-offset:-2px}[data-proof-focus]{outline:2px solid #4c9ffe!important;outline-offset:1px}</style>";
@@ -414,7 +461,17 @@ function flowSection(flow, number, inGroup) {
       });
     } catch {}
   }
-  page.addEventListener("load", restore);
+  function forwardKeys() {
+    // Keys pressed inside the page belong to the player too, so arrows keep working after a click or scroll in it.
+    try {
+      page.contentDocument.addEventListener("keydown", (key) => {
+        const forwarded = new KeyboardEvent("keydown", { key: key.key, shiftKey: key.shiftKey, bubbles: true, cancelable: true });
+        player.dispatchEvent(forwarded);
+        if (forwarded.defaultPrevented) key.preventDefault();
+      });
+    } catch {}
+  }
+  page.addEventListener("load", () => { restore(); forwardKeys(); });
   function showPage(event) {
     const on = event !== null;
     screen.classList.toggle("html", on);
@@ -442,7 +499,7 @@ function flowSection(flow, number, inGroup) {
     if (Number.isFinite(video.duration) && video.duration > 0) return video.duration;
     return (flow.events.length ? flow.events[flow.events.length - 1].at : 0) + 2;
   }
-  function shown() { return flow.events.filter((event) => kinds[event.kind]); }
+  function shown() { return flow.events.filter((event) => kinds[event.kind] && wanted(event)); }
   function toggle(label, on, flip) {
     const button = text("button", label);
     button.type = "button";
@@ -454,6 +511,17 @@ function flowSection(flow, number, inGroup) {
   [["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
     tools.append(toggle(label, kinds[kind], () => { kinds[kind] = !kinds[kind]; layMarks(); paint(); return kinds[kind]; }));
   });
+  if (hasSeverity) {
+    tools.append(text("span", "Severity"));
+    severities.forEach((level) => {
+      tools.append(toggle(level[0].toUpperCase() + level.slice(1), chosen.has(level), () => {
+        if (chosen.has(level)) chosen.delete(level); else chosen.add(level);
+        remember("sev-" + level, chosen.has(level));
+        layMarks(); draw(); paint();
+        return chosen.has(level);
+      }));
+    });
+  }
   tools.append(text("span", "", "gap"));
   [["◂ Mark", "Previous mark (←)", () => hop(-1)], ["◂ Frame", "Back one frame (Shift+←)", () => nudge(-1)],
    ["Frame ▸", "Forward one frame (Shift+→)", () => nudge(1)], ["Mark ▸", "Next mark (→)", () => hop(1)]].forEach(([label, title, act]) => {
@@ -468,7 +536,7 @@ function flowSection(flow, number, inGroup) {
   switches.append(
     toggle("Check on the video", options.overlay, () => { options.overlay = !options.overlay; remember("overlay", options.overlay); paint(); return options.overlay; }),
     toggle("Page as HTML when stopped", options.html, () => { options.html = !options.html; remember("html", options.html); peek = false; paint(); return options.html; }),
-    toggle("Slow down at checks", options.slow, () => { options.slow = !options.slow; remember("slow", options.slow); return options.slow; }),
+    toggle(hasSeverity ? "Slow down at selected severities" : "Slow down at checks", options.slow, () => { options.slow = !options.slow; remember("slow", options.slow); return options.slow; }),
   );
   player.append(switches);
   function seekTo(at, event) {
@@ -514,7 +582,7 @@ function flowSection(flow, number, inGroup) {
     markNodes = shown().map((event) => {
       const node = document.createElement("button");
       node.type = "button";
-      node.className = "mk " + event.kind + (event === picked ? " picked" : "");
+      node.className = "mk " + event.kind + (isCheck(event) ? " sev-" + severityOf(event) : "") + (event === picked ? " picked" : "");
       node.style.left = (event.at / length()) * 100 + "%";
       node.setAttribute("aria-label", event.kind + " at " + event.at.toFixed(2) + " s: " + event.text);
       node.addEventListener("mouseenter", () => showTip(event));
@@ -550,7 +618,7 @@ function flowSection(flow, number, inGroup) {
   function tick() {
     if (options.slow) {
       const time = video.currentTime;
-      const near = flow.events.some((event) => (event.kind === "check" || event.kind === "fail") && Math.abs(event.at - time) < 0.5);
+      const near = flow.events.some((event) => isCheck(event) && wanted(event) && Math.abs(event.at - time) < 0.5);
       video.playbackRate = near ? Math.min(0.25, Number(speed.value)) : Number(speed.value);
     }
     paint();
@@ -655,7 +723,7 @@ function groupSection(item) {
   item.flows.forEach((flow, at) => {
     tab(flow.scenario.name, flow);
     compare.append(column(flow, forksAt, () => pick(at + 1)));
-    const view = flowSection(flow, item.numbers[at], true);
+    const view = flowSection(flow, item.numbers[at], true, { flows: item.flows, index: at, pick: (to) => pick(to + 1) });
     const params = paramsText(flow.scenario);
     if (params) view.querySelector("p").textContent += " · " + params;
     views.push(view);
@@ -713,6 +781,13 @@ function showProof(next) {
   if (proof.variation !== undefined) proof.section.pickVariation(proof.variation);
   document.getElementById("focuswhat").textContent = proof.title + " (" + (at + 1) + " of " + proofs.length + ")";
   window.scrollTo(0, 0);
+  // The old player is hidden now, so focus would be lost: put it on the new one so the arrows work at once.
+  const shownPlayer = [...proof.section.querySelectorAll(".player")].find((each) => each.offsetParent !== null);
+  if (shownPlayer) {
+    shownPlayer.focus({ preventScroll: true });
+    const start = shownPlayer.querySelector("video");
+    if (start) { start.currentTime = 0; start.dispatchEvent(new Event("seeked")); }
+  }
 }
 function setFocus(on) {
   focusMode = on && proofs.length > 0;
@@ -740,7 +815,9 @@ document.addEventListener("keydown", (event) => {
     showProof(at + (event.key === "ArrowDown" ? 1 : -1));
   }
 });
-try { if (localStorage.getItem("proof-player.focus") === "1") setFocus(true); } catch {}
+let startFocused = true;
+try { startFocused = localStorage.getItem("proof-player.focus") !== "0"; } catch {}
+if (startFocused) setFocus(true);
 `;
 
 /** Each flow's diagrams as SVG. `shots` maps a screenshot path to a data: URI; others load by path. */
