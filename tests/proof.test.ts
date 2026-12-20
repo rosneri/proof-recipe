@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { flowName, provenFlow, runFolderName } from "../src/folder";
 import { waitBeforeNext } from "../src/hold";
 import { placed } from "../src/place";
-import { forkOf, paramsOf, shownOf, withForks } from "../src/scenarios";
+import { descriptionOf, forkOf, paramsOf, shownOf, withForks } from "../src/scenarios";
 import { playerOf } from "../src/player";
 import { summaryOf } from "../src/summary";
 import type { ProofRun, ProvenFlow } from "../src/types";
@@ -93,6 +93,12 @@ describe("the player and summary", () => {
     const html = playerOf(run);
     expect(html).toContain('page.setAttribute("sandbox", "allow-same-origin")');
     expect(html).toContain("said.html");
+  });
+  it("names a variation by its description when the test gave one", () => {
+    const html = playerOf(run);
+    expect(html).toContain("scenario.description || scenario.name");
+    expect(html).toContain("About to check");
+    expect(html).toContain('lead.className = "lead"');
   });
   it("draws its own timeline with marks, instead of the browser's video controls", () => {
     const html = playerOf(run);
@@ -209,7 +215,12 @@ describe("variations of one claim", () => {
         shown: "member",
         actors: ["member"],
         traces: [],
-        scenario: { group: "a member pays", name, params: { method: name } },
+        scenario: {
+          group: "a member pays",
+          name,
+          description: name === "paypal" ? "Pay with PayPal" : "Pay with a Visa test card",
+          params: { method: name },
+        },
         events: steps.map((text, at) => ({ at, kind: "step" as const, text })),
       },
       video: undefined,
@@ -226,6 +237,11 @@ describe("variations of one claim", () => {
     });
     expect(paramsOf("paypal")).toEqual({ value: "paypal" });
     expect(paramsOf({})).toBeUndefined();
+  });
+  it("keep a description apart from the other fields", () => {
+    expect(descriptionOf({ description: "  Pay with PayPal  ", method: "paypal" })).toBe("Pay with PayPal");
+    expect(descriptionOf({ method: "paypal" })).toBeUndefined();
+    expect(paramsOf({ description: "Pay with PayPal", method: "paypal" })).toEqual({ method: "paypal" });
   });
 
   it("fork at the first step they don't share", () => {
@@ -248,8 +264,8 @@ describe("variations of one claim", () => {
   it("are summarised under their claim", () => {
     const text = summaryOf({ ...run, flows: withForks([card, paypal]) });
     expect(text).toContain("- **a member pays** (web): 1 of 2 variations proved, forking at step 3.");
-    expect(text).toContain("  - **card** (web): proved, 3 steps");
-    expect(text).toContain("  - **paypal** (web): failed");
+    expect(text).toContain("  - **card: Pay with a Visa test card** (web): proved, 3 steps");
+    expect(text).toContain("  - **paypal: Pay with PayPal** (web): failed");
   });
 
   it("are kept apart when they come from different files", () => {

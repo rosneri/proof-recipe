@@ -12,7 +12,7 @@ import {
 } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
-import { paramsOf } from "./scenarios.js";
+import { descriptionOf, paramsOf } from "./scenarios.js";
 import type { Scenario } from "./types.js";
 
 export { expect } from "@playwright/test";
@@ -77,6 +77,7 @@ function sessionOf(
   const scenario: Scenario | undefined = options.scenario && {
     group: options.scenario.group,
     name: options.scenario.name,
+    ...(options.scenario.description && { description: options.scenario.description }),
     ...(options.scenario.params && { params: options.scenario.params }),
   };
   const told: Narrator = narrator(testInfo, {
@@ -216,8 +217,8 @@ export type VariationArgs<V> = Omit<
  * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
  *
  *     variations("a member pays for the Pro plan", {
- *       card: { method: "card" },
- *       paypal: { method: "paypal" },
+ *       card: { description: "Pay with a Visa test card", method: "card" },
+ *       paypal: { description: "Pay with PayPal", method: "paypal" },
  *     }, async ({ actors, proof, variant }) => { … });
  */
 export function variations<V>(
@@ -230,8 +231,17 @@ export function variations<V>(
   test.describe(claim, () => {
     for (const [name, value] of entries) {
       test.describe(() => {
+        const description: string | undefined = descriptionOf(value);
         const params: Record<string, string> | undefined = paramsOf(value);
-        test.use({ scenario: { group: claim, name, ...(params && { params }), value } });
+        test.use({
+          scenario: {
+            group: claim,
+            name,
+            ...(description && { description }),
+            ...(params && { params }),
+            value,
+          },
+        });
         test(name, body as never);
       });
     }

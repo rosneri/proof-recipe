@@ -8,9 +8,9 @@ const page = `<!DOCTYPE html><html lang="en"><body style="font:24px system-ui;pa
 variations(
   "a visitor counts up",
   {
-    once: { presses: 1 },
-    twice: { presses: 2 },
-    thrice: { presses: 3 },
+    once: { description: "Press Add one once", presses: 1 },
+    twice: { description: "Press Add one twice", presses: 2 },
+    thrice: { description: "Press Add one three times", presses: 3 },
   },
   async ({ actors, proof, variant }) => {
     const visitor = await actors.open("visitor");
