@@ -14,7 +14,9 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0 0 10px}
 .proved{color:var(--ok)}.failed{color:var(--bad)}
 .flow{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:16px;align-items:start}
 @media(max-width:720px){.flow{grid-template-columns:minmax(0,1fr)}}
-video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:block}
+video{width:100%;border-radius:10px;background:#000;display:block}
+.screen{--ar:1.7778;width:100%;max-width:min(100%,1280px,calc(78vh * var(--ar)));margin-inline:auto}
+.flow{max-width:1800px;margin-inline:auto}
 .player{border-radius:10px}.player:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 .screen{position:relative}.screen>video{cursor:pointer}
 .overlay{position:absolute;left:12px;top:12px;max-width:70%;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.82);font-size:14px;pointer-events:none}
@@ -109,6 +111,13 @@ video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:bloc
 .same{color:var(--mute)}.said.same{color:var(--mute)}
 .fork{font-size:12px;color:var(--ink);font-weight:600;padding-top:2px}
 .variation{padding:0}.variation h3{font-size:16px;margin:0 0 4px}
+.focusbar{display:none;position:sticky;top:0;z-index:5;align-items:center;gap:10px;padding:8px max(4vw,16px);background:var(--panel);border-bottom:1px solid var(--line)}
+.focusbar .what{flex:1;text-align:center;font-weight:500}
+.focusbar button,.focustoggle{min-height:34px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.focustoggle{margin-top:10px}.focustoggle[aria-pressed=true]{background:var(--row)}
+body.focus .focusbar{display:flex}
+body.focus header,body.focus .tabs,body.focus .compare{display:none}
+body.focus main>section:not(.current){display:none}
 .extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}.extras video{max-height:40vh}
 `;
 const script = `
@@ -145,7 +154,7 @@ function flowSection(flow, number, inGroup) {
   const player = document.createElement("div");
   player.className = "player";
   player.tabIndex = 0;
-  player.setAttribute("aria-label", "Video of " + flow.title + ". Left and right arrows jump between marks, Shift with an arrow steps one frame, Space plays or pauses.");
+  player.setAttribute("aria-label", "Video of " + flow.title + ". Left and right arrows jump between marks (between proofs in the focused view, where [ and ] jump between marks), Shift with an arrow steps one frame, Space plays or pauses.");
   const screen = document.createElement("div");
   screen.className = "screen";
   const video = document.createElement("video");
@@ -314,6 +323,7 @@ function flowSection(flow, number, inGroup) {
   }
   grid.append(left, side);
   section.append(grid);
+  section.stop = () => video.pause();
   const drawn = diagrams[number] || {};
   const drawings = [["sequence", "Sequence"], ["pages", "Pages"]].filter(([kind]) => drawn[kind]);
   if (drawings.length) {
@@ -526,7 +536,9 @@ function flowSection(flow, number, inGroup) {
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       const direction = event.key === "ArrowRight" ? 1 : -1;
-      if (event.shiftKey) nudge(direction); else hop(direction);
+      if (event.shiftKey) nudge(direction); else if (!focusMode) hop(direction);
+    } else if (focusMode && (event.key === "[" || event.key === "]")) {
+      hop(event.key === "]" ? 1 : -1);
     } else if (event.key === " " && event.target.tagName !== "BUTTON") {
       event.preventDefault();
       playPause();
@@ -553,7 +565,7 @@ function flowSection(flow, number, inGroup) {
   }
   video.addEventListener("timeupdate", paint);
   video.addEventListener("seeked", paint);
-  video.addEventListener("loadedmetadata", () => { fit(); draw(); scrub.max = String(length()); layMarks(); });
+  video.addEventListener("loadedmetadata", () => { if (video.videoWidth) screen.style.setProperty("--ar", String(video.videoWidth / video.videoHeight)); fit(); draw(); scrub.max = String(length()); layMarks(); });
   const sized = new ResizeObserver(fit);
   sized.observe(left);
   draw();
@@ -646,6 +658,8 @@ function groupSection(item) {
     views.push(view);
   });
   section.append(tabs, ...views);
+  section.pickVariation = (at) => pick(at + 1);
+  section.variations = views.slice(1);
   pick(0);
   return section;
 }
@@ -667,20 +681,63 @@ run.flows.forEach((flow, number) => {
   groups.set(key, item);
   shown.push(item);
 });
+let focusMode = false;
+const proofs = [];
 shown.forEach((item) => {
   if (item.flow) {
     const link = text("a", item.flow.title + ": " + item.flow.verdict, item.flow.verdict);
     link.href = "#flow-" + item.number;
     verdicts.append(link);
-    flows.append(flowSection(item.flow, item.number, false));
+    const only = flowSection(item.flow, item.number, false);
+    flows.append(only);
+    proofs.push({ section: only, title: item.flow.title, stop: only.stop });
     return;
   }
   const proved = item.flows.filter((flow) => flow.verdict === "proved").length;
   const link = text("a", item.group + ": " + proved + " of " + item.flows.length + " proved", proved === item.flows.length ? "proved" : "failed");
   link.href = "#group-" + item.numbers[0];
   verdicts.append(link);
-  flows.append(groupSection(item));
+  const grouped = groupSection(item);
+  flows.append(grouped);
+  grouped.variations.forEach((view, at) => proofs.push({ section: grouped, title: item.group + " · " + item.flows[at].scenario.name, variation: at, stop: view.stop }));
 });
+let at = 0;
+function showProof(next) {
+  at = (next + proofs.length) % proofs.length;
+  proofs.forEach((proof) => { proof.stop(); proof.section.classList.remove("current"); });
+  const proof = proofs[at];
+  proof.section.classList.add("current");
+  if (proof.variation !== undefined) proof.section.pickVariation(proof.variation);
+  document.getElementById("focuswhat").textContent = proof.title + " (" + (at + 1) + " of " + proofs.length + ")";
+  window.scrollTo(0, 0);
+}
+function setFocus(on) {
+  focusMode = on && proofs.length > 0;
+  document.body.classList.toggle("focus", focusMode);
+  document.getElementById("focustoggle").setAttribute("aria-pressed", String(focusMode));
+  try { localStorage.setItem("proof-player.focus", focusMode ? "1" : "0"); } catch {}
+  if (focusMode) showProof(at);
+  else {
+    proofs.forEach((proof) => proof.section.classList.remove("current"));
+    const proof = proofs[at];
+    if (proof && proof.variation === undefined) proof.section.scrollIntoView();
+  }
+}
+document.getElementById("focustoggle").addEventListener("click", () => setFocus(!focusMode));
+document.getElementById("exitfocus").addEventListener("click", () => setFocus(false));
+document.getElementById("prevproof").addEventListener("click", () => showProof(at - 1));
+document.getElementById("nextproof").addEventListener("click", () => showProof(at + 1));
+document.addEventListener("keydown", (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+  if (event.key === "f" || event.key === "F") { setFocus(!focusMode); return; }
+  if (!focusMode) return;
+  if (event.key === "Escape") setFocus(false);
+  else if (!event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    event.preventDefault();
+    showProof(at + (event.key === "ArrowRight" ? 1 : -1));
+  }
+});
+try { if (localStorage.getItem("proof-player.focus") === "1") setFocus(true); } catch {}
 `;
 /** Each flow's diagrams as SVG. `shots` maps a screenshot path to a data: URI; others load by path. */
 function diagramsOf(run, shots) {
@@ -701,7 +758,9 @@ export function playerOf(run, videos = [], pages = [], shots = {}) {
 <title>Proof run</title>
 <style>${style}</style></head><body>
 <header><h1>Proved ${proved} of ${run.flows.length} flows</h1>
-<p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav></header>
+<p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav>
+<button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
+<div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (←)">◂ Previous</button><span class="what" id="focuswhat"></span><button type="button" id="nextproof" title="Next proof (→)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
 <main id="flows"></main>
 <script type="application/json" id="run">${inline(run)}</script>
 <script type="application/json" id="diagrams">${JSON.stringify(diagramsOf(run, shots)).replaceAll("<", "\\u003c")}</script>
