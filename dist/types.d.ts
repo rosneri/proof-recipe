@@ -44,6 +44,8 @@ export interface Scenario {
     group: string;
     /** This variation's name, e.g. "paypal". */
     name: string;
+    /** What this variation is, in a few words, e.g. "Pay with PayPal". Shown instead of the slug. */
+    description?: string;
     /** What this variation sets, as text to show (method: paypal). */
     params?: Record<string, string>;
 }

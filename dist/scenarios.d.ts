@@ -1,4 +1,6 @@
 import type { ProvenFlow } from "./types.js";
+/** A variation's description, when the table entry names one. */
+export declare function descriptionOf(value: unknown): string | undefined;
 /** What a variation sets, as text: a plain object's simple fields, or the value itself. */
 export declare function paramsOf(value: unknown): Record<string, string> | undefined;
 /** The flows of a run in order, with the variations of one claim (same file and project) together. */

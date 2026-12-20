@@ -12,6 +12,12 @@ function lineOf(flow, title = flow.title) {
     const where = flow.failedAt === undefined ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
     return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.`;
 }
+/** The slug, and the description when the test gave one: "paypal: Pay with PayPal". */
+function variationTitle(flow) {
+    const name = flow.scenario?.name ?? flow.title;
+    const description = flow.scenario?.description;
+    return description ? `${name}: ${description}` : name;
+}
 function linesOf(shown) {
     if ("flow" in shown)
         return [lineOf(shown.flow)];
@@ -21,7 +27,7 @@ function linesOf(shown) {
     const fork = forksAt === undefined ? "" : `, forking at step ${forksAt + 1}`;
     return [
         `- **${shown.group}** (${first?.project ?? "unknown"}): ${proved} of ${shown.flows.length} variations proved${fork}.`,
-        ...shown.flows.map((flow) => `  ${lineOf(flow, flow.scenario?.name ?? flow.title)}`),
+        ...shown.flows.map((flow) => `  ${lineOf(flow, variationTitle(flow))}`),
     ];
 }
 /** Each flow's sequence and page map, as Mermaid blocks (GitHub draws them in PRs and comments). */

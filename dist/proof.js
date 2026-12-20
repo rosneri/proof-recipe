@@ -1,7 +1,7 @@
 import { test as base, } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { narrator } from "./narrator.js";
-import { paramsOf } from "./scenarios.js";
+import { descriptionOf, paramsOf } from "./scenarios.js";
 export { expect } from "@playwright/test";
 export { recordName } from "./narrator.js";
 function sessionOf(browser, contextOptions, options, testInfo) {
@@ -12,6 +12,7 @@ function sessionOf(browser, contextOptions, options, testInfo) {
     const scenario = options.scenario && {
         group: options.scenario.group,
         name: options.scenario.name,
+        ...(options.scenario.description && { description: options.scenario.description }),
         ...(options.scenario.params && { params: options.scenario.params }),
     };
     const told = narrator(testInfo, {
@@ -95,8 +96,8 @@ export const test = base.extend({
  * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
  *
  *     variations("a member pays for the Pro plan", {
- *       card: { method: "card" },
- *       paypal: { method: "paypal" },
+ *       card: { description: "Pay with a Visa test card", method: "card" },
+ *       paypal: { description: "Pay with PayPal", method: "paypal" },
  *     }, async ({ actors, proof, variant }) => { … });
  */
 export function variations(claim, table, body) {
@@ -106,8 +107,17 @@ export function variations(claim, table, body) {
     test.describe(claim, () => {
         for (const [name, value] of entries) {
             test.describe(() => {
+                const description = descriptionOf(value);
                 const params = paramsOf(value);
-                test.use({ scenario: { group: claim, name, ...(params && { params }), value } });
+                test.use({
+                    scenario: {
+                        group: claim,
+                        name,
+                        ...(description && { description }),
+                        ...(params && { params }),
+                        value,
+                    },
+                });
                 test(name, body);
             });
         }

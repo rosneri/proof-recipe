@@ -26,6 +26,14 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .page{position:absolute;left:0;top:0;border:0;background:#fff;transform-origin:0 0;border-radius:10px}
 .page[hidden]{display:none}
 .screen.html>video{visibility:hidden}
+.lead{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:20px 22px;border-radius:10px;background:linear-gradient(180deg,rgba(12,14,16,.35),rgba(12,14,16,.92));color:#eef1f3;pointer-events:none}
+.lead[hidden]{display:none}
+.lead .kicker{margin:0;color:#a3adb5;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.lead h3{margin:0;font-size:22px;line-height:1.25}
+.lead .detail{margin:0;color:#a3adb5;font-size:13px}
+.lead ul{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+.lead li{display:flex;align-items:flex-start;gap:8px;font-size:14px}
+.screen.lead-on>video{visibility:hidden}
 .pagebar{position:absolute;right:12px;top:12px;display:flex;gap:6px;align-items:center;padding:4px 4px 4px 10px;border-radius:8px;background:rgba(0,0,0,.82);font-size:13px}
 .pagebar[hidden]{display:none}
 .pagebar button{min-height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer}
@@ -100,7 +108,7 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .seek{cursor:pointer}.seek:hover text{text-decoration:underline}
 [hidden]{display:none!important}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-.tab{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--ink);font:500 13px system-ui,sans-serif;cursor:pointer}
+.tab{display:flex;align-items:center;gap:6px;min-height:36px;max-width:100%;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--ink);font:500 13px system-ui,sans-serif;cursor:pointer;text-align:start}
 .tab.on{background:var(--now);color:var(--on-now);border-color:var(--now)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}.dot.bad{background:var(--bad)}
 .compare{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;align-items:start}
@@ -155,7 +163,7 @@ function flowSection(flow, number, inGroup, group) {
   const section = document.createElement("section");
   section.id = "flow-" + number;
   if (inGroup) section.className = "variation";
-  section.append(text(inGroup ? "h3" : "h2", inGroup ? flow.scenario.name : flow.title));
+  section.append(text(inGroup ? "h3" : "h2", inGroup ? variationName(flow.scenario) : flow.title));
   section.append(text("p", flow.project + (flow.error ? " · " + flow.error : ""), "mute"));
   const grid = document.createElement("div");
   grid.className = "flow";
@@ -189,7 +197,27 @@ function flowSection(flow, number, inGroup, group) {
   pageVideo.type = "button";
   pageVideo.title = "Show the video frame instead";
   pagebar.append(pageLabel, pageOpen, pageVideo);
-  screen.append(video, page, overlay, pagebar, clock);
+  const lead = document.createElement("div");
+  lead.className = "lead";
+  lead.hidden = true;
+  if (flow.scenario) {
+    lead.append(text("p", flow.scenario.group, "kicker"));
+    lead.append(text("h3", variationName(flow.scenario)));
+    const detail = variationDetail(flow.scenario);
+    if (detail) lead.append(text("p", detail, "detail"));
+    const checks = flow.events.filter((event) => event.kind === "check" || event.kind === "fail");
+    if (checks.length) {
+      lead.append(text("p", "About to check", "kicker"));
+      const list = document.createElement("ul");
+      checks.forEach((event) => {
+        const item = document.createElement("li");
+        item.append(text("span", "", "sq " + event.kind), document.createTextNode(event.text));
+        list.append(item);
+      });
+      lead.append(list);
+    }
+  }
+  screen.append(video, page, lead, overlay, pagebar, clock);
   const controls = document.createElement("div");
   controls.className = "controls";
   const play = text("button", "Play", "play");
@@ -269,14 +297,14 @@ function flowSection(flow, number, inGroup, group) {
         branch.node.className = "fork-box";
         branch.node.append(text("div", "Variations fork here", "fork"));
         group.flows.forEach((other, index) => {
-          const params = paramsText(other.scenario);
+          const detail = variationDetail(other.scenario);
           const mine = index === group.index;
           const item = document.createElement("div");
           item.className = "var" + (mine ? " mine" : "");
           const label = document.createElement("button");
           label.type = "button";
           label.className = "head";
-          label.append(text("span", "▾", "chev"), dot(other), document.createTextNode(other.scenario.name), text("span", params, "n"), text("span", mine ? "this one" : "show", "t"));
+          label.append(text("span", "▾", "chev"), dot(other), document.createTextNode(variationName(other.scenario)), text("span", detail, "n"), text("span", mine ? "this one" : "show", "t"));
           label.addEventListener("click", () => {
             if (!mine) { group.pick(index); return; }
             branch.open = !(branch.open === null ? video.currentTime >= branch.at : branch.open);
@@ -405,14 +433,18 @@ function flowSection(flow, number, inGroup, group) {
     if (branch) branch.item.classList.toggle("open", branch.open === null ? time >= branch.at : branch.open);
     clock.textContent = when(time);
     const current = shown().filter((event) => event.at <= time).pop();
-    overlay.hidden = !options.overlay || !current;
+    // The opening frame of a variation is a card, not the video: the variation, what it sets, and the checks about to play.
+    const opening = Boolean(flow.scenario) && video.paused && time < frame && !peek;
+    lead.hidden = !opening;
+    overlay.hidden = opening || !options.overlay || !current;
     overlay.replaceChildren();
     if (current) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text));
     const said = flow.events.filter((event) => event.at <= time).pop();
     caption.replaceChildren();
     if (said) caption.append(text("b", said.kind), document.createTextNode(said.text));
+    screen.classList.toggle("lead-on", opening);
     // The page replaces the video only when stopped on its mark (within a frame and a half of it), never while playing or paused somewhere after it.
-    showPage(video.paused && options.html && !peek && said && said.html && time - said.at < 1.5 / 25 ? said : null);
+    showPage(!opening && video.paused && options.html && !peek && said && said.html && time - said.at < 1.5 / 25 ? said : null);
     if (now !== last && now >= 0) {
       last = now;
       const box = steps[now].box;
@@ -641,6 +673,13 @@ function flowSection(flow, number, inGroup, group) {
 function paramsText(scenario) {
   return Object.entries(scenario.params || {}).map(([key, value]) => key + " " + value).join(" · ");
 }
+function variationName(scenario) {
+  return (scenario && (scenario.description || scenario.name)) || "";
+}
+function variationDetail(scenario) {
+  if (!scenario) return "";
+  return [scenario.description ? scenario.name : "", paramsText(scenario)].filter(Boolean).join(" · ");
+}
 function dot(flow) {
   return text("span", "", "dot" + (flow.verdict === "proved" ? "" : " bad"));
 }
@@ -651,10 +690,10 @@ function column(flow, forksAt, pick) {
   box.className = "col";
   box.addEventListener("click", pick);
   const head = text("h4", "");
-  head.append(dot(flow), document.createTextNode(flow.scenario.name));
+  head.append(dot(flow), document.createTextNode(variationName(flow.scenario)));
   box.append(head);
-  const params = paramsText(flow.scenario);
-  if (params) box.append(text("div", params, "params"));
+  const detail = variationDetail(flow.scenario);
+  if (detail) box.append(text("div", detail, "params"));
   const pictured = flow.events.filter((event) => event.shot).pop();
   if (pictured) {
     const shot = document.createElement("img");
@@ -717,11 +756,11 @@ function groupSection(item) {
   }
   tab("Compare all");
   item.flows.forEach((flow, at) => {
-    tab(flow.scenario.name, flow);
+    tab(variationName(flow.scenario), flow);
     compare.append(column(flow, forksAt, () => pick(at + 1)));
     const view = flowSection(flow, item.numbers[at], true, { flows: item.flows, index: at, pick: (to) => pick(to + 1) });
-    const params = paramsText(flow.scenario);
-    if (params) view.querySelector("p").textContent += " · " + params;
+    const detail = variationDetail(flow.scenario);
+    if (detail) view.querySelector("p").textContent += " · " + detail;
     views.push(view);
   });
   section.append(tabs, ...views);
@@ -766,7 +805,7 @@ shown.forEach((item) => {
   verdicts.append(link);
   const grouped = groupSection(item);
   flows.append(grouped);
-  grouped.variations.forEach((view, at) => proofs.push({ section: grouped, title: item.group + " · " + item.flows[at].scenario.name, variation: at, stop: view.stop }));
+  grouped.variations.forEach((view, at) => proofs.push({ section: grouped, title: item.group + " · " + variationName(item.flows[at].scenario), variation: at, stop: view.stop }));
 });
 let at = 0;
 function showProof(next) {

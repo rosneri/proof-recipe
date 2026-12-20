@@ -55,8 +55,8 @@ export type VariationArgs<V> = Omit<PlaywrightTestArgs & PlaywrightTestOptions &
  * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
  *
  *     variations("a member pays for the Pro plan", {
- *       card: { method: "card" },
- *       paypal: { method: "paypal" },
+ *       card: { description: "Pay with a Visa test card", method: "card" },
+ *       paypal: { description: "Pay with PayPal", method: "paypal" },
  *     }, async ({ actors, proof, variant }) => { … });
  */
 export declare function variations<V>(claim: string, table: Record<string, V>, body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void): void;

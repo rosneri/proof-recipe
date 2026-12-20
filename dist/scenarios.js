@@ -1,6 +1,16 @@
 function shownAsText(value) {
     return ["string", "number", "boolean", "bigint"].includes(typeof value);
 }
+/** A variation's description, when the table entry names one. */
+export function descriptionOf(value) {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+        return undefined;
+    const description = value.description;
+    if (typeof description !== "string")
+        return undefined;
+    const text = description.trim();
+    return text === "" ? undefined : text;
+}
 /** What a variation sets, as text: a plain object's simple fields, or the value itself. */
 export function paramsOf(value) {
     if (shownAsText(value))
@@ -9,6 +19,8 @@ export function paramsOf(value) {
         return undefined;
     const params = {};
     for (const [key, field] of Object.entries(value)) {
+        if (key === "description")
+            continue;
         if (shownAsText(field))
             params[key] = String(field);
     }
