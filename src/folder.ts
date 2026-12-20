@@ -40,6 +40,9 @@ export function provenFlow(ending: Ending): ProvenFlow {
     events: ending.record.events,
     trail: [...(ending.record.lane ?? [])],
     trailRead: false,
+    actors: ending.record.actors,
+    shown: ending.record.shown,
+    visits: ending.record.visits ?? [],
   };
   if (ending.passed) return flow;
 

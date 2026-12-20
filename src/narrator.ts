@@ -3,14 +3,17 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { shotName } from "./shots.js";
-import type { ProofEvent, ProofEventKind, ProofRecord, StepTrace, TrailRow } from "./types.js";
+import type { PageVisit, ProofEvent, ProofEventKind, ProofRecord, StepTrace, TrailRow } from "./types.js";
 
 /** The attachment the narrator writes its record to, read by the reporter. */
 export const recordName = "proof.json";
 
 export interface Proof {
-  /** A step the flow takes. Starts a new trace id for the server lane. */
-  step(text: string): Promise<void>;
+  /**
+   * A step the flow takes. Starts a new trace id for the server lane. Name the `actor` who acts
+   * in it when several are open; otherwise it is the first one to navigate or send a request.
+   */
+  step(text: string, options?: StepOptions): Promise<void>;
   /** Context for the viewer (who is signed in, why we wait). */
   hint(text: string): Promise<void>;
   /** Awaits the assertion; records "check" when it holds, "fail" (and rethrows) when it breaks. */
@@ -25,6 +28,10 @@ export interface Proof {
    * rethrows its error. `result` turns the value into details to show.
    */
   track<T>(name: string, work: () => Promise<T> | T, options?: TrackOptions<T>): Promise<T>;
+}
+
+export interface StepOptions {
+  actor?: string;
 }
 
 export interface TrackOptions<T> {
@@ -71,6 +78,11 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   const traces: StepTrace[] = [];
   const lane: TrailRow[] = [];
   const actors: string[] = [];
+  const visits: PageVisit[] = [];
+  /** Per step: the actor named by the test, the first to navigate or write, the first to send anything. */
+  const named = new Map<number, string>();
+  const acted = new Map<number, string>();
+  const sent = new Map<number, string>();
   const screenshots: boolean = options.screenshots ?? true;
   let shownContext: BrowserContext | undefined;
   let zero: number | undefined;
@@ -106,6 +118,50 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     events.push(shot === undefined ? event : { ...event, shot });
   }
 
+  function currentStep(): number {
+    return Math.max(0, traces.length - 1);
+  }
+
+  function seen(actor: string, strongly: boolean): void {
+    if (traces.length === 0) return;
+    const step: number = currentStep();
+    if (strongly && !acted.has(step)) acted.set(step, actor);
+    if (!sent.has(step)) sent.set(step, actor);
+  }
+
+  function follow(actor: string, page: Page): void {
+    const redirected = new Map<string, string[]>();
+    page.on("request", (request) => {
+      let main = false;
+      try {
+        main = request.isNavigationRequest() && request.frame() === page.mainFrame();
+      } catch {
+        main = false;
+      }
+      if (!/^https?:/.test(request.url())) return;
+      seen(actor, main || request.method() !== "GET");
+      if (!main) return;
+      const chain: string[] = [];
+      for (let from = request.redirectedFrom(); from; from = from.redirectedFrom()) chain.unshift(from.url());
+      if (chain.length > 0) redirected.set(request.url(), chain);
+    });
+    page.on("framenavigated", (frame) => {
+      if (frame !== page.mainFrame() || !/^https?:/.test(frame.url())) return;
+      const url: string = frame.url();
+      const redirects: string[] | undefined = redirected.get(url);
+      redirected.delete(url);
+      const now: number = Date.now();
+      visits.push({
+        at: seconds(),
+        takenAt: new Date(now).toISOString(),
+        actor,
+        url,
+        step: currentStep(),
+        ...(redirects && { redirects }),
+      });
+    });
+  }
+
   async function stamped(route: Route): Promise<void> {
     await route.continue({
       headers: { ...route.request().headers(), traceparent: traceparentOf(traceId) },
@@ -117,7 +173,11 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     context: BrowserContext,
     watched: { shown?: boolean } = {},
   ): Promise<void> {
-    if (!actors.includes(name)) actors.push(name);
+    if (!actors.includes(name)) {
+      actors.push(name);
+      for (const page of context.pages()) follow(name, page);
+      context.on("page", (page) => follow(name, page));
+    }
     if (watched.shown) {
       shownContext = context;
       if (context.pages().length > 0) zero ??= Date.now();
@@ -138,7 +198,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     await say("check", text);
   }
 
-  async function step(text: string): Promise<void> {
+  async function step(text: string, stepOptions: StepOptions = {}): Promise<void> {
+    if (stepOptions.actor !== undefined) named.set(traces.length, stepOptions.actor);
     await say("step", text);
     traceId = newTraceId();
     traces.push({ step: traces.length, traceId });
@@ -195,15 +256,28 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     if (last !== undefined) await sleep(Math.max(0, tailHold - (Date.now() - last)));
   }
 
+  /** Each step event with the actor who acted in it, carrying the last one forward. */
+  function withActors(shown: string): ProofEvent[] {
+    let step = -1;
+    let actor: string = shown;
+    return events.map((event) => {
+      if (event.kind !== "step") return event;
+      step += 1;
+      actor = named.get(step) ?? acted.get(step) ?? sent.get(step) ?? actor;
+      return { ...event, actor };
+    });
+  }
+
   async function finish(shown: string): Promise<ProofRecord> {
     const record: ProofRecord = {
       shown,
-      events: [...events],
+      events: withActors(shown),
       ...(zero !== undefined && { zeroAt: zero }),
       endedAt: Date.now(),
       actors: [...actors],
       traces: [...traces],
       lane: [...lane],
+      visits: [...visits],
     };
     await testInfo.attach(recordName, {
       body: JSON.stringify(record),

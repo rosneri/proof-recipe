@@ -5,8 +5,25 @@ export {
   type Narrator,
   type NarratorOptions,
   type Proof,
+  type StepOptions,
   type TrackOptions,
 } from "./narrator.js";
 export { clockOffset, placed } from "./place.js";
 export { minimumHold, tailHold, waitBeforeNext } from "./hold.js";
 export type * from "./types.js";
+export {
+  mermaidOf,
+  pagesMermaid,
+  pagesOf,
+  pagesSvg,
+  routeOf,
+  sequenceMermaid,
+  sequenceOf,
+  sequenceSvg,
+  type PageEdge,
+  type PageLane,
+  type PageNode,
+  type Sequence,
+  type SeqBand,
+  type SeqItem,
+} from "./diagram.js";

@@ -1,3 +1,4 @@
+import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
 import type { InlinedVideo } from "./media.js";
 import type { ProofRun } from "./types.js";
 
@@ -44,11 +45,20 @@ video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:bloc
 .more span{display:inline-block;margin-inline-end:12px}
 .kid{margin-inline-start:16px;border-inline-start:2px dashed var(--line)}
 .fold{font-size:13px;color:var(--mute);padding:4px 6px;cursor:pointer}
+.diagrams{margin-top:16px;background:var(--panel);border-radius:10px;overflow:hidden}
+.tabs{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--mute);font-size:13px}
+.tabs button{min-height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--now);color:var(--on-now)}
+.tabs span{margin-inline-start:auto}
+.view{overflow-x:auto;padding:12px;color:var(--ink)}
+.view svg{display:block;max-width:none}
+.seek{cursor:pointer}.seek:hover text{text-decoration:underline}
 .extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}.extras video{max-height:40vh}
 `;
 
 const script: string = `
 const run = JSON.parse(document.getElementById("run").textContent);
+const diagrams = JSON.parse(document.getElementById("diagrams").textContent);
 const media = Object.fromEntries(JSON.parse(document.getElementById("media").textContent).map((video) => [video.file, video.base64]));
 function source(file) {
   const data = media[file];
@@ -197,6 +207,35 @@ run.flows.forEach((flow, number) => {
   }
   grid.append(left, side);
   section.append(grid);
+  const drawn = diagrams[number] || {};
+  const kinds = [["sequence", "Sequence"], ["pages", "Pages"]].filter(([kind]) => drawn[kind]);
+  if (kinds.length) {
+    const box = document.createElement("div");
+    box.className = "diagrams";
+    const tabs = document.createElement("div");
+    tabs.className = "tabs";
+    const view = document.createElement("div");
+    view.className = "view";
+    const buttons = kinds.map(([kind, label]) => {
+      const button = text("button", label);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        view.innerHTML = drawn[kind];
+        buttons.forEach((each) => each.setAttribute("aria-pressed", String(each === button)));
+      });
+      return button;
+    });
+    tabs.append(...buttons, text("span", "Click a step, page or arrow to see it"));
+    view.addEventListener("click", (click) => {
+      const hit = click.target.closest(".seek");
+      if (!hit) return;
+      seek(Number(hit.dataset.at));
+      video.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+    box.append(tabs, view);
+    section.append(box);
+    buttons[0].click();
+  }
   flows.append(section);
   let last = -2;
   function paint() {
@@ -230,7 +269,23 @@ run.flows.forEach((flow, number) => {
 });
 `;
 
-export function playerOf(run: ProofRun, videos: InlinedVideo[] = []): string {
+/** Each flow's diagrams as SVG. `shots` maps a screenshot path to a data: URI; others load by path. */
+function diagramsOf(run: ProofRun, shots: Record<string, string>): { sequence: string; pages: string }[] {
+  return run.flows.map((flow) => {
+    const lanes = pagesOf(flow);
+    const images: Record<string, string> = {};
+    for (const node of lanes.flatMap((lane) => lane.nodes)) {
+      if (node.shot) images[node.shot] = shots[node.shot] ?? node.shot;
+    }
+    return { sequence: sequenceSvg(sequenceOf(flow)), pages: pagesSvg(lanes, images) };
+  });
+}
+
+export function playerOf(
+  run: ProofRun,
+  videos: InlinedVideo[] = [],
+  shots: Record<string, string> = {},
+): string {
   const proved: number = run.flows.filter((flow) => flow.verdict === "proved").length;
 
   return `<!DOCTYPE html>
@@ -241,6 +296,7 @@ export function playerOf(run: ProofRun, videos: InlinedVideo[] = []): string {
 <p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav></header>
 <main id="flows"></main>
 <script type="application/json" id="run">${inline(run)}</script>
+<script type="application/json" id="diagrams">${JSON.stringify(diagramsOf(run, shots)).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="media">${JSON.stringify(videos)}</script>
 <script>{${script}
 document.getElementById("where").textContent = run.against + " · " + run.baseUrl + " · " + run.commit + " · " + run.startedAt;
