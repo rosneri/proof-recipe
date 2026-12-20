@@ -1,4 +1,6 @@
 export type ProofEventKind = "step" | "hint" | "check" | "fail" | "snapshot";
+/** How much a check matters: shown on its mark, and the player can filter and slow down by it. */
+export type Severity = "critical" | "major" | "minor";
 /** One thing the test said, stamped in seconds from the start of the shown video. */
 export interface ProofEvent {
     at: number;
@@ -10,6 +12,8 @@ export interface ProofEvent {
     shot?: string;
     /** The shown page captured as one HTML file at that moment, relative to the run folder (snaps/…). */
     html?: string;
+    /** On a check or fail: how much it matters, when the test said (none counts as "major"). */
+    severity?: Severity;
     /** On a step: the actor who acted in it (named by the test, else the first to navigate or send). */
     actor?: string;
 }

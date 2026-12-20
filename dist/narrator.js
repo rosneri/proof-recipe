@@ -76,11 +76,11 @@ export function narrator(testInfo, options = {}) {
             return undefined;
         }
     }
-    async function say(kind, text) {
+    async function say(kind, text, severity) {
         if (last !== undefined)
             await sleep(waitBeforeNext(Date.now() - last));
         last = Date.now();
-        const event = { at: seconds(), kind, text, takenAt: new Date(last).toISOString() };
+        const event = { at: seconds(), kind, text, takenAt: new Date(last).toISOString(), ...(severity !== undefined && { severity }) };
         const index = events.length;
         const shot = await shoot(shotName(index));
         const html = capturesHtml(kind) ? await capture(htmlName(index)) : undefined;
@@ -159,16 +159,16 @@ export function narrator(testInfo, options = {}) {
         if (origin)
             await context.route((url) => url.origin === origin, stamped);
     }
-    async function check(text, assertion) {
+    async function check(text, assertion, checkOptions = {}) {
         try {
             await assertion;
         }
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            await say("fail", `${text}: ${firstLine(message)}`);
+            await say("fail", `${text}: ${firstLine(message)}`, checkOptions.severity);
             throw error;
         }
-        await say("check", text);
+        await say("check", text, checkOptions.severity);
     }
     async function step(text, stepOptions = {}) {
         if (stepOptions.actor !== undefined)

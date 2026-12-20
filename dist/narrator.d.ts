@@ -1,7 +1,11 @@
 import type { BrowserContext, TestInfo } from "@playwright/test";
-import type { ProofRecord, Scenario } from "./types.js";
+import type { ProofRecord, Scenario, Severity } from "./types.js";
 /** The attachment the narrator writes its record to, read by the reporter. */
 export declare const recordName = "proof.json";
+export interface CheckOptions {
+    /** How much the check matters: "critical", "major" (the default) or "minor". */
+    severity?: Severity;
+}
 export interface Proof {
     /**
      * A step the flow takes. Starts a new trace id for the server lane. Name the `actor` who acts
@@ -11,7 +15,7 @@ export interface Proof {
     /** Context for the viewer (who is signed in, why we wait). */
     hint(text: string): Promise<void>;
     /** Awaits the assertion; records "check" when it holds, "fail" (and rethrows) when it breaks. */
-    check(text: string, assertion: Promise<unknown>): Promise<void>;
+    check(text: string, assertion: Promise<unknown>, options?: CheckOptions): Promise<void>;
     /**
      * Puts a row on the timeline under the current step, for work the server lane can't see
      * (a call to another system, a job the test triggers, a database read).
