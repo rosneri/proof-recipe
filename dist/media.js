@@ -13,3 +13,17 @@ export function inlined(folder, flows) {
         return { file, base64 };
     });
 }
+/** Reads each HTML capture into the player and leaves the files beside it for opening on their own. */
+export function inlinedPages(folder, flows) {
+    const files = [
+        ...new Set(flows.flatMap((flow) => flow.events.flatMap((event) => (event.html ? [event.html] : [])))),
+    ];
+    return files.flatMap((file) => {
+        try {
+            return [{ file, html: readFileSync(join(folder, file), "utf8") }];
+        }
+        catch {
+            return [];
+        }
+    });
+}

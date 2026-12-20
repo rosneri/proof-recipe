@@ -19,7 +19,17 @@ export interface Proof {
      * rethrows its error. `result` turns the value into details to show.
      */
     track<T>(name: string, work: () => Promise<T> | T, options?: TrackOptions<T>): Promise<T>;
+    /**
+     * Captures the shown page as HTML now, with a label, and marks the moment on the timeline.
+     * Parts HTML can't hold (WebGL, video, a frame that refuses) are kept as photos.
+     */
+    snapshot(text: string): Promise<void>;
 }
+/**
+ * Which moments are captured as HTML besides `proof.snapshot`: only the failing check,
+ * every check and the failure, every step, hint and check, or none.
+ */
+export type HtmlMoments = "fails" | "checks" | "all" | false;
 export interface TrackOptions<T> {
     effect?: string;
     detail?: Record<string, string>;
@@ -30,6 +40,10 @@ export interface NarratorOptions {
     origin?: string;
     /** Screenshot the shown page at each step, hint and check. Default: true. */
     screenshots?: boolean;
+    /** Also capture the page as HTML at these moments. Default: "fails". */
+    html?: HtmlMoments;
+    /** Selectors whose content is blanked in HTML captures (screenshots are not changed). */
+    mask?: string[];
     /** The variation of a claim this test is, written into the record for the reporter. */
     scenario?: Scenario;
 }

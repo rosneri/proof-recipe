@@ -1,5 +1,5 @@
 import { type Page, type PlaywrightTestArgs, type PlaywrightTestOptions, type PlaywrightWorkerArgs, type PlaywrightWorkerOptions, type TestInfo } from "@playwright/test";
-import { type Proof } from "./narrator.js";
+import { type HtmlMoments, type Proof } from "./narrator.js";
 import type { Scenario } from "./types.js";
 export { expect } from "@playwright/test";
 export { recordName, type Proof, type TrackOptions } from "./narrator.js";
@@ -20,6 +20,10 @@ export interface ProofOptions {
     signedIn: Record<string, string>;
     /** Stamp a W3C traceparent on every request to baseURL, one trace per step. */
     stampTraces: boolean;
+    /** Also capture the page as HTML at these moments, besides proof.snapshot. Default: "fails". */
+    htmlMoments: HtmlMoments;
+    /** Selectors whose content is blanked in HTML captures. */
+    htmlMask: string[];
     /** Which variation of a claim this test is. `variations()` sets it; `value` becomes `variant`. */
     scenario: ScenarioOption | undefined;
 }

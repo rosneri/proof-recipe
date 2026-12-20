@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { flowName, provenFlow, runFolderName } from "./folder.js";
 import { clockOffset, placed } from "./place.js";
-import { inlined } from "./media.js";
+import { inlined, inlinedPages } from "./media.js";
 import { playerOf } from "./player.js";
 import { recordName } from "./narrator.js";
-import { placedShots, shotsFolder } from "./shots.js";
+import { placedShots } from "./shots.js";
 import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
 const margin = 5_000;
@@ -77,10 +77,10 @@ export default class ProofReporter {
             if (each.path)
                 attached.set(each.name, each.path);
         const shots = placedShots(recorded.events, attached, prefix);
-        if (shots.copies.length > 0)
-            mkdirSync(join(this.folder, shotsFolder), { recursive: true });
-        for (const copy of shots.copies)
+        for (const copy of shots.copies) {
+            mkdirSync(dirname(join(this.folder, copy.to)), { recursive: true });
             copyFileSync(copy.from, join(this.folder, copy.to));
+        }
         const record = { ...recorded, events: shots.events };
         let video;
         const extraVideos = [];
@@ -119,7 +119,8 @@ export default class ProofReporter {
             flows: withForks(await this.withLanes()),
         };
         const videos = this.inline ? inlined(this.folder, run.flows) : [];
-        writeFileSync(join(this.folder, "index.html"), playerOf(run, videos));
+        const pages = this.inline ? inlinedPages(this.folder, run.flows) : [];
+        writeFileSync(join(this.folder, "index.html"), playerOf(run, videos, pages));
         writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
         writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
         process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);

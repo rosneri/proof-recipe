@@ -1,4 +1,4 @@
-export type ProofEventKind = "step" | "hint" | "check" | "fail";
+export type ProofEventKind = "step" | "hint" | "check" | "fail" | "snapshot";
 /** One thing the test said, stamped in seconds from the start of the shown video. */
 export interface ProofEvent {
     at: number;
@@ -8,6 +8,8 @@ export interface ProofEvent {
     takenAt?: string;
     /** The shown page's screenshot at that moment, relative to the run folder (shots/…). */
     shot?: string;
+    /** The shown page captured as one HTML file at that moment, relative to the run folder (snaps/…). */
+    html?: string;
 }
 /** The trace id every request to the app carried during one step. */
 export interface StepTrace {

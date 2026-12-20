@@ -7,7 +7,7 @@ export interface ProofReporterOptions {
     trail?: string | ReadTrail;
     /** The label of where it ran (local, staging…). Default: PROOF_AGAINST or "local". */
     against?: string;
-    /** Put the recordings inside index.html (base64) so the file alone plays. Default: true. */
+    /** Put the recordings and HTML captures inside index.html so the file alone plays. Default: true. */
     inline?: boolean;
 }
 export default class ProofReporter implements Reporter {

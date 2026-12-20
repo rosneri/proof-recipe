@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold.js";
-import { shotName } from "./shots.js";
+import { capturePage } from "./capture.js";
+import { htmlName, shotName } from "./shots.js";
 /** The attachment the narrator writes its record to, read by the reporter. */
 export const recordName = "proof.json";
 function firstLine(text) {
@@ -19,6 +20,8 @@ export function narrator(testInfo, options = {}) {
     const lane = [];
     const actors = [];
     const screenshots = options.screenshots ?? true;
+    const moments = options.html ?? "fails";
+    const assets = new Map();
     let shownContext;
     let zero;
     let last;
@@ -26,13 +29,36 @@ export function narrator(testInfo, options = {}) {
     function seconds() {
         return zero === undefined ? 0 : Math.max(0, (Date.now() - zero) / 1000);
     }
-    async function shoot(name) {
-        if (!screenshots)
-            return undefined;
-        const page = shownContext
+    function shownPage() {
+        return shownContext
             ?.pages()
             .filter((each) => !each.isClosed())
             .at(-1);
+    }
+    function capturesHtml(kind) {
+        if (kind === "snapshot" || kind === "fail")
+            return moments !== false;
+        if (kind === "check")
+            return moments === "checks" || moments === "all";
+        return moments === "all";
+    }
+    async function capture(name) {
+        const page = shownPage();
+        if (!page)
+            return undefined;
+        try {
+            const html = await capturePage(page, { mask: options.mask ?? [], assets });
+            await testInfo.attach(name, { body: html, contentType: "text/html" });
+            return name;
+        }
+        catch {
+            return undefined;
+        }
+    }
+    async function shoot(name) {
+        if (!screenshots)
+            return undefined;
+        const page = shownPage();
         if (!page)
             return undefined;
         try {
@@ -50,8 +76,10 @@ export function narrator(testInfo, options = {}) {
             await sleep(waitBeforeNext(Date.now() - last));
         last = Date.now();
         const event = { at: seconds(), kind, text, takenAt: new Date(last).toISOString() };
-        const shot = await shoot(shotName(events.length));
-        events.push(shot === undefined ? event : { ...event, shot });
+        const index = events.length;
+        const shot = await shoot(shotName(index));
+        const html = capturesHtml(kind) ? await capture(htmlName(index)) : undefined;
+        events.push({ ...event, ...(shot !== undefined && { shot }), ...(html !== undefined && { html }) });
     }
     async function stamped(route) {
         await route.continue({
@@ -122,6 +150,9 @@ export function narrator(testInfo, options = {}) {
             throw error;
         }
     }
+    async function snapshot(text) {
+        await say("snapshot", text);
+    }
     async function hold() {
         if (last !== undefined)
             await sleep(Math.max(0, tailHold - (Date.now() - last)));
@@ -143,5 +174,5 @@ export function narrator(testInfo, options = {}) {
         });
         return record;
     }
-    return { proof: { step, hint, check, note, track }, watch, hold, finish };
+    return { proof: { step, hint, check, note, track, snapshot }, watch, hold, finish };
 }

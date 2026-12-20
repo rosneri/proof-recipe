@@ -20,6 +20,16 @@ video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:bloc
 .overlay[hidden]{display:none}
 .overlay b{color:var(--mute);font-weight:500;font-size:12px}
 .sq{flex:none;width:10px;height:10px;border-radius:3px;background:var(--mute)}.sq.check{background:var(--ok)}.sq.fail{background:var(--bad)}.sq.hint{background:none;border:1px solid var(--mute)}
+.page{position:absolute;left:0;top:0;border:0;background:#fff;transform-origin:0 0;border-radius:10px}
+.page[hidden]{display:none}
+.screen.html>video{visibility:hidden}
+.pagebar{position:absolute;right:12px;top:12px;display:flex;gap:6px;align-items:center;padding:4px 4px 4px 10px;border-radius:8px;background:rgba(0,0,0,.82);font-size:13px}
+.pagebar[hidden]{display:none}
+.pagebar button{min-height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer}
+.sq.snapshot{background:#6cb6ff}
+.mk.snapshot::before{background:#6cb6ff;height:16px}
+.tip .has{color:#6cb6ff;font-size:12px;margin-top:4px}
+.ev .pg{margin-inline-start:6px;font-size:11px;color:#6cb6ff;border:1px solid #6cb6ff;border-radius:4px;padding:0 4px}
 .clock{position:absolute;right:12px;bottom:10px;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.75);font:12px ui-monospace,monospace;pointer-events:none}
 .controls{display:flex;align-items:center;gap:8px;margin-top:8px}
 .controls button,.tools button{min-height:34px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
@@ -94,6 +104,7 @@ video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:bloc
 `;
 const script = `
 const run = JSON.parse(document.getElementById("run").textContent);
+const pages = Object.fromEntries(JSON.parse(document.getElementById("pages").textContent).map((page) => [page.file, page.html]));
 const media = Object.fromEntries(JSON.parse(document.getElementById("media").textContent).map((video) => [video.file, video.base64]));
 function source(file) {
   const data = media[file];
@@ -133,7 +144,24 @@ function flowSection(flow, number, inGroup) {
   if (flow.video) video.src = source(flow.video);
   const overlay = text("div", "", "overlay");
   const clock = text("div", "", "clock");
-  screen.append(video, overlay, clock);
+  const page = document.createElement("iframe");
+  page.className = "page";
+  page.setAttribute("sandbox", "allow-same-origin");
+  page.setAttribute("title", "The page as HTML at this moment");
+  page.tabIndex = -1;
+  page.hidden = true;
+  const pagebar = document.createElement("div");
+  pagebar.className = "pagebar";
+  pagebar.hidden = true;
+  const pageLabel = text("span", "Page as HTML");
+  const pageOpen = text("button", "Open ↗");
+  pageOpen.type = "button";
+  pageOpen.title = "Open this capture in its own tab, to inspect it";
+  const pageVideo = text("button", "Video");
+  pageVideo.type = "button";
+  pageVideo.title = "Show the video frame instead";
+  pagebar.append(pageLabel, pageOpen, pageVideo);
+  screen.append(video, page, overlay, pagebar, clock);
   const controls = document.createElement("div");
   controls.className = "controls";
   const play = text("button", "Play", "play");
@@ -222,6 +250,7 @@ function flowSection(flow, number, inGroup) {
         if (event.kind === "step") return;
         const node = text("div", "", "ev" + (event.kind === "fail" ? " fail" : ""));
         node.append(text("span", event.kind, "k"), document.createTextNode(event.text));
+        if (event.html) node.append(text("span", "HTML", "pg"));
         node.addEventListener("click", () => seek(event.at));
         node.dataset.at = event.at;
         evNodes.push(node);
@@ -294,6 +323,7 @@ function flowSection(flow, number, inGroup) {
     const said = flow.events.filter((event) => event.at <= time).pop();
     caption.replaceChildren();
     if (said) caption.append(text("b", said.kind), document.createTextNode(said.text));
+    showPage(video.paused && options.html && !peek && said && said.html ? said : null);
     if (now !== last && now >= 0) {
       last = now;
       const box = steps[now].box;
@@ -301,10 +331,57 @@ function flowSection(flow, number, inGroup) {
     }
   }
   const frame = 1 / 25;
-  const kinds = { check: true, fail: true, step: false, hint: false };
+  const kinds = { check: true, fail: true, snapshot: true, step: false, hint: false };
   const remembered = (key, fallback) => { try { const value = localStorage.getItem("proof-player." + key); return value === null ? fallback : value === "1"; } catch { return fallback; } };
   const remember = (key, value) => { try { localStorage.setItem("proof-player." + key, value ? "1" : "0"); } catch {} };
-  const options = { overlay: remembered("overlay", true), slow: remembered("slow", false) };
+  const options = { overlay: remembered("overlay", true), slow: remembered("slow", false), html: remembered("html", true) };
+  let peek = false;
+  let pageFile = null;
+  const pageStyle = "<style>*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}[data-proof-photo]{outline:2px dashed #d6127e;outline-offset:-2px}[data-proof-focus]{outline:2px solid #4c9ffe!important;outline-offset:1px}</style>";
+  function viewportOf(file) {
+    const found = /data-proof-viewport="(\\d+)x(\\d+)"/.exec(pages[file] || "");
+    if (found) return [Number(found[1]), Number(found[2])];
+    return [video.videoWidth || 1280, video.videoHeight || 720];
+  }
+  function fitPage() {
+    if (page.hidden || !pageFile) return;
+    const [width, height] = viewportOf(pageFile);
+    page.style.width = width + "px";
+    page.style.height = height + "px";
+    page.style.transform = "scale(" + (screen.clientWidth / width) + ")";
+  }
+  function restore() {
+    try {
+      const doc = page.contentDocument;
+      if (!doc) return;
+      doc.querySelectorAll("[data-proof-scroll]").forEach((el) => {
+        const [x, y] = el.getAttribute("data-proof-scroll").split(",").map(Number);
+        if (el === doc.documentElement) page.contentWindow.scrollTo(x, y); else { el.scrollLeft = x; el.scrollTop = y; }
+      });
+    } catch {}
+  }
+  page.addEventListener("load", restore);
+  function showPage(event) {
+    const on = event !== null;
+    screen.classList.toggle("html", on);
+    page.hidden = !on;
+    pagebar.hidden = !on;
+    if (!on) return;
+    if (pageFile !== event.html) {
+      pageFile = event.html;
+      const html = pages[event.html];
+      if (html !== undefined) { page.removeAttribute("src"); page.srcdoc = html.replace(/<head([^>]*)>/i, (head) => head + pageStyle); }
+      else { page.removeAttribute("srcdoc"); page.src = event.html; }
+    }
+    pageLabel.textContent = "Page as HTML · " + event.kind + " at " + event.at.toFixed(2) + " s";
+    fitPage();
+  }
+  pageOpen.addEventListener("click", () => {
+    const html = pages[pageFile];
+    const url = html === undefined ? pageFile : URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    window.open(url, "_blank", "noopener");
+  });
+  pageVideo.addEventListener("click", () => { peek = true; paint(); player.focus(); });
   let picked = null;
   let markNodes = [];
   function length() {
@@ -320,7 +397,7 @@ function flowSection(flow, number, inGroup) {
     return button;
   }
   tools.append(text("span", "Mark"));
-  [["Checks", "check"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
+  [["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
     tools.append(toggle(label, kinds[kind], () => { kinds[kind] = !kinds[kind]; layMarks(); paint(); return kinds[kind]; }));
   });
   tools.append(text("span", "", "gap"));
@@ -336,6 +413,7 @@ function flowSection(flow, number, inGroup) {
   switches.className = "tools";
   switches.append(
     toggle("Check on the video", options.overlay, () => { options.overlay = !options.overlay; remember("overlay", options.overlay); paint(); return options.overlay; }),
+    toggle("Page as HTML when stopped", options.html, () => { options.html = !options.html; remember("html", options.html); peek = false; paint(); return options.html; }),
     toggle("Slow down at checks", options.slow, () => { options.slow = !options.slow; remember("slow", options.slow); return options.slow; }),
   );
   player.append(switches);
@@ -343,6 +421,7 @@ function flowSection(flow, number, inGroup) {
     video.pause();
     video.currentTime = Math.min(length(), Math.max(0, at));
     picked = event || null;
+    peek = false;
     markNodes.forEach(({ node, event: marked }) => node.classList.toggle("picked", marked === picked));
     paint();
   }
@@ -365,6 +444,7 @@ function flowSection(flow, number, inGroup) {
       line.append(text("span", "", "sq " + other.kind), text("span", other.kind, "kind"), text("span", when(other.at), "when"));
       tip.append(line, text("div", other.text));
     });
+    if (near.some((other) => other.html)) tip.append(text("div", "Has the page as HTML: stop here to see it", "has"));
     if (event.shot) {
       const image = document.createElement("img");
       image.alt = "";
@@ -430,6 +510,7 @@ function flowSection(flow, number, inGroup) {
   function fit() {
     if (matchMedia("(min-width: 721px)").matches && video.clientHeight > 0) side.style.height = left.clientHeight + "px";
     else side.style.height = "";
+    fitPage();
   }
   video.addEventListener("timeupdate", paint);
   video.addEventListener("seeked", paint);
@@ -562,7 +643,7 @@ shown.forEach((item) => {
   flows.append(groupSection(item));
 });
 `;
-export function playerOf(run, videos = []) {
+export function playerOf(run, videos = [], pages = []) {
     const proved = run.flows.filter((flow) => flow.verdict === "proved").length;
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -572,6 +653,7 @@ export function playerOf(run, videos = []) {
 <p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav></header>
 <main id="flows"></main>
 <script type="application/json" id="run">${inline(run)}</script>
+<script type="application/json" id="pages">${JSON.stringify(pages).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="media">${JSON.stringify(videos)}</script>
 <script>{${script}
 document.getElementById("where").textContent = run.against + " · " + run.baseUrl + " · " + run.commit + " · " + run.startedAt;

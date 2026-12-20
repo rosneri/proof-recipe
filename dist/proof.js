@@ -17,6 +17,8 @@ function sessionOf(browser, contextOptions, options, testInfo) {
     const told = narrator(testInfo, {
         ...(origin && { origin }),
         ...(scenario && { scenario }),
+        html: options.htmlMoments,
+        mask: options.htmlMask,
     });
     let shown = options.shown;
     async function open(name) {
@@ -59,8 +61,10 @@ export const test = base.extend({
     recordingSize: [undefined, { option: true }],
     signedIn: [{}, { option: true }],
     stampTraces: [true, { option: true }],
+    htmlMoments: ["fails", { option: true }],
+    htmlMask: [[], { option: true }],
     scenario: [undefined, { option: true }],
-    async session({ browser, baseURL, viewport, locale, timezoneId, colorScheme, isMobile, hasTouch, userAgent, deviceScaleFactor, shown, recordingSize, signedIn, stampTraces, scenario, }, use, testInfo) {
+    async session({ browser, baseURL, viewport, locale, timezoneId, colorScheme, isMobile, hasTouch, userAgent, deviceScaleFactor, shown, recordingSize, signedIn, stampTraces, htmlMoments, htmlMask, scenario, }, use, testInfo) {
         const contextOptions = {
             baseURL,
             viewport,
@@ -72,7 +76,7 @@ export const test = base.extend({
             userAgent,
             deviceScaleFactor,
         };
-        const session = sessionOf(browser, contextOptions, { shown, recordingSize, signedIn, stampTraces, scenario }, testInfo);
+        const session = sessionOf(browser, contextOptions, { shown, recordingSize, signedIn, stampTraces, htmlMoments, htmlMask, scenario }, testInfo);
         await use(session);
         await session.finish();
     },
