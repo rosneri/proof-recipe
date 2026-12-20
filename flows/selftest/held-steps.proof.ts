@@ -14,10 +14,18 @@ const pages: Record<string, string> = {
   "/watch": "<h1>Watching</h1>",
 };
 
+function redirect(to: string) {
+  return { status: 302, headers: { location: to }, contentType: "text/html", body: "" };
+}
+
 async function serve(page: Page): Promise<void> {
   await page.route(`${site}/**`, async (route) => {
     const path: string = new URL(route.request().url()).pathname;
-    if (path === "/go-to-done") return route.fulfill({ status: 302, headers: { location: "/done" } });
+    // Two hops, so the page map shows a redirect chain. The addresses are absolute: a relative
+    // Location in a fulfilled redirect was not followed by newer Chromium builds (Playwright
+    // 1.66.0), so the "Done" heading never appeared.
+    if (path === "/go-to-done") return route.fulfill(redirect(`${site}/almost`));
+    if (path === "/almost") return route.fulfill(redirect(`${site}/done`));
     const body: string | undefined = pages[path];
     if (body === undefined) return route.fulfill({ status: 404, body: "Not found" });
     return route.fulfill({

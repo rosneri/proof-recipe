@@ -59,7 +59,13 @@ async function main(): Promise<number> {
     {
       cwd: root,
       stdio: "inherit",
-      env: { ...process.env, PROOF_AGAINST: against, PROOF_BASE_URL: baseUrl },
+      env: {
+        ...process.env,
+        PROOF_AGAINST: against,
+        PROOF_BASE_URL: baseUrl,
+        // The selftest has no server, so it reads the stand-in trail to fill the server lane.
+        ...(project === "selftest" && { PROOF_TRAIL: process.env.PROOF_TRAIL ?? `${root}examples/trail-fake.ts` }),
+      },
     },
   );
   return run.status ?? 1;

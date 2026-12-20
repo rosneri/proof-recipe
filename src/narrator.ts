@@ -1,5 +1,6 @@
 import type { BrowserContext, Page, Route, TestInfo } from "@playwright/test";
 import { randomBytes } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { capturePage } from "./capture.js";
@@ -139,7 +140,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     if (!page) return undefined;
     try {
       const html: string = await capturePage(page, { mask: options.mask ?? [], assets });
-      await testInfo.attach(name, { body: html, contentType: "text/html" });
+      // Attached from a file: a body-only attachment has no path for the reporter to copy.
+      const path: string = testInfo.outputPath(name);
+      await writeFile(path, html);
+      await testInfo.attach(name, { path, contentType: "text/html" });
       return name;
     } catch {
       return undefined;

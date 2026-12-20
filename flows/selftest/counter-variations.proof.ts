@@ -10,6 +10,7 @@ variations(
   {
     once: { presses: 1 },
     twice: { presses: 2 },
+    thrice: { presses: 3 },
   },
   async ({ actors, proof, variant }) => {
     const visitor = await actors.open("visitor");

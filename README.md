@@ -63,7 +63,7 @@ pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn t
 # 1. copy this folder into your repo (e.g. apps/proof or e2e/proof), then
 npm install
 npx playwright install chromium      # skip if you already have a browser; or set PROOF_CHROMIUM
-npm run selftest                     # records a page of its own: checks recorder, reporter, player
+npm run selftest                     # records pages of its own (variations, redirects, captures, two actors, phone, server lane)
 npm test                             # unit tests of the run data, placement and player
 ```
 
