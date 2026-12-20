@@ -11,6 +11,7 @@ export {
 export {
   narrator,
   recordName,
+  type CheckOptions,
   type HtmlMoments,
   type Narrator,
   type NarratorOptions,

@@ -10,12 +10,18 @@ import type {
   ProofEventKind,
   ProofRecord,
   Scenario,
+  Severity,
   StepTrace,
   TrailRow,
 } from "./types.js";
 
 /** The attachment the narrator writes its record to, read by the reporter. */
 export const recordName = "proof.json";
+
+export interface CheckOptions {
+  /** How much the check matters: "critical", "major" (the default) or "minor". */
+  severity?: Severity;
+}
 
 export interface Proof {
   /**
@@ -26,7 +32,7 @@ export interface Proof {
   /** Context for the viewer (who is signed in, why we wait). */
   hint(text: string): Promise<void>;
   /** Awaits the assertion; records "check" when it holds, "fail" (and rethrows) when it breaks. */
-  check(text: string, assertion: Promise<unknown>): Promise<void>;
+  check(text: string, assertion: Promise<unknown>, options?: CheckOptions): Promise<void>;
   /**
    * Puts a row on the timeline under the current step, for work the server lane can't see
    * (a call to another system, a job the test triggers, a database read).
@@ -160,10 +166,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     }
   }
 
-  async function say(kind: ProofEventKind, text: string): Promise<void> {
+  async function say(kind: ProofEventKind, text: string, severity?: Severity): Promise<void> {
     if (last !== undefined) await sleep(waitBeforeNext(Date.now() - last));
     last = Date.now();
-    const event: ProofEvent = { at: seconds(), kind, text, takenAt: new Date(last).toISOString() };
+    const event: ProofEvent = { at: seconds(), kind, text, takenAt: new Date(last).toISOString(), ...(severity !== undefined && { severity }) };
     const index: number = events.length;
     const shot: string | undefined = await shoot(shotName(index));
     const html: string | undefined = capturesHtml(kind) ? await capture(htmlName(index)) : undefined;
@@ -239,15 +245,15 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     if (origin) await context.route((url) => url.origin === origin, stamped);
   }
 
-  async function check(text: string, assertion: Promise<unknown>): Promise<void> {
+  async function check(text: string, assertion: Promise<unknown>, checkOptions: CheckOptions = {}): Promise<void> {
     try {
       await assertion;
     } catch (error) {
       const message: string = error instanceof Error ? error.message : String(error);
-      await say("fail", `${text}: ${firstLine(message)}`);
+      await say("fail", `${text}: ${firstLine(message)}`, checkOptions.severity);
       throw error;
     }
-    await say("check", text);
+    await say("check", text, checkOptions.severity);
   }
 
   async function step(text: string, stepOptions: StepOptions = {}): Promise<void> {

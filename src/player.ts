@@ -49,6 +49,9 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .mk.step::before{background:var(--mute);height:12px}
 .mk.hint::before{background:none;border:1px solid var(--mute);height:12px}
 .mk.fail::before{background:var(--bad);width:8px}
+.mk.sev-critical::before{height:26px;width:6px}.mk.sev-minor::before{height:14px}
+.mk.check.sev-critical::before{box-shadow:0 0 0 1px var(--bg)}
+.sevtag{margin-inline-start:6px;padding:0 5px;border-radius:4px;border:1px solid var(--line);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}.sevtag.critical{color:var(--bad);border-color:var(--bad)}
 .mk.picked::before{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
 .mk:focus-visible{outline:2px solid var(--ink);border-radius:3px}
 .scrub{position:absolute;left:0;right:0;bottom:0;width:100%;height:18px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
@@ -271,9 +274,10 @@ function flowSection(flow, number, inGroup) {
       const body = document.createElement("div");
       body.className = "body";
       step.events.forEach(({ event, index }) => {
-        if (event.kind === "step") return;
+        if (event.kind === "step" || !wanted(event)) return;
         const node = text("div", "", "ev" + (event.kind === "fail" ? " fail" : ""));
         node.append(text("span", event.kind, "k"), document.createTextNode(event.text));
+        if (hasSeverity && event.kind === "check") node.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
         if (event.html) node.append(text("span", "HTML", "pg"));
         node.addEventListener("click", () => seek(event.at));
         node.dataset.at = event.at;
@@ -373,7 +377,7 @@ function flowSection(flow, number, inGroup) {
     const current = shown().filter((event) => event.at <= time).pop();
     overlay.hidden = !options.overlay || !current;
     overlay.replaceChildren();
-    if (current) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind), text("span", current.text));
+    if (current) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text));
     const said = flow.events.filter((event) => event.at <= time).pop();
     caption.replaceChildren();
     if (said) caption.append(text("b", said.kind), document.createTextNode(said.text));
@@ -388,7 +392,15 @@ function flowSection(flow, number, inGroup) {
   const kinds = { check: true, fail: true, snapshot: true, step: false, hint: false };
   const remembered = (key, fallback) => { try { const value = localStorage.getItem("proof-player." + key); return value === null ? fallback : value === "1"; } catch { return fallback; } };
   const remember = (key, value) => { try { localStorage.setItem("proof-player." + key, value ? "1" : "0"); } catch {} };
-  const options = { overlay: remembered("overlay", true), slow: remembered("slow", false), html: remembered("html", true) };
+  const severities = ["critical", "major", "minor"];
+  const chosen = new Set(severities.filter((level) => remembered("sev-" + level, true)));
+  const severityOf = (event) => event.severity || "major";
+  const isCheck = (event) => event.kind === "check" || event.kind === "fail";
+  const hasSeverity = flow.events.some((event) => isCheck(event) && event.severity);
+  // A failed check stays visible and slows playback whatever its severity: the filter must not hide a failure.
+  const wanted = (event) => !isCheck(event) || event.kind === "fail" || chosen.has(severityOf(event));
+  const sevText = (event) => (hasSeverity && event.kind === "check" ? " [" + severityOf(event) + "]" : "");
+  const options = { overlay: remembered("overlay", true), slow: remembered("slow", true), html: remembered("html", true) };
   let peek = false;
   let pageFile = null;
   const pageStyle = "<style>*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}[data-proof-photo]{outline:2px dashed #d6127e;outline-offset:-2px}[data-proof-focus]{outline:2px solid #4c9ffe!important;outline-offset:1px}</style>";
@@ -442,7 +454,7 @@ function flowSection(flow, number, inGroup) {
     if (Number.isFinite(video.duration) && video.duration > 0) return video.duration;
     return (flow.events.length ? flow.events[flow.events.length - 1].at : 0) + 2;
   }
-  function shown() { return flow.events.filter((event) => kinds[event.kind]); }
+  function shown() { return flow.events.filter((event) => kinds[event.kind] && wanted(event)); }
   function toggle(label, on, flip) {
     const button = text("button", label);
     button.type = "button";
@@ -454,6 +466,17 @@ function flowSection(flow, number, inGroup) {
   [["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
     tools.append(toggle(label, kinds[kind], () => { kinds[kind] = !kinds[kind]; layMarks(); paint(); return kinds[kind]; }));
   });
+  if (hasSeverity) {
+    tools.append(text("span", "Severity"));
+    severities.forEach((level) => {
+      tools.append(toggle(level[0].toUpperCase() + level.slice(1), chosen.has(level), () => {
+        if (chosen.has(level)) chosen.delete(level); else chosen.add(level);
+        remember("sev-" + level, chosen.has(level));
+        layMarks(); draw(); paint();
+        return chosen.has(level);
+      }));
+    });
+  }
   tools.append(text("span", "", "gap"));
   [["◂ Mark", "Previous mark (←)", () => hop(-1)], ["◂ Frame", "Back one frame (Shift+←)", () => nudge(-1)],
    ["Frame ▸", "Forward one frame (Shift+→)", () => nudge(1)], ["Mark ▸", "Next mark (→)", () => hop(1)]].forEach(([label, title, act]) => {
@@ -468,7 +491,7 @@ function flowSection(flow, number, inGroup) {
   switches.append(
     toggle("Check on the video", options.overlay, () => { options.overlay = !options.overlay; remember("overlay", options.overlay); paint(); return options.overlay; }),
     toggle("Page as HTML when stopped", options.html, () => { options.html = !options.html; remember("html", options.html); peek = false; paint(); return options.html; }),
-    toggle("Slow down at checks", options.slow, () => { options.slow = !options.slow; remember("slow", options.slow); return options.slow; }),
+    toggle(hasSeverity ? "Slow down at selected severities" : "Slow down at checks", options.slow, () => { options.slow = !options.slow; remember("slow", options.slow); return options.slow; }),
   );
   player.append(switches);
   function seekTo(at, event) {
@@ -514,7 +537,7 @@ function flowSection(flow, number, inGroup) {
     markNodes = shown().map((event) => {
       const node = document.createElement("button");
       node.type = "button";
-      node.className = "mk " + event.kind + (event === picked ? " picked" : "");
+      node.className = "mk " + event.kind + (isCheck(event) ? " sev-" + severityOf(event) : "") + (event === picked ? " picked" : "");
       node.style.left = (event.at / length()) * 100 + "%";
       node.setAttribute("aria-label", event.kind + " at " + event.at.toFixed(2) + " s: " + event.text);
       node.addEventListener("mouseenter", () => showTip(event));
@@ -550,7 +573,7 @@ function flowSection(flow, number, inGroup) {
   function tick() {
     if (options.slow) {
       const time = video.currentTime;
-      const near = flow.events.some((event) => (event.kind === "check" || event.kind === "fail") && Math.abs(event.at - time) < 0.5);
+      const near = flow.events.some((event) => isCheck(event) && wanted(event) && Math.abs(event.at - time) < 0.5);
       video.playbackRate = near ? Math.min(0.25, Number(speed.value)) : Number(speed.value);
     }
     paint();
@@ -740,7 +763,9 @@ document.addEventListener("keydown", (event) => {
     showProof(at + (event.key === "ArrowDown" ? 1 : -1));
   }
 });
-try { if (localStorage.getItem("proof-player.focus") === "1") setFocus(true); } catch {}
+let startFocused = true;
+try { startFocused = localStorage.getItem("proof-player.focus") !== "0"; } catch {}
+if (startFocused) setFocus(true);
 `;
 
 /** Each flow's diagrams as SVG. `shots` maps a screenshot path to a data: URI; others load by path. */
