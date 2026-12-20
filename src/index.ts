@@ -1,4 +1,13 @@
-export { test, expect, type Actors, type ProofOptions, type RecordingSize } from "./proof.js";
+export {
+  test,
+  expect,
+  variations,
+  type Actors,
+  type ProofOptions,
+  type RecordingSize,
+  type ScenarioOption,
+  type VariationArgs,
+} from "./proof.js";
 export {
   narrator,
   recordName,
@@ -9,6 +18,7 @@ export {
   type TrackOptions,
 } from "./narrator.js";
 export { clockOffset, placed } from "./place.js";
+export { forkOf, paramsOf, shownOf, withForks, type Shown } from "./scenarios.js";
 export { minimumHold, tailHold, waitBeforeNext } from "./hold.js";
 export type * from "./types.js";
 export { capturePage, type CaptureOptions } from "./capture.js";

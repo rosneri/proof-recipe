@@ -6,4 +6,5 @@
   `proof.step`, `proof.hint` and `proof.check`). Publish or attach the player it prints
   (`out/<run>/index.html`, one portable file with the videos inside),
   and reply from its `summary.md`, never from memory of the run. Happy path only unless asked.
-  Never run it as part of a check or a commit hook.
+  Never run it as part of a check or a commit hook. When asked for several versions of one flow
+  (another payment method, a refusal), write them as `variations()` of one proof in that file.

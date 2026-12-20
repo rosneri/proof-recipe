@@ -4,7 +4,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { capturePage } from "./capture.js";
 import { htmlName, shotName } from "./shots.js";
-import type { ProofEvent, ProofEventKind, ProofRecord, StepTrace, TrailRow } from "./types.js";
+import type {
+  ProofEvent,
+  ProofEventKind,
+  ProofRecord,
+  Scenario,
+  StepTrace,
+  TrailRow,
+} from "./types.js";
 
 /** The attachment the narrator writes its record to, read by the reporter. */
 export const recordName = "proof.json";
@@ -54,6 +61,8 @@ export interface NarratorOptions {
   html?: HtmlMoments;
   /** Selectors whose content is blanked in HTML captures (screenshots are not changed). */
   mask?: string[];
+  /** The variation of a claim this test is, written into the record for the reporter. */
+  scenario?: Scenario;
 }
 
 /**
@@ -244,6 +253,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   async function finish(shown: string): Promise<ProofRecord> {
     const record: ProofRecord = {
       shown,
+      ...(options.scenario && { scenario: options.scenario }),
       events: [...events],
       ...(zero !== undefined && { zeroAt: zero }),
       endedAt: Date.now(),

@@ -88,6 +88,22 @@ video{width:100%;max-height:80vh;border-radius:10px;background:#000;display:bloc
 .more span{display:inline-block;margin-inline-end:12px}
 .kid{margin-inline-start:16px;border-inline-start:2px dashed var(--line)}
 .fold{font-size:13px;color:var(--mute);padding:4px 6px;cursor:pointer}
+[hidden]{display:none!important}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tab{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--ink);font:500 13px system-ui,sans-serif;cursor:pointer}
+.tab.on{background:var(--now);color:var(--on-now);border-color:var(--now)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}.dot.bad{background:var(--bad)}
+.compare{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;align-items:start}
+.col{display:flex;flex-direction:column;gap:5px;padding:10px;border:0;border-radius:10px;background:var(--panel);color:var(--ink);font:13px/1.4 system-ui,sans-serif;text-align:start;cursor:pointer}
+.col:hover{outline:1px solid var(--line)}
+.col h4{display:flex;align-items:center;gap:6px;margin:0;font-size:14px}
+.col img{width:100%;border-radius:6px;display:block;margin:2px 0}
+.params{font-size:12px;color:var(--mute)}
+.st{background:var(--row);border-radius:6px;padding:5px 8px}.st.diff{outline:1.5px solid var(--ink)}
+.said{font-size:12.5px;padding:0 8px;color:var(--ok)}.said.fail{color:var(--bad)}
+.same{color:var(--mute)}.said.same{color:var(--mute)}
+.fork{font-size:12px;color:var(--ink);font-weight:600;padding-top:2px}
+.variation{padding:0}.variation h3{font-size:16px;margin:0 0 4px}
 .extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}.extras video{max-height:40vh}
 `;
 
@@ -112,13 +128,11 @@ function seconds(value) {
 }
 const verdicts = document.getElementById("verdicts");
 const flows = document.getElementById("flows");
-run.flows.forEach((flow, number) => {
-  const link = text("a", flow.title + ": " + flow.verdict, flow.verdict);
-  link.href = "#flow-" + number;
-  verdicts.append(link);
+function flowSection(flow, number, inGroup) {
   const section = document.createElement("section");
   section.id = "flow-" + number;
-  section.append(text("h2", flow.title));
+  if (inGroup) section.className = "variation";
+  section.append(text(inGroup ? "h3" : "h2", inGroup ? flow.scenario.name : flow.title));
   section.append(text("p", flow.project + (flow.error ? " · " + flow.error : ""), "mute"));
   const grid = document.createElement("div");
   grid.className = "flow";
@@ -295,7 +309,6 @@ run.flows.forEach((flow, number) => {
   }
   grid.append(left, side);
   section.append(grid);
-  flows.append(section);
   let last = -2;
   function paint() {
     const time = video.currentTime;
@@ -510,6 +523,129 @@ run.flows.forEach((flow, number) => {
   const sized = new ResizeObserver(fit);
   sized.observe(left);
   draw();
+  return section;
+}
+function paramsText(scenario) {
+  return Object.entries(scenario.params || {}).map(([key, value]) => key + " " + value).join(" · ");
+}
+function dot(flow) {
+  return text("span", "", "dot" + (flow.verdict === "proved" ? "" : " bad"));
+}
+function column(flow, forksAt, pick) {
+  // Each column pictures where its variation ended up.
+  const box = document.createElement("button");
+  box.type = "button";
+  box.className = "col";
+  box.addEventListener("click", pick);
+  const head = text("h4", "");
+  head.append(dot(flow), document.createTextNode(flow.scenario.name));
+  box.append(head);
+  const params = paramsText(flow.scenario);
+  if (params) box.append(text("div", params, "params"));
+  const pictured = flow.events.filter((event) => event.shot).pop();
+  if (pictured) {
+    const shot = document.createElement("img");
+    shot.src = pictured.shot;
+    shot.alt = "The page at: " + pictured.text;
+    shot.loading = "lazy";
+    shot.addEventListener("error", () => shot.remove());
+    box.append(shot);
+  }
+  let at = -1;
+  let node = null;
+  flow.events.forEach((event) => {
+    if (event.kind === "step") {
+      at += 1;
+      if (at === forksAt) box.append(text("div", "Forks here", "fork"));
+      node = text("div", event.text, "st " + (forksAt === undefined || at < forksAt ? "same" : "diff"));
+      box.append(node);
+      return;
+    }
+    if (event.kind === "hint") return;
+    const said = text("div", (event.kind === "fail" ? "✗ " : "✓ ") + event.text, "said" + (event.kind === "fail" ? " fail" : ""));
+    if (forksAt !== undefined && at < forksAt) said.classList.add("same");
+    box.append(said);
+  });
+  return box;
+}
+function groupSection(item) {
+  const section = document.createElement("section");
+  section.id = "group-" + item.numbers[0];
+  section.className = "group";
+  const proved = item.flows.filter((flow) => flow.verdict === "proved").length;
+  const forksAt = item.flows[0].scenario.forksAt;
+  section.append(text("h2", item.group));
+  section.append(text("p", item.flows[0].project + " · " + proved + " of " + item.flows.length + " variations proved" + (forksAt === undefined ? "" : " · forks at step " + (forksAt + 1)), "mute"));
+  const tabs = document.createElement("div");
+  tabs.className = "tabs";
+  tabs.setAttribute("role", "tablist");
+  const compare = document.createElement("div");
+  compare.className = "compare";
+  const views = [compare];
+  const buttons = [];
+  function pick(index) {
+    views.forEach((view, at) => (view.hidden = at !== index));
+    buttons.forEach((button, at) => {
+      button.classList.toggle("on", at === index);
+      button.setAttribute("aria-selected", String(at === index));
+    });
+  }
+  function tab(label, flow) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tab";
+    button.setAttribute("role", "tab");
+    if (flow) button.append(dot(flow));
+    button.append(document.createTextNode(label));
+    const index = buttons.length;
+    button.addEventListener("click", () => pick(index));
+    buttons.push(button);
+    tabs.append(button);
+  }
+  tab("Compare all");
+  item.flows.forEach((flow, at) => {
+    tab(flow.scenario.name, flow);
+    compare.append(column(flow, forksAt, () => pick(at + 1)));
+    const view = flowSection(flow, item.numbers[at], true);
+    const params = paramsText(flow.scenario);
+    if (params) view.querySelector("p").textContent += " · " + params;
+    views.push(view);
+  });
+  section.append(tabs, ...views);
+  pick(0);
+  return section;
+}
+const shown = [];
+const groups = new Map();
+run.flows.forEach((flow, number) => {
+  if (!flow.scenario) {
+    shown.push({ flow, number });
+    return;
+  }
+  const key = [flow.flow, flow.project, flow.scenario.group].join("\u0000");
+  const known = groups.get(key);
+  if (known) {
+    known.flows.push(flow);
+    known.numbers.push(number);
+    return;
+  }
+  const item = { group: flow.scenario.group, flows: [flow], numbers: [number] };
+  groups.set(key, item);
+  shown.push(item);
+});
+shown.forEach((item) => {
+  if (item.flow) {
+    const link = text("a", item.flow.title + ": " + item.flow.verdict, item.flow.verdict);
+    link.href = "#flow-" + item.number;
+    verdicts.append(link);
+    flows.append(flowSection(item.flow, item.number, false));
+    return;
+  }
+  const proved = item.flows.filter((flow) => flow.verdict === "proved").length;
+  const link = text("a", item.group + ": " + proved + " of " + item.flows.length + " proved", proved === item.flows.length ? "proved" : "failed");
+  link.href = "#group-" + item.numbers[0];
+  verdicts.append(link);
+  flows.append(groupSection(item));
 });
 `;
 
