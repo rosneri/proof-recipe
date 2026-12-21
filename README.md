@@ -34,7 +34,7 @@ npx playwright install chromium   # or set PROOF_CHROMIUM to a browser you alrea
 npm run selftest                  # records pages of its own: no app of yours needed
 ```
 
-Open the `index.html` that `selftest` prints under `out/`. To prove one of your own flows:
+Open the `index.html` that `selftest` prints under `out/`, or look at the committed result first: [`examples/selftest/index.html`](examples/selftest/index.html) (download it with its `shots/` and `snaps/` folders and open it in a browser). To prove one of your own flows:
 
 ```sh
 npm run prove -- member-updates-their-name --against staging
@@ -368,7 +368,7 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |
 | `scripts/export.ts` | `npm run export`: exports a run folder's flows as videos |
 | `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (no app needed) |
-| `examples/` | Trail sources (HTTP, stand-in) and a server-side sketch |
+| `examples/` | Trail sources (HTTP, stand-in), a server-side sketch, and `selftest/`: the self-test's player, committed |
 | `skills/` | Claude Code skill that installs and integrates proof-recipe into an existing project |
 | `tests/` | Vitest unit tests (including that the skill's commands and paths exist) |
 
@@ -379,10 +379,18 @@ npm install
 npm run typecheck
 npm test                 # unit tests (vitest)
 npm run selftest         # end to end, no app needed
+npm run example          # refresh examples/selftest/ (commit what it changes)
 ```
 
 Every new feature or changed behaviour also extends the self-test (`flows/selftest/`), so
-`npm run selftest` exercises it; a feature with no self-test coverage is not done. Pushes to
+`npm run selftest` exercises it; a feature with no self-test coverage is not done.
+
+`examples/selftest/` is the self-test's player, committed so people can see the result without
+running anything. When you change the self-test, the recorder or the player (`flows/selftest/`,
+`src/`, `proof.config.ts`, `scripts/check-player.ts`), run `npm run example` and commit what it
+changes. A recording is never byte-identical, so it rewrites the player only when what the
+self-test *proved* changed (compared by `fingerprint.json`); a rerun with nothing changed leaves
+git clean. `npm test` fails if `inputs.json` shows the example is behind those sources. Pushes to
 `main` are typechecked, tested, built and published to the `release` branch.
 
 ## License

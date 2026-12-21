@@ -13,3 +13,5 @@
 - **Changing proof-recipe itself:** every new feature or changed behaviour also edits the
   self-test (`flows/selftest/`, run by `npm run selftest`) so it exercises that feature, and
   the README's selftest line stays true. A feature with no self-test coverage is not done.
+  Then run `npm run example` and commit what changes under `examples/selftest/` (the committed
+  self-test player); `npm test` fails while it is behind. Never hand-edit that folder.

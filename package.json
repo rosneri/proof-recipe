@@ -37,6 +37,7 @@
     "prove": "tsx scripts/prove.ts",
     "export": "tsx scripts/export.ts",
     "selftest": "tsx scripts/prove.ts held-steps counter-variations evidence-pages two-people phone --project selftest && tsx scripts/check-player.ts",
+    "example": "tsx scripts/example.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

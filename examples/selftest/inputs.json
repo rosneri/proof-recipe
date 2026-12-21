@@ -1,0 +1,9 @@
+{
+  "sha256": "85abeb1e2d6977a529831d7c24042ab213f33b15d8f010bbb9d47b7da77b7c32",
+  "covers": [
+    "flows/selftest",
+    "src",
+    "proof.config.ts",
+    "scripts/check-player.ts"
+  ]
+}
