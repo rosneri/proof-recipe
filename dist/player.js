@@ -19,8 +19,11 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .flow{max-width:1800px;margin-inline:auto}
 .player{border-radius:10px}.player:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 .screen{position:relative}.screen>video{cursor:pointer}
-.overlay{position:absolute;left:12px;top:12px;max-width:70%;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.82);font-size:14px;pointer-events:none}
+.overlay{display:flex;align-items:flex-start;gap:8px;margin-top:8px;padding:6px 10px;border-radius:8px;background:var(--panel);font-size:14px;line-height:1.4;min-height:calc(2.8em + 12px);pointer-events:none}
 .overlay[hidden]{display:none}
+.overlay.empty{visibility:hidden}
+.overlay .sq{margin-top:.4em}
+.overlay .say{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .overlay b{color:var(--mute);font-weight:500;font-size:12px}
 .sq{flex:none;width:10px;height:10px;border-radius:3px;background:var(--mute)}.sq.check{background:var(--ok)}.sq.fail{background:var(--bad)}.sq.hint{background:none;border:1px solid var(--mute)}
 .page{position:absolute;left:0;top:0;border:0;background:#fff;transform-origin:0 0;border-radius:10px}
@@ -239,7 +242,7 @@ function flowSection(flow, number, inGroup, group) {
       lead.append(list);
     }
   }
-  screen.append(video, page, lead, overlay, pagebar, clock);
+  screen.append(video, page, lead, pagebar, clock);
   const controls = document.createElement("div");
   controls.className = "controls";
   const play = text("button", "Play", "play");
@@ -268,7 +271,7 @@ function flowSection(flow, number, inGroup, group) {
   tools.className = "tools";
   const caption = document.createElement("div");
   caption.className = "caption";
-  player.append(screen, controls, tools);
+  player.append(screen, overlay, controls, tools);
   left.append(player, caption);
   const side = document.createElement("div");
   side.className = "side";
@@ -466,9 +469,11 @@ function flowSection(flow, number, inGroup, group) {
     // The opening frame of a variation is a card, not the video: the variation, what it sets, and the checks about to play.
     const opening = Boolean(flow.scenario) && video.paused && time < frame && !peek;
     lead.hidden = !opening;
-    overlay.hidden = opening || !options.overlay || !current;
+    // The check's caption sits in its own strip under the video, so it never covers the recording.
+    overlay.hidden = !options.overlay;
+    overlay.classList.toggle("empty", opening || !current);
     overlay.replaceChildren();
-    if (current) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text));
+    if (current && !opening) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text, "say"));
     const said = flow.events.filter((event) => event.at <= time).pop();
     caption.replaceChildren();
     if (said) caption.append(text("b", said.kind), document.createTextNode(said.text));
@@ -594,7 +599,7 @@ function flowSection(flow, number, inGroup, group) {
   const switches = document.createElement("div");
   switches.className = "tools";
   switches.append(
-    toggle("Check on the video", options.overlay, () => { options.overlay = !options.overlay; remember("overlay", options.overlay); paint(); return options.overlay; }),
+    toggle("Check caption", options.overlay, () => { options.overlay = !options.overlay; remember("overlay", options.overlay); paint(); return options.overlay; }),
     toggle("Page as HTML when stopped", options.html, () => { options.html = !options.html; remember("html", options.html); peek = false; paint(); return options.html; }),
     toggle(hasSeverity ? "Slow down at selected severities" : "Slow down at checks", options.slow, () => { options.slow = !options.slow; remember("slow", options.slow); return options.slow; }),
   );

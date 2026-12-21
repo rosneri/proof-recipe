@@ -22,6 +22,12 @@ export interface ExportOptions {
  * advances at a quarter of the frame rate, so the check stays readable, as in the player.
  */
 export declare function framesOf(events: ProofEvent[], length: number, fps: number, slow?: boolean): number[];
+/**
+ * Where the recording and the caption strip go in the stage. The strip is reserved along the
+ * bottom and the recording is fitted into what is left above it, so a caption never covers the
+ * recording. Plain JavaScript: the export page runs this source and the tests run the same text.
+ */
+export declare const layoutSource: string;
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
 export declare function exportPageOf(flow: ProvenFlow, options?: {
     panel?: boolean;

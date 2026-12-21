@@ -39,9 +39,11 @@ body.nopanel{grid-template-columns:minmax(0,1fr)}
 body.nopanel .panel{display:none}
 .stage{position:relative;border-radius:12px;background:#000;overflow:hidden}
 video{position:absolute;display:block;background:#000}
-.cap{position:absolute;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 16px;border-radius:10px;background:rgba(0,0,0,.84);font-size:24px}
-.cap[hidden]{display:none}
-.cap b{color:var(--mute);font-weight:500;font-size:18px;white-space:nowrap}
+.cap{position:absolute;display:flex;align-items:flex-start;gap:12px;padding:10px 16px;border-radius:10px;background:var(--panel);font-size:24px;line-height:1.3;overflow:hidden}
+.cap[hidden]{visibility:hidden}
+.cap .sq{margin-top:.45em}
+.cap b{color:var(--mute);font-weight:500;font-size:18px;white-space:nowrap;padding-top:.2em}
+.cap .say{flex:1 1 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .cap.fail{outline:3px solid var(--bad)}
 .sq{flex:none;width:16px;height:16px;border-radius:4px;background:var(--mute)}.sq.check{background:var(--ok)}.sq.fail{background:var(--bad)}.sq.hint{background:none;border:2px solid var(--mute)}.sq.snapshot{background:var(--snap)}
 .clock{position:absolute;padding:4px 10px;border-radius:8px;background:rgba(0,0,0,.75);font:18px ui-monospace,monospace}
@@ -81,7 +83,22 @@ h1{margin:0;font-size:28px;line-height:1.2}
 .head{position:absolute;bottom:0;width:4px;height:40px;margin-left:-2px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px var(--bg)}
 .time{font:20px ui-monospace,monospace;color:var(--mute);white-space:nowrap}
 `;
+/**
+ * Where the recording and the caption strip go in the stage. The strip is reserved along the
+ * bottom and the recording is fitted into what is left above it, so a caption never covers the
+ * recording. Plain JavaScript: the export page runs this source and the tests run the same text.
+ */
+export const layoutSource = `function layoutOf(box, ratio, strip, gap) {
+  const room = Math.max(0, box.height - strip - gap);
+  let width = box.width, height = width / ratio;
+  if (height > room) { height = room; width = room * ratio; }
+  return {
+    video: { left: (box.width - width) / 2, top: (room - height) / 2, width, height },
+    strip: { left: 0, top: box.height - strip, width: box.width, height: strip },
+  };
+}`;
 const script = `
+${layoutSource}
 const flow = JSON.parse(document.getElementById("flow").textContent);
 const settings = JSON.parse(document.getElementById("settings").textContent);
 const $ = (id) => document.getElementById(id);
@@ -128,15 +145,33 @@ const severityOf = (event) => event.severity || "major";
 const captioned = flow.events.filter((event) => event.kind === "check" || event.kind === "fail" || event.kind === "snapshot");
 let length = 0;
 
+const gap = 16, pad = 16, clockWidth = 150, lowest = 44;
+// The tallest caption (three lines at most) decides the strip's height once, so the recording never changes size between frames.
+function stripHeight(width) {
+  const cap = $("cap");
+  cap.style.width = Math.max(width - pad * 2 - clockWidth, 200) + "px";
+  cap.hidden = false;
+  let tallest = 0;
+  captioned.forEach((event) => { fillCaption(event); tallest = Math.max(tallest, cap.offsetHeight); });
+  cap.replaceChildren();
+  return captioned.length ? Math.max(tallest, lowest) : lowest;
+}
+
 function fitVideo() {
   const box = stage.getBoundingClientRect();
   const ratio = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
-  let width = box.width, height = box.width / ratio;
-  if (height > box.height) { height = box.height; width = box.height * ratio; }
-  const left = (box.width - width) / 2, top = (box.height - height) / 2;
-  Object.assign(video.style, { left: left + "px", top: top + "px", width: width + "px", height: height + "px" });
-  Object.assign($("cap").style, { left: left + 16 + "px", top: top + 16 + "px", maxWidth: Math.max(width - 32, 200) + "px" });
-  Object.assign($("clock").style, { right: left + 16 + "px", bottom: top + 16 + "px" });
+  const strip = stripHeight(box.width);
+  const at = layoutOf({ width: box.width, height: box.height - pad }, ratio, strip, gap);
+  Object.assign(video.style, { left: at.video.left + "px", top: at.video.top + "px", width: at.video.width + "px", height: at.video.height + "px" });
+  Object.assign($("cap").style, { left: pad + "px", top: at.strip.top + "px", maxWidth: at.strip.width - pad * 2 - clockWidth + "px" });
+  Object.assign($("clock").style, { right: pad + "px", top: at.strip.top + (strip - $("clock").offsetHeight) / 2 + "px" });
+}
+
+function fillCaption(current) {
+  const cap = $("cap");
+  cap.className = "cap" + (current && current.kind === "fail" ? " fail" : "");
+  cap.replaceChildren();
+  if (current) cap.append(el("span", "sq " + current.kind), el("b", "", current.kind + (hasSeverity && current.kind === "check" ? " · " + severityOf(current) : "")), el("span", "say", current.text));
 }
 
 function layMarks() {
@@ -182,11 +217,8 @@ function paint(time) {
   }
   $("error").hidden = !flow.error || !flow.events.some((event) => event.kind === "fail" && event.at <= time);
   const current = captioned.filter((event) => event.at <= time).pop();
-  const cap = $("cap");
-  cap.hidden = !current;
-  cap.className = "cap" + (current && current.kind === "fail" ? " fail" : "");
-  cap.replaceChildren();
-  if (current) cap.append(el("span", "sq " + current.kind), el("b", "", current.kind + (hasSeverity && current.kind === "check" ? " · " + severityOf(current) : "")), el("span", "", current.text));
+  $("cap").hidden = !current;
+  fillCaption(current);
   $("clock").textContent = time.toFixed(2) + " s";
   $("time").textContent = time.toFixed(2) + " / " + length.toFixed(2) + " s";
   $("played").style.width = (time / length) * 100 + "%";
