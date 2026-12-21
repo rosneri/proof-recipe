@@ -1,0 +1,486 @@
+[
+  {
+    "flow": "counter-variations",
+    "title": "a visitor counts up › once",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "visitor",
+    "actors": [
+      "visitor"
+    ],
+    "trailRead": true,
+    "scenario": {
+      "group": "a visitor counts up",
+      "name": "once",
+      "description": "Press Add one once",
+      "params": {
+        "presses": "1"
+      },
+      "forksAt": 1
+    },
+    "events": [
+      {
+        "kind": "step",
+        "text": "Show a page of its own",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The count starts at zero"
+      },
+      {
+        "kind": "step",
+        "text": "Press the button once",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The count is 1"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "action_of_step_2",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "flow": "counter-variations",
+    "title": "a visitor counts up › twice",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "visitor",
+    "actors": [
+      "visitor"
+    ],
+    "trailRead": true,
+    "scenario": {
+      "group": "a visitor counts up",
+      "name": "twice",
+      "description": "Press Add one twice",
+      "params": {
+        "presses": "2"
+      },
+      "forksAt": 1
+    },
+    "events": [
+      {
+        "kind": "step",
+        "text": "Show a page of its own",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The count starts at zero"
+      },
+      {
+        "kind": "step",
+        "text": "Press the button 2 times",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The count is 2"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "action_of_step_2",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "flow": "counter-variations",
+    "title": "a visitor counts up › thrice",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "visitor",
+    "actors": [
+      "visitor"
+    ],
+    "trailRead": true,
+    "scenario": {
+      "group": "a visitor counts up",
+      "name": "thrice",
+      "description": "Press Add one three times",
+      "params": {
+        "presses": "3"
+      },
+      "forksAt": 1
+    },
+    "events": [
+      {
+        "kind": "step",
+        "text": "Show a page of its own",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The count starts at zero"
+      },
+      {
+        "kind": "step",
+        "text": "Press the button 3 times",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The count is 3"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "action_of_step_2",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "flow": "evidence-pages",
+    "title": "a page is kept as HTML with its fields, frames and shadow roots",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "reader",
+    "actors": [
+      "reader"
+    ],
+    "trailRead": true,
+    "events": [
+      {
+        "kind": "step",
+        "text": "Open a page with every kind of content",
+        "actor": "reader"
+      },
+      {
+        "kind": "check",
+        "text": "The heading shows"
+      },
+      {
+        "kind": "step",
+        "text": "Fill in the fields",
+        "actor": "reader"
+      },
+      {
+        "kind": "check",
+        "text": "The name is typed"
+      },
+      {
+        "kind": "check",
+        "text": "The details are open"
+      },
+      {
+        "kind": "hint",
+        "text": "The password and the masked fields are not stored in the capture"
+      },
+      {
+        "kind": "snapshot",
+        "text": "The filled page, as HTML"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "action_of_step_2",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "flow": "held-steps",
+    "title": "the recorder holds each step and the player can seek to it",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "visitor",
+    "actors": [
+      "visitor",
+      "watcher"
+    ],
+    "trailRead": true,
+    "events": [
+      {
+        "kind": "step",
+        "text": "Show a page of its own",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The heading shows"
+      },
+      {
+        "kind": "hint",
+        "text": "Each change stays on screen at least half a second"
+      },
+      {
+        "kind": "step",
+        "text": "Press the button",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The count is one"
+      },
+      {
+        "kind": "snapshot",
+        "text": "The page with one, as HTML (the WebGL canvas comes back as a photo)"
+      },
+      {
+        "kind": "step",
+        "text": "Press it again",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The count is two"
+      },
+      {
+        "kind": "step",
+        "text": "Finish, through a redirect",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The done page shows"
+      },
+      {
+        "kind": "step",
+        "text": "A second person looks on",
+        "actor": "watcher"
+      },
+      {
+        "kind": "check",
+        "text": "They see the page"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "action_of_step_2",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 1
+      },
+      {
+        "name": "read_count",
+        "outcome": "done",
+        "actor": "test",
+        "effect": "read",
+        "step": 1
+      },
+      {
+        "name": "action_of_step_3",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 2
+      },
+      {
+        "name": "count_reported",
+        "actor": "test",
+        "effect": "write",
+        "step": 2
+      },
+      {
+        "name": "action_of_step_4",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 3
+      },
+      {
+        "name": "action_of_step_5",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 4
+      }
+    ]
+  },
+  {
+    "flow": "phone",
+    "title": "a visitor taps through on a phone",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "visitor",
+    "actors": [
+      "visitor"
+    ],
+    "trailRead": true,
+    "events": [
+      {
+        "kind": "step",
+        "text": "Open the page on a phone",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "The heading shows"
+      },
+      {
+        "kind": "step",
+        "text": "Tap the button",
+        "actor": "visitor"
+      },
+      {
+        "kind": "check",
+        "text": "It was tapped"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "action_of_step_2",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "flow": "two-people",
+    "title": "two people act in turn, each in their own recording",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "buyer",
+    "actors": [
+      "buyer",
+      "staff"
+    ],
+    "trailRead": true,
+    "events": [
+      {
+        "kind": "step",
+        "text": "The buyer opens the shop",
+        "actor": "buyer"
+      },
+      {
+        "kind": "check",
+        "text": "The shop shows"
+      },
+      {
+        "kind": "step",
+        "text": "The buyer places an order",
+        "actor": "buyer"
+      },
+      {
+        "kind": "check",
+        "text": "The order shows"
+      },
+      {
+        "kind": "step",
+        "text": "Staff open their page",
+        "actor": "staff"
+      },
+      {
+        "kind": "check",
+        "text": "Staff see their page"
+      },
+      {
+        "kind": "step",
+        "text": "Staff look something up that is not there",
+        "actor": "staff"
+      },
+      {
+        "kind": "check",
+        "text": "Staff are still on their page"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "order_saved",
+        "actor": "test",
+        "effect": "write",
+        "step": 1
+      },
+      {
+        "name": "action_of_step_2",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 1
+      },
+      {
+        "name": "action_of_step_3",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 2
+      },
+      {
+        "name": "look_up_invoice",
+        "outcome": "failed",
+        "actor": "test",
+        "effect": "read",
+        "step": 3
+      },
+      {
+        "name": "action_of_step_4",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 3
+      }
+    ]
+  }
+]
