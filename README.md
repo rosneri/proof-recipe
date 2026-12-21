@@ -1,9 +1,84 @@
-# Proof recipe: video proof of user flows
+# Proof recipe
 
-Ask "prove it" and get a page you can watch: each flow's screen recording beside the steps the
-test took, the failing step marked, and (optionally) what the server did under each step. One
-command, no ffmpeg, no hosted service. Built on Playwright; works with any web app (and any
-mobile app that has a web build, such as Expo web or Flutter web).
+**Ask "prove it" and get a page you can watch.** Proof recipe runs a user flow in a real browser
+and gives you one portable HTML player: the screen recording beside the steps the test took, the
+failing step marked, and (optionally) what the server did under each step. One command, no ffmpeg,
+no hosted service.
+
+[![Release](https://github.com/rosneri/proof-recipe/actions/workflows/release.yml/badge.svg)](https://github.com/rosneri/proof-recipe/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node 22](https://img.shields.io/badge/node-22-339933.svg)
+![Built on Playwright](https://img.shields.io/badge/built%20on-Playwright-2EAD33.svg)
+
+Works with any web app, and any mobile app that has a web build (Expo web, Flutter web).
+
+- [Quick start](#quick-start)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Use it as a package](#use-it-as-a-package)
+- [Setup](#setup)
+- [Reference](#diagrams-of-each-proof): diagrams, timeline rows, the player, export, HTML captures, variations
+- [Writing a good proof](#writing-a-good-proof)
+- [Gotchas](#gotchas)
+- [Layout](#layout)
+- [Contributing](#contributing)
+
+## Quick start
+
+You need Node 22 and a Chromium that matches your Playwright version.
+
+```sh
+git clone https://github.com/rosneri/proof-recipe && cd proof-recipe
+npm install
+npx playwright install chromium   # or set PROOF_CHROMIUM to a browser you already have
+npm run selftest                  # records pages of its own: no app of yours needed
+```
+
+Open the `index.html` that `selftest` prints under `out/`. To prove one of your own flows:
+
+```sh
+npm run prove -- member-updates-their-name --against staging
+```
+
+A proof is a Playwright test that narrates itself:
+
+```ts
+import { expect, test } from "proof-recipe";
+
+test.use({ shown: "member" });
+
+test("a member changes their display name and sees it in the header", async ({ actors, proof }) => {
+  const member = await actors.open("member");
+
+  await proof.step("Open account settings");
+  await member.goto("/settings/profile");
+  await proof.check("The profile form shows", expect(member.getByRole("heading", { name: "Profile" })).toBeVisible());
+
+  await proof.step("Change the display name");
+  await member.getByLabel("Display name").fill("Dana");
+  await member.getByRole("button", { name: "Save" }).click();
+  await proof.check("It is saved", expect(member.getByText("Saved")).toBeVisible());
+});
+```
+
+The full example is `flows/web/member-updates-their-name.proof.ts`; setup for your own app is
+under [Setup](#setup). Inside this repo, import from `../../src/proof` instead.
+
+## Features
+
+- **Video beside the steps.** Each step, hint and check is stamped with its time on the recording,
+  and the failing step is marked.
+- **One portable file.** `index.html` carries the videos inside. Send it, attach it, open it from disk.
+- **Several people in one flow.** Each actor records itself; the shown one is the main video.
+- **Server lane (optional).** Every request carries a W3C `traceparent`, so server work lands under
+  the step that caused it.
+- **Diagrams for free.** A sequence diagram and a page map of every flow, drawn from the run.
+- **Variations.** One claim, several versions (another payment method, a refusal), compared in the player.
+- **Page captures.** The page as HTML at chosen moments, the failing check by default.
+- **Video export.** Each proof as one video with its story drawn on.
+- **Agent friendly.** `docs/agent-instructions.md` teaches a coding agent when and how to prove a flow.
+
+A run writes:
 
 ```
 out/20260103-0905-staging/
@@ -291,6 +366,19 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (no app needed) |
 | `examples/` | Trail sources (HTTP, stand-in) and a server-side sketch |
 | `tests/` | Vitest unit tests |
+
+## Contributing
+
+```sh
+npm install
+npm run typecheck
+npm test                 # unit tests (vitest)
+npm run selftest         # end to end, no app needed
+```
+
+Every new feature or changed behaviour also extends the self-test (`flows/selftest/`), so
+`npm run selftest` exercises it; a feature with no self-test coverage is not done. Pushes to
+`main` are typechecked, tested, built and published to the `release` branch.
 
 ## License
 
