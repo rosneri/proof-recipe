@@ -29,13 +29,15 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .page{position:absolute;left:0;top:0;border:0;background:#fff;transform-origin:0 0;border-radius:10px}
 .page[hidden]{display:none}
 .screen.html>video{visibility:hidden}
-.lead{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:20px 22px;border-radius:10px;background:linear-gradient(180deg,rgba(12,14,16,.35),rgba(12,14,16,.92));color:#eef1f3;pointer-events:none}
+.lead{position:absolute;inset:0;display:flex;flex-direction:column;gap:8px;padding:20px 22px;border-radius:10px;background:linear-gradient(180deg,rgba(12,14,16,.55),rgba(12,14,16,.94));color:#eef1f3;overflow-y:auto}
+.lead>:first-child{margin-top:auto}
 .lead[hidden]{display:none}
-.lead .kicker{margin:0;color:#a3adb5;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.lead .kicker{margin:0;color:#a3adb5;font-size:13px;overflow-wrap:anywhere}
+.lead .about{margin:0;font-size:14px;line-height:1.45;color:#d5dbe0;overflow-wrap:anywhere}.lead .about.what{font-size:15px;color:#eef1f3}
 .lead h3{margin:0;font-size:22px;line-height:1.25}
 .lead .detail{margin:0;color:#a3adb5;font-size:13px}
 .lead ul{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
-.lead li{display:flex;align-items:flex-start;gap:8px;font-size:14px}
+.lead li{display:flex;align-items:flex-start;gap:8px;font-size:14px;overflow-wrap:anywhere}
 .screen.lead-on>video{visibility:hidden}
 .pagebar{position:absolute;right:12px;top:12px;display:flex;gap:6px;align-items:center;padding:4px 4px 4px 10px;border-radius:8px;background:rgba(0,0,0,.82);font-size:13px}
 .pagebar[hidden]{display:none}
@@ -139,26 +141,6 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 body.focus .focusbar{display:flex}
 body.focus header,body.focus .tabs,body.focus .compare{display:none}
 body.focus main>section:not(.current){display:none}
-.overview{padding:12px max(4vw,16px) 4px}
-.overview h2{font-size:15px;margin:0 0 8px}
-.ovrow{display:grid;grid-template-columns:minmax(120px,240px) minmax(0,1fr);gap:12px;align-items:center;min-height:34px}
-.ovrow+.ovrow{margin-top:2px}
-.ovname{display:flex;align-items:center;gap:6px;border:0;background:none;color:var(--ink);font:13px system-ui,sans-serif;text-align:start;cursor:pointer;padding:4px 0}
-.ovrow.current .ovname{font-weight:700}
-.ovtrack{position:relative;height:30px;border-radius:6px;background:var(--panel)}
-.ovtrack::before{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:var(--line)}
-.ovtick{position:absolute;top:2px;bottom:2px;width:12px;margin-left:-6px;padding:0;border:0;background:none;cursor:pointer}
-.ovtick::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:4px;height:12px;border-radius:2px;background:var(--ok)}
-.ovtick.fail::before{background:var(--bad);width:8px}
-.ovtick.snapshot::before,.ovtick.overview::before{background:#6cb6ff}
-.ovtick.overview::before{width:8px;height:24px}
-.ovtick.sev-critical::before{height:24px;width:6px}.ovtick.sev-minor::before{height:8px}
-.ovtick:hover::before,.ovtick:focus-visible::before{box-shadow:0 0 0 2px var(--ink)}
-.ovtick:focus-visible{outline:none}
-.ovhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);pointer-events:none;display:none}
-.ovrow.seen .ovhead{display:block}
-.ovtime{position:absolute;right:6px;top:50%;transform:translateY(-50%);font:11px ui-monospace,monospace;color:var(--mute);pointer-events:none}
-body.focus .overview{padding-top:8px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:10;padding:8px 14px;border-radius:8px;background:var(--now);color:var(--on-now);font-size:14px;pointer-events:none}
 .extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}.extras video{max-height:40vh}
 `;
@@ -227,9 +209,11 @@ function flowSection(flow, number, inGroup, group) {
   lead.hidden = true;
   if (flow.scenario) {
     lead.append(text("p", flow.scenario.group, "kicker"));
+    if (flow.scenario.groupDescription) lead.append(text("p", flow.scenario.groupDescription, "about"));
     lead.append(text("h3", variationName(flow.scenario)));
-    const detail = variationDetail(flow.scenario);
-    if (detail) lead.append(text("p", detail, "detail"));
+    const steps = flow.events.filter((event) => event.kind === "step").map((event) => event.text);
+    const said = flow.scenario.description || (steps.length ? "This variation: " + steps.join(", then ") + "." : "");
+    if (said) lead.append(text("p", said, "about what"));
     const checks = flow.events.filter((event) => event.kind === "check" || event.kind === "fail");
     if (checks.length) {
       lead.append(text("p", "About to check", "kicker"));
@@ -415,12 +399,6 @@ function flowSection(flow, number, inGroup, group) {
   grid.append(left, side);
   section.append(grid);
   section.stop = () => video.pause();
-  // What the overview needs from this proof: its moments, its length, where the playhead is, and a way back to a moment.
-  const watchers = [];
-  section.watch = (onMarks, onTime) => { watchers.push({ onMarks, onTime }); onMarks(); onTime(video.currentTime); };
-  section.moments = () => shown();
-  section.length = () => length();
-  section.goTo = (at, event) => seekTo(at + 0.001, event);
   section.flow = flow;
   const drawn = diagrams[number] || {};
   const drawings = [["pages", "Pages"], ["sequence", "Sequence"]].filter(([kind]) => drawn[kind]);
@@ -462,7 +440,6 @@ function flowSection(flow, number, inGroup, group) {
     });
     evNodes.forEach((node) => node.classList.toggle("on", Number(node.dataset.at) <= time));
     scrub.value = String(time);
-    watchers.forEach((watcher) => watcher.onTime(time));
     if (branch) branch.item.classList.toggle("open", branch.open === null ? time >= branch.at : branch.open);
     clock.textContent = when(time);
     const current = shown().filter((event) => event.kind !== "overview" && event.at <= time).pop();
@@ -658,7 +635,6 @@ function flowSection(flow, number, inGroup, group) {
       markBox.append(node);
       return { node, event };
     });
-    watchers.forEach((watcher) => watcher.onMarks());
   }
   function playPause() {
     if (video.paused) { if (video.ended || video.currentTime >= length() - 0.01) video.currentTime = 0; picked = null; layMarks(); video.play(); }
@@ -711,12 +687,15 @@ function flowSection(flow, number, inGroup, group) {
 function paramsText(scenario) {
   return Object.entries(scenario.params || {}).map(([key, value]) => key + " " + value).join(" · ");
 }
+function titleCase(name) {
+  return String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\\s_\\-.]+/).filter(Boolean).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
 function variationName(scenario) {
-  return (scenario && (scenario.description || scenario.name)) || "";
+  return (scenario && (scenario.title || titleCase(scenario.name))) || "";
 }
 function variationDetail(scenario) {
   if (!scenario) return "";
-  return [scenario.description ? scenario.name : "", paramsText(scenario)].filter(Boolean).join(" · ");
+  return paramsText(scenario);
 }
 function dot(flow) {
   return text("span", "", "dot" + (flow.verdict === "proved" ? "" : " bad"));
@@ -845,64 +824,6 @@ shown.forEach((item) => {
   flows.append(grouped);
   grouped.variations.forEach((view, at) => proofs.push({ section: grouped, view, title: item.group + " · " + variationName(item.flows[at].scenario), variation: at, stop: view.stop }));
 });
-const overview = document.getElementById("overview");
-const overviewRows = document.getElementById("overviewrows");
-function lineUp(proof, row, track, stamp) {
-  const view = proof.view;
-  function marks() {
-    track.querySelectorAll(".ovtick").forEach((tick) => tick.remove());
-    const total = view.length() || 1;
-    view.moments().forEach((event) => {
-      const tick = document.createElement("button");
-      tick.type = "button";
-      tick.className = "ovtick " + event.kind + (event.kind === "check" || event.kind === "fail" ? " sev-" + (event.severity || "major") : "");
-      tick.style.left = Math.min(100, (event.at / total) * 100) + "%";
-      tick.title = event.kind + " at " + event.at.toFixed(2) + " s: " + event.text;
-      tick.setAttribute("aria-label", proof.title + ", " + event.kind + " at " + event.at.toFixed(2) + " s: " + event.text);
-      tick.addEventListener("click", () => goTo(proof, event));
-      track.append(tick);
-    });
-  }
-  function time(now) {
-    const total = view.length() || 1;
-    const head = track.querySelector(".ovhead");
-    head.style.left = Math.min(100, (now / total) * 100) + "%";
-    row.classList.toggle("seen", now > 0);
-    stamp.textContent = now > 0 ? now.toFixed(1) + " s" : "";
-  }
-  view.watch(marks, time);
-}
-function goTo(proof, event) {
-  const index = proofs.indexOf(proof);
-  if (focusMode) showProof(index);
-  else if (proof.variation !== undefined) proof.section.pickVariation(proof.variation);
-  proof.view.goTo(event.at, event);
-  if (!focusMode) proof.view.scrollIntoView({ block: "center" });
-  const shownPlayer = [...proof.view.querySelectorAll(".player")].find((each) => each.offsetParent !== null);
-  if (shownPlayer) shownPlayer.focus({ preventScroll: true });
-}
-proofs.forEach((proof) => {
-  const row = document.createElement("div");
-  row.className = "ovrow";
-  const name = text("button", "", "ovname");
-  name.type = "button";
-  name.append(dot(proof.view.flow), document.createTextNode(proof.title));
-  name.addEventListener("click", () => {
-    const index = proofs.indexOf(proof);
-    if (focusMode) showProof(index);
-    else { if (proof.variation !== undefined) proof.section.pickVariation(proof.variation); proof.view.scrollIntoView({ block: "start" }); }
-  });
-  const track = document.createElement("div");
-  track.className = "ovtrack";
-  track.append(text("span", "", "ovhead"));
-  const stamp = text("span", "", "ovtime");
-  track.append(stamp);
-  row.append(name, track);
-  overviewRows.append(row);
-  proof.row = row;
-  lineUp(proof, row, track, stamp);
-});
-overview.hidden = proofs.length === 0;
 let at = 0;
 let toastTimer = 0;
 function toast(message) {
@@ -920,7 +841,6 @@ function showProof(next) {
   proofs.forEach((proof) => { proof.stop(); proof.section.classList.remove("current"); });
   const proof = proofs[at];
   proof.section.classList.add("current");
-  proofs.forEach((each) => each.row && each.row.classList.toggle("current", each === proof));
   if (proof.variation !== undefined) proof.section.pickVariation(proof.variation);
   document.getElementById("focuswhat").textContent = proof.title + " (" + (at + 1) + " of " + proofs.length + ")";
   window.scrollTo(0, 0);
@@ -940,7 +860,6 @@ function setFocus(on) {
   if (focusMode) showProof(at);
   else {
     proofs.forEach((proof) => proof.section.classList.remove("current"));
-    proofs.forEach((each) => each.row && each.row.classList.remove("current"));
     const proof = proofs[at];
     if (proof && proof.variation === undefined) proof.section.scrollIntoView();
   }
@@ -985,7 +904,6 @@ export function playerOf(run, videos = [], pages = [], shots = {}) {
 <p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav>
 <button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
 <div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what" id="focuswhat"></span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
-<section class="overview" id="overview" aria-label="Overview" hidden><h2>Overview <span class="mute">· click a moment to go back to it</span></h2><div id="overviewrows"></div></section>
 <main id="flows"></main>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="run">${inline(run)}</script>

@@ -1,25 +1,38 @@
 function shownAsText(value) {
     return ["string", "number", "boolean", "bigint"].includes(typeof value);
 }
-/** A variation's description, when the table entry names one. */
-export function descriptionOf(value) {
+function textField(value, field) {
     if (value === null || typeof value !== "object" || Array.isArray(value))
         return undefined;
-    const description = value.description;
-    if (typeof description !== "string")
+    const found = value[field];
+    if (typeof found !== "string")
         return undefined;
-    const text = description.trim();
+    const text = found.trim();
     return text === "" ? undefined : text;
+}
+/** A variation's description (what it does and expects), when the table entry names one. */
+export function descriptionOf(value) {
+    return textField(value, "description");
+}
+/** A variation's explicit title, when the table entry gives one. */
+export function titleFieldOf(value) {
+    return textField(value, "title");
+}
+/** A table key as a readable heading: "caller-is-not-allowed" becomes "Caller Is Not Allowed". */
+export function titleOf(name) {
+    const words = name
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .split(/[\s_\-.]+/)
+        .filter((word) => word !== "");
+    return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 /** What a variation sets, as text: a plain object's simple fields, or the value itself. */
 export function paramsOf(value) {
-    if (shownAsText(value))
-        return { value: String(value) };
     if (value === null || typeof value !== "object" || Array.isArray(value))
         return undefined;
     const params = {};
     for (const [key, field] of Object.entries(value)) {
-        if (key === "description")
+        if (key === "description" || key === "title")
             continue;
         if (shownAsText(field))
             params[key] = String(field);

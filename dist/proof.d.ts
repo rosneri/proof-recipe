@@ -55,8 +55,14 @@ export type VariationArgs<V> = Omit<PlaywrightTestArgs & PlaywrightTestOptions &
  * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
  *
  *     variations("a member pays for the Pro plan", {
- *       card: { description: "Pay with a Visa test card", method: "card" },
- *       paypal: { description: "Pay with PayPal", method: "paypal" },
- *     }, async ({ actors, proof, variant }) => { … });
+ *       card: { description: "The member pays with a Visa test card. The plan turns to Pro.", method: "card" },
+ *       paypal: { title: "Pay With PayPal", description: "…", method: "paypal" },
+ *     }, async ({ actors, proof, variant }) => { … }, { description: "A member upgrades from Free to Pro." });
+ *
+ * Each entry's key is shown as a Title Case heading ("paypal" → "Paypal"), or its `title`. Its
+ * `description` is plain-language text for the overview card; the options' `description` says what
+ * the whole claim is.
  */
-export declare function variations<V>(claim: string, table: Record<string, V>, body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void): void;
+export declare function variations<V>(claim: string, table: Record<string, V>, body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void, options?: {
+    description?: string;
+}): void;

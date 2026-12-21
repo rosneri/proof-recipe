@@ -1,5 +1,5 @@
 import { mermaidOf } from "./diagram.js";
-import { shownOf } from "./scenarios.js";
+import { shownOf, titleOf } from "./scenarios.js";
 function lineOf(flow, title = flow.title) {
     const steps = flow.events.filter((event) => event.kind === "step").length;
     const fromTest = flow.trail.filter((row) => row.source === "test").length;
@@ -12,11 +12,11 @@ function lineOf(flow, title = flow.title) {
     const where = flow.failedAt === undefined ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
     return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.`;
 }
-/** The slug, and the description when the test gave one: "paypal: Pay with PayPal". */
+/** The readable title, and the description when the test gave one: "Pay With PayPal: The member pays…". */
 function variationTitle(flow) {
-    const name = flow.scenario?.name ?? flow.title;
-    const description = flow.scenario?.description;
-    return description ? `${name}: ${description}` : name;
+    const scenario = flow.scenario;
+    const title = scenario ? scenario.title ?? titleOf(scenario.name) : flow.title;
+    return scenario?.description ? `${title}: ${scenario.description}` : title;
 }
 function linesOf(shown) {
     if ("flow" in shown)
