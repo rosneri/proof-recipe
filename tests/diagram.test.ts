@@ -132,8 +132,8 @@ describe("the page map", () => {
 
   it("puts the shown actor's screenshots and each check on the page they happened on", () => {
     expect(lanes[0]?.nodes.map((node) => node.shot)).toEqual([undefined, "shots/a-002.png", "shots/a-003.png"]);
-    expect(lanes[0]?.nodes[2]?.checks).toEqual([{ text: "The receipt shows", ok: true }]);
-    expect(lanes[1]?.nodes[0]?.checks).toEqual([{ text: "The new order is listed", ok: true }]);
+    expect(lanes[0]?.nodes[2]?.checks).toEqual([{ text: "The receipt shows", ok: true, at: expect.any(Number) }]);
+    expect(lanes[1]?.nodes[0]?.checks).toEqual([{ text: "The new order is listed", ok: true, at: expect.any(Number) }]);
   });
 
   it("writes Mermaid with dotted edges for redirects, and SVG with the pictures given", () => {
