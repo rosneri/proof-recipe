@@ -425,7 +425,7 @@
       },
       {
         "kind": "check",
-        "text": "The list shows Ada's new name"
+        "text": "The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name"
       },
       {
         "kind": "step",

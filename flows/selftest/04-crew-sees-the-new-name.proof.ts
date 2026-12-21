@@ -27,7 +27,11 @@ test("grace sees the name ada saved", async ({ actors, proof }) => {
     await grace.goto(`${harbor.origin}/sign-in`);
     await fillSignIn(grace, people.grace);
     await proof.check("Grace lands on the crew list", expect(grace.getByRole("heading", { name: "Crew admin" })).toBeVisible());
-    await proof.check("The list shows Ada's new name", expect(grace.locator('[data-member="ada"]')).toHaveText("Ada Lovelace (member)"), { severity: "critical" });
+    await proof.check(
+      "The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name",
+      expect(grace.locator('[data-member="ada"]')).toHaveText("Ada Lovelace (member)"),
+      { severity: "critical" },
+    );
 
     await proof.step("Grace opens billing and looks for Ada's invoice", { actor: "grace" });
     await grace.getByRole("button", { name: "Billing" }).click();
