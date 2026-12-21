@@ -1,5 +1,7 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { exportPageOf, recordingOf } from "../src/export.js";
+import type { ProofRun } from "../src/types.js";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -141,6 +143,51 @@ try {
   await page.keyboard.press("ArrowDown");
   expectThat((await what.innerText()) === lastTitle, "navigation: ↓ on the last proof does not wrap to the first");
   expectThat(await toast.isVisible() && (await toast.innerText()).includes("last"), "navigation: a toast says it is the last proof");
+
+  // A check's caption never covers the recording: it sits in its own strip, apart from the video, in the player and in the exported video.
+  const long: Locator = page.locator("#flows section", { hasText: "grace sees the name ada saved" }).first();
+  const apart = (a: { top: number; bottom: number; left: number; right: number }, b: { top: number; bottom: number; left: number; right: number }): boolean =>
+    a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5;
+  await page.locator("#exitfocus").click().catch(() => undefined);
+  const playerSection: Locator = (await long.count()) ? long : section;
+  await playerSection.scrollIntoViewIfNeeded();
+  await playerSection.locator(".mk").last().click();
+  const both = await playerSection.evaluate((root) => {
+    const caption = root.querySelector(".overlay") as HTMLElement | null;
+    return { video: root.querySelector(".screen video")?.getBoundingClientRect().toJSON(), caption: caption?.getBoundingClientRect().toJSON(), shown: !caption?.hidden };
+  });
+  expectThat(Boolean(both.shown && both.caption && both.video && apart(both.caption, both.video)), "player: the check caption does not overlap the video");
+
+  const runFolder = `${out}${run}`;
+  const proven = JSON.parse(readFileSync(`${runFolder}/run.json`, "utf8")) as ProofRun;
+  for (const flow of proven.flows) {
+    const recording = flow.video ? recordingOf(runFolder, flow.video) : undefined;
+    if (!recording) continue;
+    const exported = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    await exported.route("http://localhost/**", (route) =>
+      new URL(route.request().url()).pathname === "/video.webm"
+        ? route.fulfill({ body: Buffer.from(recording), contentType: "video/webm" })
+        : route.fulfill({ body: exportPageOf(flow), contentType: "text/html; charset=utf-8" }),
+    );
+    await exported.goto("http://localhost/export");
+    await exported.evaluate(() => window.ready);
+    let overlapped = 0, inside = 0, frames = 0;
+    for (const event of flow.events.filter((each) => each.kind === "check" || each.kind === "fail")) {
+      await exported.evaluate((at) => window.show(at), event.at + 0.01);
+      const boxes = await exported.evaluate(() => {
+        return {
+          video: document.getElementById("video")!.getBoundingClientRect().toJSON(),
+          cap: document.getElementById("cap")!.getBoundingClientRect().toJSON(),
+          stage: document.getElementById("stage")!.getBoundingClientRect().toJSON(),
+        };
+      });
+      frames += 1;
+      if (!apart(boxes.cap, boxes.video)) overlapped += 1;
+      if (boxes.cap.bottom > boxes.stage.bottom + 0.5 || boxes.cap.top < boxes.stage.top) inside += 1;
+    }
+    expectThat(overlapped === 0 && inside === 0 && frames > 0, `export: ${flow.title}: no check caption overlaps the video (${frames} checks)`);
+    await exported.close();
+  }
 } finally {
   await browser.close();
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportNameOf, exportPageOf, framesOf } from "../src/export";
+import { exportNameOf, exportPageOf, framesOf, layoutSource } from "../src/export";
 import { provenFlow } from "../src/folder";
 import type { ProofEvent, ProvenFlow } from "../src/types";
 import { webmOf, type EncodedFrame } from "../src/webm";
@@ -127,5 +127,41 @@ describe("exportPageOf", () => {
 
   it("names the export after the recording, under videos/", () => {
     expect(exportNameOf(flow)).toBe("videos/open-it-web-1-visitor.webm");
+  });
+});
+
+describe("the export layout", () => {
+  const layoutOf = new Function(`${layoutSource}; return layoutOf;`)() as (
+    box: { width: number; height: number },
+    ratio: number,
+    strip: number,
+    gap: number,
+  ) => { video: Rect; strip: Rect };
+  interface Rect { left: number; top: number; width: number; height: number }
+  const overlaps = (a: Rect, b: Rect): boolean =>
+    a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+  for (const [width, height, ratio, strip] of [
+    [1300, 980, 16 / 9, 44],
+    [1300, 980, 16 / 9, 140],
+    [1300, 980, 4 / 3, 140],
+    [900, 980, 16 / 9, 140],
+    [1300, 500, 1, 200],
+    [1300, 980, 16 / 9, 0],
+  ] as const) {
+    it(`keeps the caption strip off the recording (${width}×${height}, ratio ${ratio.toFixed(2)}, strip ${strip})`, () => {
+      const at = layoutOf({ width, height }, ratio, strip, 16);
+      expect(overlaps(at.video, at.strip)).toBe(false);
+      expect(at.video.top).toBeGreaterThanOrEqual(0);
+      expect(at.video.left).toBeGreaterThanOrEqual(0);
+      expect(at.video.left + at.video.width).toBeLessThanOrEqual(width + 1e-6);
+      expect(at.strip.top + at.strip.height).toBeLessThanOrEqual(height + 1e-6);
+      expect(at.video.width / at.video.height).toBeCloseTo(ratio);
+    });
+  }
+
+  it("puts no empty band above the recording: it is centred in what the strip leaves", () => {
+    const at = layoutOf({ width: 1300, height: 980 }, 16 / 9, 100, 16);
+    expect(at.video.top).toBeCloseTo(at.strip.top - 16 - (at.video.top + at.video.height));
   });
 });

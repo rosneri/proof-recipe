@@ -1,6 +1,6 @@
-# Proof run, 2026-12-21T09:19:57.780Z
+# Proof run, 2026-12-21T12:35:52.103Z
 
-Proved 7 of 7 flows against local (http://localhost:3000), commit 0588622.
+Proved 7 of 7 flows against local (http://localhost:3000), commit 37ca934.
 
 - **ada signs in and lands on her account** (selftest): proved, 4 steps, 4 server actions, 3 noted by the test.
 - **a member changes their display name** (selftest): 3 of 3 variations proved, forking at step 2.
@@ -169,22 +169,22 @@ sequenceDiagram
   participant p1 as grace
   participant p2 as app
   participant p3 as test
-  Note over p0,p3: 1 · Ada signs in (0.1 s)
+  Note over p0,p3: 1 · Ada signs in (0.0 s)
   p0->>p2: opens /sign-in
   p0->>p2: opens /account via /welcome
   Note right of p0: ✓ Ada's profile shows
   p0->>p2: action_of_step_1
-  Note over p0,p3: 2 · Ada renames herself (1.1 s)
+  Note over p0,p3: 2 · Ada renames herself (1.0 s)
   Note right of p0: ✓ Harbor says it is saved
   p3-->>p3: profile_changed_audit · write
   p0->>p2: action_of_step_2 · write
-  Note over p0,p3: 3 · Grace signs in as an admin (2.1 s)
+  Note over p0,p3: 3 · Grace signs in as an admin (2.0 s)
   p1->>p2: opens /sign-in
   p1->>p2: opens /admin/crew via /welcome
   Note right of p1: ✓ Grace lands on the crew list
   p1->>p2: action_of_step_3 · write
-  Note right of p1: ✓ The list shows Ada's new name
-  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (3.6 s)
+  Note right of p1: ✓ The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name
+  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (3.5 s)
   p1->>p2: opens /admin/billing
   p1->>p2: action_of_step_4 · write
   Note right of p1: ✓ The billing tab shows without a reload
@@ -201,7 +201,7 @@ flowchart LR
   p0_0 -. "1 · Ada signs in via /welcome, /start" .-> p0_1
   subgraph a1["grace"]
     p1_0["/sign-in"]
-    p1_1["/admin/crew<br/>✓ Grace lands on the crew list<br/>✓ The list shows Ada's new name"]
+    p1_1["/admin/crew<br/>✓ Grace lands on the crew list<br/>✓ The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name"]
     p1_2["/admin/billing<br/>✓ The billing tab shows without a reload<br/>✓ Grace is still on the billing tab"]
   end
   p1_0 -. "3 · Grace signs in as an admin via /welcome, /start" .-> p1_1
