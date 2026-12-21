@@ -1,41 +1,58 @@
 [
   {
-    "flow": "counter-variations",
-    "title": "a visitor counts up › once",
+    "flow": "01-sign-in",
+    "title": "ada signs in and lands on her account",
     "project": "selftest",
     "verdict": "proved",
-    "shown": "visitor",
+    "shown": "ada",
     "actors": [
-      "visitor"
+      "ada"
     ],
     "trailRead": true,
-    "scenario": {
-      "group": "a visitor counts up",
-      "name": "once",
-      "description": "Press Add one once",
-      "params": {
-        "presses": "1"
-      },
-      "forksAt": 1
-    },
     "events": [
       {
         "kind": "step",
-        "text": "Show a page of its own",
-        "actor": "visitor"
+        "text": "Open her account while signed out",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The count starts at zero"
+        "text": "She is sent to the sign-in page"
+      },
+      {
+        "kind": "hint",
+        "text": "A wrong password must not sign her in, and must say so"
       },
       {
         "kind": "step",
-        "text": "Press the button once",
-        "actor": "visitor"
+        "text": "Try a wrong password",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The count is 1"
+        "text": "Harbor says the details do not match"
+      },
+      {
+        "kind": "step",
+        "text": "Sign in with the right password",
+        "actor": "ada"
+      },
+      {
+        "kind": "check",
+        "text": "She lands on her profile"
+      },
+      {
+        "kind": "check",
+        "text": "The header greets her by name"
+      },
+      {
+        "kind": "step",
+        "text": "Read her profile back",
+        "actor": "ada"
+      },
+      {
+        "kind": "snapshot",
+        "text": "The account page after signing in, as HTML (the avatar canvas comes back as a photo)"
       }
     ],
     "trail": [
@@ -52,46 +69,90 @@
         "actor": "example-user",
         "effect": "write",
         "step": 1
+      },
+      {
+        "name": "sign_in",
+        "outcome": "done",
+        "actor": "test",
+        "effect": "write",
+        "step": 2
+      },
+      {
+        "name": "action_of_step_3",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 2
+      },
+      {
+        "name": "new_sign_in_email_sent",
+        "actor": "test",
+        "effect": "write",
+        "step": 2
+      },
+      {
+        "name": "action_of_step_4",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 3
+      },
+      {
+        "name": "read_profile",
+        "outcome": "done",
+        "actor": "test",
+        "effect": "read",
+        "step": 3
       }
     ]
   },
   {
-    "flow": "counter-variations",
-    "title": "a visitor counts up › twice",
+    "flow": "02-name-update",
+    "title": "a member changes their display name › short",
     "project": "selftest",
     "verdict": "proved",
-    "shown": "visitor",
+    "shown": "ada",
     "actors": [
-      "visitor"
+      "ada"
     ],
     "trailRead": true,
     "scenario": {
-      "group": "a visitor counts up",
-      "name": "twice",
-      "description": "Press Add one twice",
+      "group": "a member changes their display name",
+      "name": "short",
+      "description": "A short name is saved as typed",
       "params": {
-        "presses": "2"
+        "typed": "Ada L.",
+        "saved": "Ada L.",
+        "accepted": "true"
       },
       "forksAt": 1
     },
     "events": [
       {
         "kind": "step",
-        "text": "Show a page of its own",
-        "actor": "visitor"
+        "text": "Sign in and open the profile",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The count starts at zero"
+        "text": "The profile form shows"
+      },
+      {
+        "kind": "check",
+        "text": "The name starts as Ada"
       },
       {
         "kind": "step",
-        "text": "Press the button 2 times",
-        "actor": "visitor"
+        "text": "Type the name \"Ada L.\" and save",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The count is 2"
+        "text": "Harbor says it is saved"
+      },
+      {
+        "kind": "check",
+        "text": "The header shows Ada L."
       }
     ],
     "trail": [
@@ -103,6 +164,13 @@
         "step": 0
       },
       {
+        "name": "save_profile",
+        "outcome": "done",
+        "actor": "test",
+        "effect": "write",
+        "step": 1
+      },
+      {
         "name": "action_of_step_2",
         "outcome": "done",
         "actor": "example-user",
@@ -112,42 +180,52 @@
     ]
   },
   {
-    "flow": "counter-variations",
-    "title": "a visitor counts up › thrice",
+    "flow": "02-name-update",
+    "title": "a member changes their display name › padded",
     "project": "selftest",
     "verdict": "proved",
-    "shown": "visitor",
+    "shown": "ada",
     "actors": [
-      "visitor"
+      "ada"
     ],
     "trailRead": true,
     "scenario": {
-      "group": "a visitor counts up",
-      "name": "thrice",
-      "description": "Press Add one three times",
+      "group": "a member changes their display name",
+      "name": "padded",
+      "description": "Spaces around a name are trimmed",
       "params": {
-        "presses": "3"
+        "typed": "  Ada Lovelace  ",
+        "saved": "Ada Lovelace",
+        "accepted": "true"
       },
       "forksAt": 1
     },
     "events": [
       {
         "kind": "step",
-        "text": "Show a page of its own",
-        "actor": "visitor"
+        "text": "Sign in and open the profile",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The count starts at zero"
+        "text": "The profile form shows"
+      },
+      {
+        "kind": "check",
+        "text": "The name starts as Ada"
       },
       {
         "kind": "step",
-        "text": "Press the button 3 times",
-        "actor": "visitor"
+        "text": "Type the name \"Ada Lovelace\" and save",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The count is 3"
+        "text": "Harbor says it is saved"
+      },
+      {
+        "kind": "check",
+        "text": "The header shows Ada Lovelace"
       }
     ],
     "trail": [
@@ -159,6 +237,13 @@
         "step": 0
       },
       {
+        "name": "save_profile",
+        "outcome": "done",
+        "actor": "test",
+        "effect": "write",
+        "step": 1
+      },
+      {
         "name": "action_of_step_2",
         "outcome": "done",
         "actor": "example-user",
@@ -168,29 +253,102 @@
     ]
   },
   {
-    "flow": "evidence-pages",
-    "title": "a page is kept as HTML with its fields, frames and shadow roots",
+    "flow": "02-name-update",
+    "title": "a member changes their display name › too-long",
     "project": "selftest",
     "verdict": "proved",
-    "shown": "reader",
+    "shown": "ada",
     "actors": [
-      "reader"
+      "ada"
+    ],
+    "trailRead": true,
+    "scenario": {
+      "group": "a member changes their display name",
+      "name": "too-long",
+      "description": "A name over 24 characters is refused",
+      "params": {
+        "typed": "Augusta Ada King, Countess of Lovelace",
+        "saved": "Ada",
+        "accepted": "false"
+      },
+      "forksAt": 1
+    },
+    "events": [
+      {
+        "kind": "step",
+        "text": "Sign in and open the profile",
+        "actor": "ada"
+      },
+      {
+        "kind": "check",
+        "text": "The profile form shows"
+      },
+      {
+        "kind": "check",
+        "text": "The name starts as Ada"
+      },
+      {
+        "kind": "step",
+        "text": "Type the name \"Augusta Ada King, Countess of Lovelace\" and save",
+        "actor": "ada"
+      },
+      {
+        "kind": "check",
+        "text": "Harbor explains the limit"
+      },
+      {
+        "kind": "check",
+        "text": "The header shows Ada"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "save_profile",
+        "outcome": "done",
+        "actor": "test",
+        "effect": "write",
+        "step": 1
+      },
+      {
+        "name": "action_of_step_2",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "write",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "flow": "03-profile-page-kept",
+    "title": "the profile page is kept as HTML, fields and all, without its secrets",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "ada",
+    "actors": [
+      "ada"
     ],
     "trailRead": true,
     "events": [
       {
         "kind": "step",
-        "text": "Open a page with every kind of content",
-        "actor": "reader"
+        "text": "Sign in and open the profile",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The heading shows"
+        "text": "The profile form shows"
       },
       {
         "kind": "step",
-        "text": "Fill in the fields",
-        "actor": "reader"
+        "text": "Fill in the form",
+        "actor": "ada"
       },
       {
         "kind": "check",
@@ -198,15 +356,15 @@
       },
       {
         "kind": "check",
-        "text": "The details are open"
+        "text": "The advanced details are open"
       },
       {
         "kind": "hint",
-        "text": "The password and the masked fields are not stored in the capture"
+        "text": "The recovery code and the password are blanked in the capture, not stored"
       },
       {
         "kind": "snapshot",
-        "text": "The filled page, as HTML"
+        "text": "The filled profile, as HTML"
       }
     ],
     "trail": [
@@ -227,69 +385,60 @@
     ]
   },
   {
-    "flow": "held-steps",
-    "title": "the recorder holds each step and the player can seek to it",
+    "flow": "04-crew-sees-the-new-name",
+    "title": "grace sees the name ada saved",
     "project": "selftest",
     "verdict": "proved",
-    "shown": "visitor",
+    "shown": "ada",
     "actors": [
-      "visitor",
-      "watcher"
+      "ada",
+      "grace"
     ],
     "trailRead": true,
     "events": [
       {
         "kind": "step",
-        "text": "Show a page of its own",
-        "actor": "visitor"
+        "text": "Ada signs in",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The heading shows"
-      },
-      {
-        "kind": "hint",
-        "text": "Each change stays on screen at least half a second"
+        "text": "Ada's profile shows"
       },
       {
         "kind": "step",
-        "text": "Press the button",
-        "actor": "visitor"
+        "text": "Ada renames herself",
+        "actor": "ada"
       },
       {
         "kind": "check",
-        "text": "The count is one"
-      },
-      {
-        "kind": "snapshot",
-        "text": "The page with one, as HTML (the WebGL canvas comes back as a photo)"
+        "text": "Harbor says it is saved"
       },
       {
         "kind": "step",
-        "text": "Press it again",
-        "actor": "visitor"
+        "text": "Grace signs in as an admin",
+        "actor": "grace"
       },
       {
         "kind": "check",
-        "text": "The count is two"
+        "text": "Grace lands on the crew list"
+      },
+      {
+        "kind": "check",
+        "text": "The list shows Ada's new name"
       },
       {
         "kind": "step",
-        "text": "Finish, through a redirect",
-        "actor": "visitor"
+        "text": "Grace opens billing and looks for Ada's invoice",
+        "actor": "grace"
       },
       {
         "kind": "check",
-        "text": "The done page shows"
-      },
-      {
-        "kind": "step",
-        "text": "A second person looks on",
-        "actor": "watcher"
+        "text": "The billing tab shows without a reload"
       },
       {
         "kind": "check",
-        "text": "They see the page"
+        "text": "Grace is still on the billing tab"
       }
     ],
     "trail": [
@@ -301,6 +450,12 @@
         "step": 0
       },
       {
+        "name": "profile_changed_audit",
+        "actor": "test",
+        "effect": "write",
+        "step": 1
+      },
+      {
         "name": "action_of_step_2",
         "outcome": "done",
         "actor": "example-user",
@@ -308,22 +463,9 @@
         "step": 1
       },
       {
-        "name": "read_count",
-        "outcome": "done",
-        "actor": "test",
-        "effect": "read",
-        "step": 1
-      },
-      {
         "name": "action_of_step_3",
         "outcome": "done",
         "actor": "example-user",
-        "effect": "write",
-        "step": 2
-      },
-      {
-        "name": "count_reported",
-        "actor": "test",
         "effect": "write",
         "step": 2
       },
@@ -333,139 +475,6 @@
         "actor": "example-user",
         "effect": "write",
         "step": 3
-      },
-      {
-        "name": "action_of_step_5",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 4
-      }
-    ]
-  },
-  {
-    "flow": "phone",
-    "title": "a visitor taps through on a phone",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "visitor",
-    "actors": [
-      "visitor"
-    ],
-    "trailRead": true,
-    "events": [
-      {
-        "kind": "step",
-        "text": "Open the page on a phone",
-        "actor": "visitor"
-      },
-      {
-        "kind": "check",
-        "text": "The heading shows"
-      },
-      {
-        "kind": "step",
-        "text": "Tap the button",
-        "actor": "visitor"
-      },
-      {
-        "kind": "check",
-        "text": "It was tapped"
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      }
-    ]
-  },
-  {
-    "flow": "two-people",
-    "title": "two people act in turn, each in their own recording",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "buyer",
-    "actors": [
-      "buyer",
-      "staff"
-    ],
-    "trailRead": true,
-    "events": [
-      {
-        "kind": "step",
-        "text": "The buyer opens the shop",
-        "actor": "buyer"
-      },
-      {
-        "kind": "check",
-        "text": "The shop shows"
-      },
-      {
-        "kind": "step",
-        "text": "The buyer places an order",
-        "actor": "buyer"
-      },
-      {
-        "kind": "check",
-        "text": "The order shows"
-      },
-      {
-        "kind": "step",
-        "text": "Staff open their page",
-        "actor": "staff"
-      },
-      {
-        "kind": "check",
-        "text": "Staff see their page"
-      },
-      {
-        "kind": "step",
-        "text": "Staff look something up that is not there",
-        "actor": "staff"
-      },
-      {
-        "kind": "check",
-        "text": "Staff are still on their page"
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "order_saved",
-        "actor": "test",
-        "effect": "write",
-        "step": 1
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      },
-      {
-        "name": "action_of_step_3",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 2
       },
       {
         "name": "look_up_invoice",
@@ -473,13 +482,53 @@
         "actor": "test",
         "effect": "read",
         "step": 3
+      }
+    ]
+  },
+  {
+    "flow": "05-on-a-phone",
+    "title": "ada renames herself on her phone",
+    "project": "selftest",
+    "verdict": "proved",
+    "shown": "ada",
+    "actors": [
+      "ada"
+    ],
+    "trailRead": true,
+    "events": [
+      {
+        "kind": "step",
+        "text": "Sign in on the phone",
+        "actor": "ada"
       },
       {
-        "name": "action_of_step_4",
+        "kind": "check",
+        "text": "The profile shows"
+      },
+      {
+        "kind": "step",
+        "text": "Change the name and tap Save",
+        "actor": "ada"
+      },
+      {
+        "kind": "check",
+        "text": "It was saved"
+      }
+    ],
+    "trail": [
+      {
+        "name": "action_of_step_1",
+        "outcome": "done",
+        "actor": "example-user",
+        "effect": "read",
+        "step": 0
+      },
+      {
+        "name": "action_of_step_2",
         "outcome": "done",
         "actor": "example-user",
         "effect": "write",
-        "step": 3
+        "step": 1
       }
     ]
   }

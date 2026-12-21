@@ -27,7 +27,7 @@ try {
   const page: Page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
   await page.goto(`file://${out}${run}/index.html`);
   await page.locator("#exitfocus").click().catch(() => undefined);
-  const section: Locator = page.locator("section", { hasText: "a page is kept as HTML" }).first();
+  const section: Locator = page.locator("section", { hasText: "the profile page is kept as HTML" }).first();
   await section.scrollIntoViewIfNeeded();
 
   await section.getByRole("button", { name: "Mark ▸" }).click();
@@ -45,16 +45,16 @@ try {
   await page.waitForTimeout(300);
   expectThat(!(await shown(page, section)), "while the video plays: the video shows");
 
-  const group: Locator = page.locator("section.group", { hasText: "a visitor counts up" }).first();
+  const group: Locator = page.locator("section.group", { hasText: "a member changes their display name" }).first();
   await group.scrollIntoViewIfNeeded();
-  expectThat(await group.getByRole("tab", { name: "Press Add one once" }).isVisible(), "variation tab shows its description, not only the slug");
-  expectThat(await group.getByRole("tab", { name: "Press Add one twice" }).isVisible(), "each variation tab has its own description");
+  expectThat(await group.getByRole("tab", { name: "A short name is saved as typed" }).isVisible(), "variation tab shows its description, not only the slug");
+  expectThat(await group.getByRole("tab", { name: "Spaces around a name are trimmed" }).isVisible(), "each variation tab has its own description");
   await group.getByRole("tab", { name: "Compare all" }).click();
-  expectThat(await group.locator(".col h4", { hasText: "Press Add one three times" }).isVisible(), "compare view names the variation by its description");
-  expectThat(await group.locator(".col .params", { hasText: "thrice" }).first().isVisible(), "compare view still shows the slug beside the description");
+  expectThat(await group.locator(".col h4", { hasText: "A name over 24 characters is refused" }).isVisible(), "compare view names the variation by its description");
+  expectThat(await group.locator(".col .params", { hasText: "too-long" }).first().isVisible(), "compare view still shows the slug beside the description");
 
-  await group.getByRole("tab", { name: "Press Add one twice" }).click();
-  const twice: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Press Add one twice" }) }).first();
+  await group.getByRole("tab", { name: "Spaces around a name are trimmed" }).click();
+  const twice: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Spaces around a name are trimmed" }) }).first();
   await twice.locator("video").evaluate((video) => {
     const clip = video as HTMLVideoElement;
     clip.pause();
@@ -63,8 +63,8 @@ try {
   });
   const lead: Locator = twice.locator(".lead");
   expectThat(await lead.isVisible(), "first frame of a variation: the explanation card shows, not the video");
-  expectThat((await lead.innerText()).includes("Press Add one twice"), "the card names the variation");
-  expectThat((await lead.innerText()).includes("The count is 2"), "the card lists the check about to play");
+  expectThat((await lead.innerText()).includes("Spaces around a name are trimmed"), "the card names the variation");
+  expectThat((await lead.innerText()).includes("The header shows Ada Lovelace"), "the card lists the check about to play");
   await twice.locator("video").evaluate((video) => (video as HTMLVideoElement).play());
   await page.waitForTimeout(300);
   expectThat(!(await lead.isVisible()), "once the video plays: the explanation card hides");
