@@ -1,5 +1,5 @@
 import { mermaidOf } from "./diagram.js";
-import { shownOf, type Shown } from "./scenarios.js";
+import { shownOf, titleOf, type Shown } from "./scenarios.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
 
 function lineOf(flow: ProvenFlow, title: string = flow.title): string {
@@ -16,11 +16,11 @@ function lineOf(flow: ProvenFlow, title: string = flow.title): string {
   return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.`;
 }
 
-/** The slug, and the description when the test gave one: "paypal: Pay with PayPal". */
+/** The readable title, and the description when the test gave one: "Pay With PayPal: The member pays…". */
 function variationTitle(flow: ProvenFlow): string {
-  const name: string = flow.scenario?.name ?? flow.title;
-  const description: string | undefined = flow.scenario?.description;
-  return description ? `${name}: ${description}` : name;
+  const scenario = flow.scenario;
+  const title: string = scenario ? scenario.title ?? titleOf(scenario.name) : flow.title;
+  return scenario?.description ? `${title}: ${scenario.description}` : title;
 }
 
 function linesOf(shown: Shown): string[] {

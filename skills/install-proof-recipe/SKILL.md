@@ -87,7 +87,9 @@ Everything the product repo would otherwise have to change goes here, in the pro
    `flows/web/<name>.proof.ts`, based on `flows/web/member-updates-their-name.proof.ts`.
 2. A step is what a person does; a check is what they see; put exact accounts, ids and settings
    in a `hint`. Prefer role and label locators. Give checks a `severity` where it matters.
-3. Several versions of the same goal go in `variations()` with a `description` on each entry.
+3. Several versions of the same goal go in `variations()`: a plain-language `description` on each
+   entry (setup, action, expected outcome, in short sentences), a `description` option for the
+   claim, and a `title` on an entry only when its key (shown in Title Case) reads badly.
 4. Start the app (or use staging), then run
    `npm run prove -- <name> --against local|staging` (clone) or Playwright with your config
    (package). It exits non-zero when a flow fails, after writing the player.

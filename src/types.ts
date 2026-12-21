@@ -47,9 +47,13 @@ export interface StepTrace {
 export interface Scenario {
   /** The claim the variations share, e.g. "a member pays for the Pro plan". */
   group: string;
-  /** This variation's name, e.g. "paypal". */
+  /** What the whole claim is about, in plain sentences. Shown on every variation's overview card. */
+  groupDescription?: string;
+  /** This variation's key in the table, e.g. "paypal". Shown as a Title Case heading unless `title` is given. */
   name: string;
-  /** What this variation is, in a few words, e.g. "Pay with PayPal". Shown instead of the slug. */
+  /** An explicit heading for this variation, e.g. "Pay With PayPal". Defaults to `name` in Title Case. */
+  title?: string;
+  /** What this variation does and expects, in plain language: setup, action, expected outcome. */
   description?: string;
   /** What this variation sets, as text to show (method: paypal). */
   params?: Record<string, string>;

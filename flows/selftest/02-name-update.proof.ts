@@ -8,10 +8,21 @@ import { fillSignIn, people, startHarbor } from "./harbor";
 variations(
   "a member changes their display name",
   {
-    short: { description: "A short name is saved as typed", typed: "Ada L.", saved: "Ada L.", accepted: true },
-    padded: { description: "Spaces around a name are trimmed", typed: "  Ada Lovelace  ", saved: "Ada Lovelace", accepted: true },
+    short: {
+      description: "Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.",
+      typed: "Ada L.",
+      saved: "Ada L.",
+      accepted: true,
+    },
+    padded: {
+      description: "Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.",
+      typed: "  Ada Lovelace  ",
+      saved: "Ada Lovelace",
+      accepted: true,
+    },
     "too-long": {
-      description: "A name over 24 characters is refused",
+      title: "Names Over 24 Characters Are Refused",
+      description: "Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.",
       typed: "Augusta Ada King, Countess of Lovelace",
       saved: "Ada",
       accepted: false,
@@ -56,4 +67,5 @@ variations(
       await harbor.close();
     }
   },
+  { description: "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer." },
 );
