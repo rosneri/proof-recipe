@@ -161,6 +161,10 @@ Then:
    OpenTelemetry/Sentry/Datadog, query spans by trace id there: they already read `traceparent`.
 6. **Tell your agent.** Paste `docs/agent-instructions.md` into AGENTS.md / CLAUDE.md.
 
+An agent can do all of this for you: the Claude Code skill in `skills/install-proof-recipe/` installs
+proof-recipe beside an existing project (never inside its repo), configures it, and runs a first proof.
+Copy that folder to `~/.claude/skills/`.
+
 ## Diagrams of each proof
 
 Each flow gets two diagrams, drawn from what the run recorded, with nothing to write in the test:
@@ -365,7 +369,8 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `scripts/export.ts` | `npm run export`: exports a run folder's flows as videos |
 | `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (no app needed) |
 | `examples/` | Trail sources (HTTP, stand-in) and a server-side sketch |
-| `tests/` | Vitest unit tests |
+| `skills/` | Claude Code skill that installs and integrates proof-recipe into an existing project |
+| `tests/` | Vitest unit tests (including that the skill's commands and paths exist) |
 
 ## Contributing
 
