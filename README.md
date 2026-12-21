@@ -31,10 +31,10 @@ You need Node 22 and a Chromium that matches your Playwright version.
 git clone https://github.com/rosneri/proof-recipe && cd proof-recipe
 npm install
 npx playwright install chromium   # or set PROOF_CHROMIUM to a browser you already have
-npm run selftest                  # records pages of its own: no app of yours needed
+npm run selftest                  # proves Harbor, a small app it ships with: no app of yours needed
 ```
 
-Open the `index.html` that `selftest` prints under `out/`, or look at the committed result first: [`examples/selftest/index.html`](examples/selftest/index.html) (download it with its `shots/` and `snaps/` folders and open it in a browser). To prove one of your own flows:
+Open the `index.html` that `selftest` prints under `out/`, or look at the committed result first: [`examples/selftest/index.html`](examples/selftest/index.html) (download it with its `shots/` and `snaps/` folders and open it in a browser). The self-test is a worked example of a real project: it starts Harbor, a small crew app (sign-in, a profile page, a crew list for admins), and proves five things about it, including a wrong password, a name that is too long, an admin seeing a member's change and a phone. To prove one of your own flows:
 
 ```sh
 npm run prove -- member-updates-their-name --against staging
@@ -139,7 +139,7 @@ pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn t
 # 1. copy this folder into your repo (e.g. apps/proof or e2e/proof), then
 npm install
 npx playwright install chromium      # skip if you already have a browser; or set PROOF_CHROMIUM
-npm run selftest                     # records pages of its own (variations, redirects, captures, two actors, phone, server lane)
+npm run selftest                     # proves Harbor, the app it ships with (variations, redirects, captures, two actors, phone, server lane)
 npm test                             # unit tests of the run data, placement and player
 ```
 
@@ -367,7 +367,7 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
 | `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |
 | `scripts/export.ts` | `npm run export`: exports a run folder's flows as videos |
-| `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (no app needed) |
+| `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (Harbor, a small app it starts itself: no app of yours needed) |
 | `examples/` | Trail sources (HTTP, stand-in), a server-side sketch, and `selftest/`: the self-test's player, committed |
 | `skills/` | Claude Code skill that installs and integrates proof-recipe into an existing project |
 | `tests/` | Vitest unit tests (including that the skill's commands and paths exist) |
@@ -383,7 +383,18 @@ npm run example          # refresh examples/selftest/ (commit what it changes)
 ```
 
 Every new feature or changed behaviour also extends the self-test (`flows/selftest/`), so
-`npm run selftest` exercises it; a feature with no self-test coverage is not done.
+`npm run selftest` exercises it; a feature with no self-test coverage is not done. The self-test
+is written as a believable project, not a feature checklist: `harbor.ts` is the app under test
+(a real local server, started fresh by each flow, with fixed people and words so reruns match),
+and each flow is a scenario about it. Extend a scenario, or add one, in Harbor's terms:
+
+| Flow | Scenario | Covers |
+| --- | --- | --- |
+| `01-sign-in` | A member gets a wrong password, then signs in through two redirects | Held steps, hints, check severities, `track` (read and write), `note`, `snapshot` (WebGL canvas, iframe), page map redirects, server lane |
+| `02-name-update` | Three variations of changing a display name, one refused by the server | `variations()` with descriptions, the fork, tabs and compare view, the explanation card |
+| `03-profile-page-kept` | The profile page is kept as HTML at each check | `htmlMoments`, `htmlMask`, fields, details, frames, shadow roots |
+| `04-crew-sees-the-new-name` | A member renames herself, then an admin finds the new name | Two actors, steps named for who acts, in-app route change, a failed `track` that does not fail the proof |
+| `05-on-a-phone` | The same change on a phone | Phone viewport and recording, tap |
 
 `examples/selftest/` is the self-test's player, committed so people can see the result without
 running anything. When you change the self-test, the recorder or the player (`flows/selftest/`,
