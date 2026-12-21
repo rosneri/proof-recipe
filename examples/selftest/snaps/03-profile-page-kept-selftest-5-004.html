@@ -1,0 +1,26 @@
+<!DOCTYPE html><html lang="en" data-proof-scroll="0,5" data-proof-viewport="1280x720"><head><meta charset="utf-8"><style>body { font: 20px system-ui; margin: 0px; color: rgb(29, 36, 51); }
+header { display: flex; justify-content: space-between; padding: 14px 40px; background: rgb(22, 50, 79); color: rgb(255, 255, 255); }
+main { padding: 28px 40px; max-width: 720px; }
+label { display: block; margin: 12px 0px 4px; }
+input:not([type="checkbox"]) { font: inherit; padding: 6px 8px; width: 320px; max-width: 100%; box-sizing: border-box; }
+button { font: inherit; padding: 6px 16px; margin: 12px 8px 0px 0px; }
+nav button { margin: 0px 8px 16px 0px; }
+#outcome, #problem { min-height: 1.5em; }
+#problem { color: rgb(179, 38, 30); }
+</style><meta charset="utf-8"><title>Profile</title>
+<meta name="viewport" content="width=device-width"></head><body>
+<header><strong>Harbor</strong><span>Signed in as <span id="who">Ada</span></span></header><main><h1>Profile</h1>
+<form id="form">
+  <label for="display">Display name</label><input id="display" value="Ada Lovelace">
+  <label for="email">Email</label><input id="email" value="ada@harbor.test" readonly>
+  <label for="code">Recovery code</label><input id="code" aria-label="Recovery code" value data-secret>
+  <label for="confirm">Confirm password</label><input id="confirm" type="password" aria-label="Confirm password" value="•••••••••••••">
+  <label><input id="notify" type="checkbox" aria-label="Email me about new crew" checked> Email me about new crew</label>
+  <details id="advanced" open><summary data-proof-focus>Advanced</summary><p>Your profile id is ada.</p></details>
+  <button type="submit">Save</button>
+</form>
+<p id="outcome" role="status"></p>
+<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAAAxCAIAAACqKDs9AAAAeklEQVR4nOzQARGAMAwAscHhAaH4wWpRMN5AIiHXzCz2jvt5F3vn4pegICgICoKCoCAoCAqCgqAgKAgKgoKgICgICoKCoCAoCAqCgqAgKAgKgoKgICgICoKCoCAoCAqCgqAgKAgKgoKgICgICoKCoCAoCAqCgqAgKHwAAAD//+5Wr0oAAAAGSURBVAMAN1IEiUSurygAAAAASUVORK5CYII=" title="Photo: canvas drawn with WebGL can't be kept as HTML" data-proof-photo="1" data-proof-why="canvas drawn with WebGL" alt="canvas drawn with WebGL" style="display:inline-block;width:96px;height:48px;vertical-align:baseline;margin:0px;float:none;position:static;top:auto;left:auto;right:auto;bottom:auto;z-index:auto">
+<div id="security"><template shadowrootmode="open"><p>Two-step sign-in is on</p></template></div>
+<iframe title="Help" srcdoc="<!DOCTYPE html><html data-proof-viewport=&quot;360x56&quot;><head><meta charset=&quot;utf-8&quot;><style></style></head><body><p style=&quot;font:16px system-ui&quot;>Need a hand? Crew support answers within a day.</p></body></html>" width="360" height="56" data-proof-mark="2" sandbox></iframe>
+</main></body></html>

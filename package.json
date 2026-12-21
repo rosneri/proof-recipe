@@ -36,7 +36,7 @@
     "build": "tsc -p tsconfig.build.json",
     "prove": "tsx scripts/prove.ts",
     "export": "tsx scripts/export.ts",
-    "selftest": "tsx scripts/prove.ts held-steps counter-variations evidence-pages two-people phone --project selftest && tsx scripts/check-player.ts",
+    "selftest": "tsx scripts/prove.ts 01-sign-in 02-name-update 03-profile-page-kept 04-crew-sees-the-new-name 05-on-a-phone --project selftest && tsx scripts/check-player.ts",
     "example": "tsx scripts/example.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

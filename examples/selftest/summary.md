@@ -1,186 +1,234 @@
-# Proof run, 2026-12-21T09:06:52.272Z
+# Proof run, 2026-12-21T09:19:57.780Z
 
-Proved 7 of 7 flows against local (http://localhost:3000), commit 276d3b8.
+Proved 7 of 7 flows against local (http://localhost:3000), commit 0588622.
 
-- **a visitor counts up** (selftest): 3 of 3 variations proved, forking at step 2.
-  - **once: Press Add one once** (selftest): proved, 2 steps, 2 server actions.
-  - **twice: Press Add one twice** (selftest): proved, 2 steps, 2 server actions.
-  - **thrice: Press Add one three times** (selftest): proved, 2 steps, 2 server actions.
-- **a page is kept as HTML with its fields, frames and shadow roots** (selftest): proved, 2 steps, 2 server actions.
-- **the recorder holds each step and the player can seek to it** (selftest): proved, 5 steps, 5 server actions, 2 noted by the test.
-- **a visitor taps through on a phone** (selftest): proved, 2 steps, 2 server actions.
-- **two people act in turn, each in their own recording** (selftest): proved, 4 steps, 4 server actions, 2 noted by the test.
+- **ada signs in and lands on her account** (selftest): proved, 4 steps, 4 server actions, 3 noted by the test.
+- **a member changes their display name** (selftest): 3 of 3 variations proved, forking at step 2.
+  - **short: A short name is saved as typed** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
+  - **padded: Spaces around a name are trimmed** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
+  - **too-long: A name over 24 characters is refused** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
+- **the profile page is kept as HTML, fields and all, without its secrets** (selftest): proved, 2 steps, 2 server actions.
+- **grace sees the name ada saved** (selftest): proved, 4 steps, 4 server actions, 2 noted by the test.
+- **ada renames herself on her phone** (selftest): proved, 2 steps, 2 server actions.
 
 ## Diagrams
 
-### a visitor counts up › once
+### ada signs in and lands on her account
 
 ```mermaid
 sequenceDiagram
-  participant p0 as visitor
+  participant p0 as ada
   participant p1 as app
-  Note over p0,p1: 1 · Show a page of its own (0.0 s)
-  Note right of p0: ✓ The count starts at zero
+  participant p2 as test
+  Note over p0,p2: 1 · Open her account while signed out (0.0 s)
+  p0->>p1: opens /sign-in via /account
+  Note right of p0: ✓ She is sent to the sign-in page
   p0->>p1: action_of_step_1
-  Note over p0,p1: 2 · Press the button once (1.0 s)
-  Note right of p0: ✓ The count is 1
+  Note over p0,p2: 2 · Try a wrong password (1.5 s)
   p0->>p1: action_of_step_2 · write
+  Note right of p0: ✓ Harbor says the details do not match
+  Note over p0,p2: 3 · Sign in with the right password (2.5 s)
+  p2-->>p2: sign_in · write
+  p0->>p1: opens /account via /welcome
+  p0->>p1: action_of_step_3 · write
+  Note right of p0: ✓ She lands on her profile
+  Note right of p0: ✓ The header greets her by name
+  p2-->>p2: new_sign_in_email_sent · write
+  Note over p0,p2: 4 · Read her profile back (4.0 s)
+  p0->>p1: action_of_step_4 · write
+  p2-->>p2: read_profile · read
 ```
 
-### a visitor counts up › twice
-
 ```mermaid
-sequenceDiagram
-  participant p0 as visitor
-  participant p1 as app
-  Note over p0,p1: 1 · Show a page of its own (0.0 s)
-  Note right of p0: ✓ The count starts at zero
-  p0->>p1: action_of_step_1
-  Note over p0,p1: 2 · Press the button 2 times (1.0 s)
-  Note right of p0: ✓ The count is 2
-  p0->>p1: action_of_step_2 · write
+flowchart LR
+  subgraph a0["ada"]
+    p0_0["/sign-in<br/>✓ She is sent to the sign-in page<br/>✓ Harbor says the details do not match"]
+    p0_1["/account<br/>✓ She lands on her profile<br/>✓ The header greets her by name"]
+  end
+  p0_0 -. "3 · Sign in with the right password via /welcome, /start" .-> p0_1
 ```
 
-### a visitor counts up › thrice
+### a member changes their display name › short
 
 ```mermaid
 sequenceDiagram
-  participant p0 as visitor
+  participant p0 as ada
   participant p1 as app
-  Note over p0,p1: 1 · Show a page of its own (0.0 s)
-  Note right of p0: ✓ The count starts at zero
+  participant p2 as test
+  Note over p0,p2: 1 · Sign in and open the profile (0.0 s)
+  p0->>p1: opens /sign-in
+  p0->>p1: opens /account via /welcome
+  Note right of p0: ✓ The profile form shows
   p0->>p1: action_of_step_1
-  Note over p0,p1: 2 · Press the button 3 times (1.0 s)
-  Note right of p0: ✓ The count is 3
+  Note right of p0: ✓ The name starts as Ada
+  Note over p0,p2: 2 · Type the name #quot;Ada L.#quot; and save (1.5 s)
+  p2-->>p2: save_profile · write
   p0->>p1: action_of_step_2 · write
+  Note right of p0: ✓ Harbor says it is saved
+  Note right of p0: ✓ The header shows Ada L.
 ```
 
-### a page is kept as HTML with its fields, frames and shadow roots
+```mermaid
+flowchart LR
+  subgraph a0["ada"]
+    p0_0["/sign-in"]
+    p0_1["/account<br/>✓ The profile form shows<br/>✓ The name starts as Ada<br/>✓ Harbor says it is saved<br/>✓ The header shows Ada L."]
+  end
+  p0_0 -. "1 · Sign in and open the profile via /welcome, /start" .-> p0_1
+```
+
+### a member changes their display name › padded
 
 ```mermaid
 sequenceDiagram
-  participant p0 as reader
+  participant p0 as ada
   participant p1 as app
-  Note over p0,p1: 1 · Open a page with every kind of content (0.0 s)
-  p0->>p1: opens /evidence
-  Note right of p0: ✓ The heading shows
+  participant p2 as test
+  Note over p0,p2: 1 · Sign in and open the profile (0.0 s)
+  p0->>p1: opens /sign-in
+  p0->>p1: opens /account via /welcome
+  Note right of p0: ✓ The profile form shows
   p0->>p1: action_of_step_1
-  Note over p0,p1: 2 · Fill in the fields (1.0 s)
+  Note right of p0: ✓ The name starts as Ada
+  Note over p0,p2: 2 · Type the name #quot;Ada Lovelace#quot; and save (1.5 s)
+  p2-->>p2: save_profile · write
+  p0->>p1: action_of_step_2 · write
+  Note right of p0: ✓ Harbor says it is saved
+  Note right of p0: ✓ The header shows Ada Lovelace
+```
+
+```mermaid
+flowchart LR
+  subgraph a0["ada"]
+    p0_0["/sign-in"]
+    p0_1["/account<br/>✓ The profile form shows<br/>✓ The name starts as Ada<br/>✓ Harbor says it is saved<br/>✓ The header shows Ada Lovelace"]
+  end
+  p0_0 -. "1 · Sign in and open the profile via /welcome, /start" .-> p0_1
+```
+
+### a member changes their display name › too-long
+
+```mermaid
+sequenceDiagram
+  participant p0 as ada
+  participant p1 as app
+  participant p2 as test
+  Note over p0,p2: 1 · Sign in and open the profile (0.0 s)
+  p0->>p1: opens /sign-in
+  p0->>p1: opens /account via /welcome
+  Note right of p0: ✓ The profile form shows
+  p0->>p1: action_of_step_1
+  Note right of p0: ✓ The name starts as Ada
+  Note over p0,p2: 2 · Type the name #quot;Augusta Ada King, Countess of Lovelace#quot; and save (1.5 s)
+  p2-->>p2: save_profile · write
+  p0->>p1: action_of_step_2 · write
+  Note right of p0: ✓ Harbor explains the limit
+  Note right of p0: ✓ The header shows Ada
+```
+
+```mermaid
+flowchart LR
+  subgraph a0["ada"]
+    p0_0["/sign-in"]
+    p0_1["/account<br/>✓ The profile form shows<br/>✓ The name starts as Ada<br/>✓ Harbor explains the limit<br/>✓ The header shows Ada"]
+  end
+  p0_0 -. "1 · Sign in and open the profile via /welcome, /start" .-> p0_1
+```
+
+### the profile page is kept as HTML, fields and all, without its secrets
+
+```mermaid
+sequenceDiagram
+  participant p0 as ada
+  participant p1 as app
+  Note over p0,p1: 1 · Sign in and open the profile (0.0 s)
+  p0->>p1: opens /sign-in
+  p0->>p1: opens /account via /welcome
+  Note right of p0: ✓ The profile form shows
+  p0->>p1: action_of_step_1
+  Note over p0,p1: 2 · Fill in the form (1.0 s)
   Note right of p0: ✓ The name is typed
   p0->>p1: action_of_step_2 · write
-  Note right of p0: ✓ The details are open
+  Note right of p0: ✓ The advanced details are open
 ```
 
 ```mermaid
 flowchart LR
-  subgraph a0["reader"]
-    p0_0["/evidence<br/>✓ The heading shows<br/>✓ The name is typed<br/>✓ The details are open"]
+  subgraph a0["ada"]
+    p0_0["/sign-in"]
+    p0_1["/account<br/>✓ The profile form shows<br/>✓ The name is typed<br/>✓ The advanced details are open"]
   end
+  p0_0 -. "1 · Sign in and open the profile via /welcome, /start" .-> p0_1
 ```
 
-### the recorder holds each step and the player can seek to it
+### grace sees the name ada saved
 
 ```mermaid
 sequenceDiagram
-  participant p0 as visitor
-  participant p1 as watcher
+  participant p0 as ada
+  participant p1 as grace
   participant p2 as app
   participant p3 as test
-  Note over p0,p3: 1 · Show a page of its own (0.0 s)
-  p0->>p2: opens /steps
-  Note right of p0: ✓ The heading shows
+  Note over p0,p3: 1 · Ada signs in (0.1 s)
+  p0->>p2: opens /sign-in
+  p0->>p2: opens /account via /welcome
+  Note right of p0: ✓ Ada's profile shows
   p0->>p2: action_of_step_1
-  Note over p0,p3: 2 · Press the button (1.5 s)
+  Note over p0,p3: 2 · Ada renames herself (1.1 s)
+  Note right of p0: ✓ Harbor says it is saved
+  p3-->>p3: profile_changed_audit · write
   p0->>p2: action_of_step_2 · write
-  Note right of p0: ✓ The count is one
-  p3-->>p3: read_count · read
-  Note over p0,p3: 3 · Press it again (3.0 s)
-  p0->>p2: action_of_step_3 · write
-  Note right of p0: ✓ The count is two
-  p3-->>p3: count_reported · write
-  Note over p0,p3: 4 · Finish, through a redirect (4.0 s)
-  p0->>p2: action_of_step_4 · write
-  p0->>p2: opens /done via /go-to-done
-  Note right of p0: ✓ The done page shows
-  Note over p0,p3: 5 · A second person looks on (5.0 s)
-  p1->>p2: action_of_step_5 · write
-  p1->>p2: opens /watch
-  Note right of p1: ✓ They see the page
+  Note over p0,p3: 3 · Grace signs in as an admin (2.1 s)
+  p1->>p2: opens /sign-in
+  p1->>p2: opens /admin/crew via /welcome
+  Note right of p1: ✓ Grace lands on the crew list
+  p1->>p2: action_of_step_3 · write
+  Note right of p1: ✓ The list shows Ada's new name
+  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (3.6 s)
+  p1->>p2: opens /admin/billing
+  p1->>p2: action_of_step_4 · write
+  Note right of p1: ✓ The billing tab shows without a reload
+  p3-xp3: look_up_invoice · read
+  Note right of p1: ✓ Grace is still on the billing tab
 ```
 
 ```mermaid
 flowchart LR
-  subgraph a0["visitor"]
-    p0_0["/steps<br/>✓ The heading shows<br/>✓ The count is one<br/>✓ The count is two"]
-    p0_1["/done<br/>✓ The done page shows"]
+  subgraph a0["ada"]
+    p0_0["/sign-in"]
+    p0_1["/account<br/>✓ Ada's profile shows<br/>✓ Harbor says it is saved"]
   end
-  p0_0 -. "4 · Finish, through a redirect via /go-to-done, /almost" .-> p0_1
-  subgraph a1["watcher"]
-    p1_0["/watch<br/>✓ They see the page"]
+  p0_0 -. "1 · Ada signs in via /welcome, /start" .-> p0_1
+  subgraph a1["grace"]
+    p1_0["/sign-in"]
+    p1_1["/admin/crew<br/>✓ Grace lands on the crew list<br/>✓ The list shows Ada's new name"]
+    p1_2["/admin/billing<br/>✓ The billing tab shows without a reload<br/>✓ Grace is still on the billing tab"]
   end
+  p1_0 -. "3 · Grace signs in as an admin via /welcome, /start" .-> p1_1
+  p1_1 -- "4 · Grace opens billing and looks for Ada's invoice" --> p1_2
 ```
 
-### a visitor taps through on a phone
+### ada renames herself on her phone
 
 ```mermaid
 sequenceDiagram
-  participant p0 as visitor
+  participant p0 as ada
   participant p1 as app
-  Note over p0,p1: 1 · Open the page on a phone (0.0 s)
-  p0->>p1: opens /phone
-  Note right of p0: ✓ The heading shows
+  Note over p0,p1: 1 · Sign in on the phone (0.0 s)
+  p0->>p1: opens /sign-in
+  p0->>p1: opens /account via /welcome
+  Note right of p0: ✓ The profile shows
   p0->>p1: action_of_step_1
-  Note over p0,p1: 2 · Tap the button (1.0 s)
-  Note right of p0: ✓ It was tapped
+  Note over p0,p1: 2 · Change the name and tap Save (1.0 s)
+  Note right of p0: ✓ It was saved
   p0->>p1: action_of_step_2 · write
 ```
 
 ```mermaid
 flowchart LR
-  subgraph a0["visitor"]
-    p0_0["/phone<br/>✓ The heading shows<br/>✓ It was tapped"]
+  subgraph a0["ada"]
+    p0_0["/sign-in"]
+    p0_1["/account<br/>✓ The profile shows<br/>✓ It was saved"]
   end
-```
-
-### two people act in turn, each in their own recording
-
-```mermaid
-sequenceDiagram
-  participant p0 as buyer
-  participant p1 as staff
-  participant p2 as app
-  participant p3 as test
-  Note over p0,p3: 1 · The buyer opens the shop (0.1 s)
-  p0->>p2: opens /shop
-  Note right of p0: ✓ The shop shows
-  p0->>p2: action_of_step_1
-  Note over p0,p3: 2 · The buyer places an order (1.1 s)
-  p0->>p2: opens /orders/:id
-  Note right of p0: ✓ The order shows
-  p3-->>p3: order_saved · write
-  p0->>p2: action_of_step_2 · write
-  Note over p0,p3: 3 · Staff open their page (2.1 s)
-  p1->>p2: opens /staff
-  Note right of p1: ✓ Staff see their page
-  p1->>p2: opens /orders/:id
-  p1->>p2: opens /orders/:id
-  p1->>p2: action_of_step_3 · write
-  Note over p0,p3: 4 · Staff look something up that is not there (3.1 s)
-  p3-xp3: look_up_invoice · read
-  Note right of p1: ✓ Staff are still on their page
-  p1->>p2: action_of_step_4 · write
-```
-
-```mermaid
-flowchart LR
-  subgraph a0["buyer"]
-    p0_0["/shop<br/>✓ The shop shows"]
-    p0_1["/orders/:id<br/>✓ The order shows"]
-  end
-  p0_0 -- "2 · The buyer places an order" --> p0_1
-  subgraph a1["staff"]
-    p1_0["/staff<br/>✓ Staff see their page"]
-    p1_1["/orders/:id<br/>✓ Staff are still on their page"]
-  end
-  p1_0 -- "3 · Staff open their page" --> p1_1
+  p0_0 -. "1 · Sign in on the phone via /welcome, /start" .-> p0_1
 ```
