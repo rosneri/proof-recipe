@@ -119,7 +119,8 @@
     "scenario": {
       "group": "a member changes their display name",
       "name": "short",
-      "description": "A short name is saved as typed",
+      "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
+      "description": "Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.",
       "params": {
         "typed": "Ada L.",
         "saved": "Ada L.",
@@ -192,7 +193,8 @@
     "scenario": {
       "group": "a member changes their display name",
       "name": "padded",
-      "description": "Spaces around a name are trimmed",
+      "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
+      "description": "Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.",
       "params": {
         "typed": "  Ada Lovelace  ",
         "saved": "Ada Lovelace",
@@ -265,7 +267,9 @@
     "scenario": {
       "group": "a member changes their display name",
       "name": "too-long",
-      "description": "A name over 24 characters is refused",
+      "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
+      "title": "Names Over 24 Characters Are Refused",
+      "description": "Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.",
       "params": {
         "typed": "Augusta Ada King, Countess of Lovelace",
         "saved": "Ada",

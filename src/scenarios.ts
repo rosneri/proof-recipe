@@ -4,22 +4,39 @@ function shownAsText(value: unknown): value is string | number | boolean | bigin
   return ["string", "number", "boolean", "bigint"].includes(typeof value);
 }
 
-/** A variation's description, when the table entry names one. */
-export function descriptionOf(value: unknown): string | undefined {
+function textField(value: unknown, field: string): string | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const description: unknown = (value as { description?: unknown }).description;
-  if (typeof description !== "string") return undefined;
-  const text: string = description.trim();
+  const found: unknown = (value as Record<string, unknown>)[field];
+  if (typeof found !== "string") return undefined;
+  const text: string = found.trim();
   return text === "" ? undefined : text;
+}
+
+/** A variation's description (what it does and expects), when the table entry names one. */
+export function descriptionOf(value: unknown): string | undefined {
+  return textField(value, "description");
+}
+
+/** A variation's explicit title, when the table entry gives one. */
+export function titleFieldOf(value: unknown): string | undefined {
+  return textField(value, "title");
+}
+
+/** A table key as a readable heading: "caller-is-not-allowed" becomes "Caller Is Not Allowed". */
+export function titleOf(name: string): string {
+  const words: string[] = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s_\-.]+/)
+    .filter((word) => word !== "");
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
 /** What a variation sets, as text: a plain object's simple fields, or the value itself. */
 export function paramsOf(value: unknown): Record<string, string> | undefined {
-  if (shownAsText(value)) return { value: String(value) };
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const params: Record<string, string> = {};
   for (const [key, field] of Object.entries(value)) {
-    if (key === "description") continue;
+    if (key === "description" || key === "title") continue;
     if (shownAsText(field)) params[key] = String(field);
   }
   return Object.keys(params).length > 0 ? params : undefined;

@@ -12,7 +12,7 @@ import {
 } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
-import { descriptionOf, paramsOf } from "./scenarios.js";
+import { descriptionOf, paramsOf, titleFieldOf } from "./scenarios.js";
 import type { Scenario } from "./types.js";
 
 export { expect } from "@playwright/test";
@@ -77,6 +77,8 @@ function sessionOf(
   const scenario: Scenario | undefined = options.scenario && {
     group: options.scenario.group,
     name: options.scenario.name,
+    ...(options.scenario.groupDescription && { groupDescription: options.scenario.groupDescription }),
+    ...(options.scenario.title && { title: options.scenario.title }),
     ...(options.scenario.description && { description: options.scenario.description }),
     ...(options.scenario.params && { params: options.scenario.params }),
   };
@@ -217,14 +219,19 @@ export type VariationArgs<V> = Omit<
  * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
  *
  *     variations("a member pays for the Pro plan", {
- *       card: { description: "Pay with a Visa test card", method: "card" },
- *       paypal: { description: "Pay with PayPal", method: "paypal" },
- *     }, async ({ actors, proof, variant }) => { … });
+ *       card: { description: "The member pays with a Visa test card. The plan turns to Pro.", method: "card" },
+ *       paypal: { title: "Pay With PayPal", description: "…", method: "paypal" },
+ *     }, async ({ actors, proof, variant }) => { … }, { description: "A member upgrades from Free to Pro." });
+ *
+ * Each entry's key is shown as a Title Case heading ("paypal" → "Paypal"), or its `title`. Its
+ * `description` is plain-language text for the overview card; the options' `description` says what
+ * the whole claim is.
  */
 export function variations<V>(
   claim: string,
   table: Record<string, V>,
   body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void,
+  options: { description?: string } = {},
 ): void {
   const entries: [string, V][] = Object.entries(table);
   if (entries.length === 0) throw new Error(`variations("${claim}") needs at least one entry.`);
@@ -232,11 +239,14 @@ export function variations<V>(
     for (const [name, value] of entries) {
       test.describe(() => {
         const description: string | undefined = descriptionOf(value);
+        const title: string | undefined = titleFieldOf(value);
         const params: Record<string, string> | undefined = paramsOf(value);
         test.use({
           scenario: {
             group: claim,
             name,
+            ...(options.description && { groupDescription: options.description.trim() }),
+            ...(title && { title }),
             ...(description && { description }),
             ...(params && { params }),
             value,

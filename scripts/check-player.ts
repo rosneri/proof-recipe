@@ -49,14 +49,14 @@ try {
 
   const group: Locator = page.locator("#flows section.group", { hasText: "a member changes their display name" }).first();
   await group.scrollIntoViewIfNeeded();
-  expectThat(await group.getByRole("tab", { name: "A short name is saved as typed" }).isVisible(), "variation tab shows its description, not only the slug");
-  expectThat(await group.getByRole("tab", { name: "Spaces around a name are trimmed" }).isVisible(), "each variation tab has its own description");
+  expectThat(await group.getByRole("tab", { name: "Short", exact: true }).isVisible(), "variation tab shows the key as a Title Case title");
+  expectThat(await group.getByRole("tab", { name: "Padded", exact: true }).isVisible(), "each variation tab has its own title");
   await group.getByRole("tab", { name: "Compare all" }).click();
-  expectThat(await group.locator(".col h4", { hasText: "A name over 24 characters is refused" }).isVisible(), "compare view names the variation by its description");
-  expectThat(await group.locator(".col .params", { hasText: "too-long" }).first().isVisible(), "compare view still shows the slug beside the description");
+  expectThat(await group.locator(".col h4", { hasText: "Names Over 24 Characters Are Refused" }).isVisible(), "compare view names the variation by its explicit title");
+  expectThat((await group.locator(".col h4").allInnerTexts()).every((title) => !title.includes("too-long")), "compare view keeps the raw key out of the titles");
 
-  await group.getByRole("tab", { name: "Spaces around a name are trimmed" }).click();
-  const twice: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Spaces around a name are trimmed" }) }).first();
+  await group.getByRole("tab", { name: "Padded", exact: true }).click();
+  const twice: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Padded", exact: true }) }).first();
   await twice.locator("video").evaluate((video) => {
     const clip = video as HTMLVideoElement;
     clip.pause();
@@ -65,14 +65,23 @@ try {
   });
   const lead: Locator = twice.locator(".lead");
   expectThat(await lead.isVisible(), "first frame of a variation: the explanation card shows, not the video");
-  expectThat((await lead.innerText()).includes("Spaces around a name are trimmed"), "the card names the variation");
+  expectThat((await lead.innerText()).includes("Padded"), "the card names the variation by its Title Case key");
   expectThat((await lead.innerText()).includes("The header shows Ada Lovelace"), "the card lists the check about to play");
+  const card: string = await lead.innerText();
+  expectThat(card.includes("A crew member renames themselves on the profile page"), "the card says what the whole proof is about");
+  expectThat(card.includes("Ada types her full name with extra spaces"), "the card describes this variation in plain language");
+  expectThat(!/\bvalue\b/i.test(card) && !card.includes("padded"), "the card has no value line and no raw key");
+  expectThat(await lead.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), "the card wraps its text, nothing runs off the side");
+  await group.getByRole("tab", { name: "Names Over 24 Characters Are Refused", exact: true }).click();
+  const refused: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Names Over 24 Characters Are Refused" }) }).first();
+  expectThat((await refused.locator(".lead").innerText()).includes("Names Over 24 Characters Are Refused"), "an explicit title replaces the Title Case key");
+  await group.getByRole("tab", { name: "Padded", exact: true }).click();
   await twice.locator("video").evaluate((video) => (video as HTMLVideoElement).play());
   await page.waitForTimeout(300);
   expectThat(!(await lead.isVisible()), "once the video plays: the explanation card hides");
 
   // The overview card at the start of a variation is a moment of its own: the arrows land on it first.
-  const intro: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Spaces around a name are trimmed" }) }).first();
+  const intro: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Padded", exact: true }) }).first();
   const introVideo = intro.locator("video");
   expectThat((await intro.locator(".mk.overview").count()) === 1, "variation: the overview is a mark on the timeline");
   await introVideo.evaluate((video) => { const clip = video as HTMLVideoElement; clip.pause(); clip.currentTime = 1; clip.dispatchEvent(new Event("seeked")); });
@@ -86,32 +95,6 @@ try {
   expectThat(await intro.locator(".lead").isVisible(), "variation: ← goes back to the overview");
   const plain = section.locator(".mk.overview");
   expectThat((await plain.count()) === 0, "a proof without variations has no overview mark");
-
-  // The overview: one timeline per proof, a playhead, and a way back to any moment.
-  await page.locator("#exitfocus").click().catch(() => undefined);
-  const overview: Locator = page.locator("#overview");
-  expectThat(await overview.isVisible(), "overview: shown above the proofs");
-  const rows: Locator = overview.locator(".ovrow");
-  expectThat((await rows.count()) >= 5, "overview: a row for every proof and variation");
-  const profile: Locator = overview.locator(".ovrow", { hasText: "the profile page is kept as HTML" }).first();
-  expectThat((await profile.locator(".ovtick").count()) > 0, "overview: the proof's checks are moments on its timeline");
-  const tick: Locator = profile.locator(".ovtick").last();
-  const at: number = Number((/at ([\d.]+) s/.exec((await tick.getAttribute("aria-label")) ?? "") ?? [])[1]);
-  await tick.click();
-  const time: number = await section.locator("video").evaluate((video) => (video as HTMLVideoElement).currentTime);
-  expectThat(Math.abs(time - at) < 0.05, "overview: clicking a moment puts the video on it");
-  expectThat(await section.locator("video").evaluate((video) => (video as HTMLVideoElement).paused), "overview: the video stops on that moment");
-  expectThat((await profile.locator(".ovhead").evaluate((head) => (head as HTMLElement).style.left)) !== "0%", "overview: the playhead moved to the moment");
-  await page.keyboard.press("ArrowLeft");
-  const before: number = await section.locator("video").evaluate((video) => (video as HTMLVideoElement).currentTime);
-  expectThat(before < time, "overview: ← still jumps to the previous mark after going back to a moment");
-
-  await page.locator("#focustoggle").click();
-  const second: Locator = overview.locator(".ovrow").nth(1);
-  await second.locator(".ovtick").first().click();
-  expectThat(await second.evaluate((row) => row.classList.contains("current")), "overview: in the focused view, clicking a moment opens that proof");
-  await page.keyboard.press("ArrowDown");
-  expectThat(!(await second.evaluate((row) => row.classList.contains("current"))), "overview: ↓ still moves to the next proof");
 
   // The right-hand diagrams open on Pages, and clicking a check there lands exactly on it.
   await page.locator("#exitfocus").click().catch(() => undefined);

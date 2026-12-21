@@ -1,12 +1,12 @@
-# Proof run, 2026-12-21T12:35:52.103Z
+# Proof run, 2026-12-21T12:58:59.068Z
 
-Proved 7 of 7 flows against local (http://localhost:3000), commit 37ca934.
+Proved 7 of 7 flows against local (http://localhost:3000), commit 722bb0e.
 
 - **ada signs in and lands on her account** (selftest): proved, 4 steps, 4 server actions, 3 noted by the test.
 - **a member changes their display name** (selftest): 3 of 3 variations proved, forking at step 2.
-  - **short: A short name is saved as typed** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
-  - **padded: Spaces around a name are trimmed** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
-  - **too-long: A name over 24 characters is refused** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
+  - **Short: Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
+  - **Padded: Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
+  - **Names Over 24 Characters Are Refused: Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
 - **the profile page is kept as HTML, fields and all, without its secrets** (selftest): proved, 2 steps, 2 server actions.
 - **grace sees the name ada saved** (selftest): proved, 4 steps, 4 server actions, 2 noted by the test.
 - **ada renames herself on her phone** (selftest): proved, 2 steps, 2 server actions.

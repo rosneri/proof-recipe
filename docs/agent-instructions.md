@@ -8,7 +8,11 @@
   and reply from its `summary.md`, never from memory of the run. Happy path only unless asked.
   Never run it as part of a check or a commit hook. When asked for several versions of one flow
   (another payment method, a refusal), write them as `variations()` of one proof in that file,
-  and give each entry a `description` so the player shows what the variation is, not only its slug.
+  and write the descriptions in plain language for a person who has not seen the code: pass
+  `{ description }` as the fourth argument (what the whole claim is about) and give each entry a
+  `description` (the setup, what is done, and what is expected, in two or three short sentences) and,
+  only if its key reads badly as a title, a `title`. Keys are shown in Title Case. Never write
+  ticket ids or terse labels as titles or descriptions.
 
 - **Changing proof-recipe itself:** every new feature or changed behaviour also edits the
   self-test (`flows/selftest/`, run by `npm run selftest`) so it exercises that feature, and
