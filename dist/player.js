@@ -50,6 +50,7 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .marks{position:absolute;inset:0 0 18px}
 .controls .mk{position:absolute;top:0;width:14px;min-height:0;height:26px;margin-left:-7px;padding:0;border:0;border-radius:0;background:none;cursor:pointer}
 .mk::before{content:"";position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:4px;height:22px;border-radius:2px;background:var(--ok);box-sizing:border-box}
+.mk.overview::before{background:#6cb6ff;width:8px;height:26px;border-radius:2px 8px 8px 2px}
 .mk.step::before{background:var(--mute);height:12px}
 .mk.hint::before{background:none;border:1px solid var(--mute);height:12px}
 .mk.fail::before{background:var(--bad);width:8px}
@@ -135,6 +136,27 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 body.focus .focusbar{display:flex}
 body.focus header,body.focus .tabs,body.focus .compare{display:none}
 body.focus main>section:not(.current){display:none}
+.overview{padding:12px max(4vw,16px) 4px}
+.overview h2{font-size:15px;margin:0 0 8px}
+.ovrow{display:grid;grid-template-columns:minmax(120px,240px) minmax(0,1fr);gap:12px;align-items:center;min-height:34px}
+.ovrow+.ovrow{margin-top:2px}
+.ovname{display:flex;align-items:center;gap:6px;border:0;background:none;color:var(--ink);font:13px system-ui,sans-serif;text-align:start;cursor:pointer;padding:4px 0}
+.ovrow.current .ovname{font-weight:700}
+.ovtrack{position:relative;height:30px;border-radius:6px;background:var(--panel)}
+.ovtrack::before{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:var(--line)}
+.ovtick{position:absolute;top:2px;bottom:2px;width:12px;margin-left:-6px;padding:0;border:0;background:none;cursor:pointer}
+.ovtick::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:4px;height:12px;border-radius:2px;background:var(--ok)}
+.ovtick.fail::before{background:var(--bad);width:8px}
+.ovtick.snapshot::before,.ovtick.overview::before{background:#6cb6ff}
+.ovtick.overview::before{width:8px;height:24px}
+.ovtick.sev-critical::before{height:24px;width:6px}.ovtick.sev-minor::before{height:8px}
+.ovtick:hover::before,.ovtick:focus-visible::before{box-shadow:0 0 0 2px var(--ink)}
+.ovtick:focus-visible{outline:none}
+.ovhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);pointer-events:none;display:none}
+.ovrow.seen .ovhead{display:block}
+.ovtime{position:absolute;right:6px;top:50%;transform:translateY(-50%);font:11px ui-monospace,monospace;color:var(--mute);pointer-events:none}
+body.focus .overview{padding-top:8px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:10;padding:8px 14px;border-radius:8px;background:var(--now);color:var(--on-now);font-size:14px;pointer-events:none}
 .extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}.extras video{max-height:40vh}
 `;
 const script = `
@@ -390,8 +412,15 @@ function flowSection(flow, number, inGroup, group) {
   grid.append(left, side);
   section.append(grid);
   section.stop = () => video.pause();
+  // What the overview needs from this proof: its moments, its length, where the playhead is, and a way back to a moment.
+  const watchers = [];
+  section.watch = (onMarks, onTime) => { watchers.push({ onMarks, onTime }); onMarks(); onTime(video.currentTime); };
+  section.moments = () => shown();
+  section.length = () => length();
+  section.goTo = (at, event) => seekTo(at + 0.001, event);
+  section.flow = flow;
   const drawn = diagrams[number] || {};
-  const drawings = [["sequence", "Sequence"], ["pages", "Pages"]].filter(([kind]) => drawn[kind]);
+  const drawings = [["pages", "Pages"], ["sequence", "Sequence"]].filter(([kind]) => drawn[kind]);
   if (drawings.length) {
     const box = document.createElement("div");
     box.className = "diagrams";
@@ -430,9 +459,10 @@ function flowSection(flow, number, inGroup, group) {
     });
     evNodes.forEach((node) => node.classList.toggle("on", Number(node.dataset.at) <= time));
     scrub.value = String(time);
+    watchers.forEach((watcher) => watcher.onTime(time));
     if (branch) branch.item.classList.toggle("open", branch.open === null ? time >= branch.at : branch.open);
     clock.textContent = when(time);
-    const current = shown().filter((event) => event.at <= time).pop();
+    const current = shown().filter((event) => event.kind !== "overview" && event.at <= time).pop();
     // The opening frame of a variation is a card, not the video: the variation, what it sets, and the checks about to play.
     const opening = Boolean(flow.scenario) && video.paused && time < frame && !peek;
     lead.hidden = !opening;
@@ -452,7 +482,9 @@ function flowSection(flow, number, inGroup, group) {
     }
   }
   const frame = 1 / 25;
-  const kinds = { check: true, fail: true, snapshot: true, step: false, hint: false };
+  const kinds = { overview: true, check: true, fail: true, snapshot: true, step: false, hint: false };
+  // A variation opens on an overview card (what it sets, the checks about to play). It is a moment on the timeline too, so the arrows can land on it.
+  const intro = flow.scenario ? { kind: "overview", at: 0, text: "Overview: " + variationName(flow.scenario) } : null;
   const remembered = (key, fallback) => { try { const value = localStorage.getItem("proof-player." + key); return value === null ? fallback : value === "1"; } catch { return fallback; } };
   const remember = (key, value) => { try { localStorage.setItem("proof-player." + key, value ? "1" : "0"); } catch {} };
   const severities = ["critical", "major", "minor"];
@@ -527,7 +559,7 @@ function flowSection(flow, number, inGroup, group) {
     if (Number.isFinite(video.duration) && video.duration > 0) return video.duration;
     return (flow.events.length ? flow.events[flow.events.length - 1].at : 0) + 2;
   }
-  function shown() { return flow.events.filter((event) => kinds[event.kind] && wanted(event)); }
+  function shown() { return (intro && kinds.overview ? [intro] : []).concat(flow.events.filter((event) => kinds[event.kind] && wanted(event))); }
   function toggle(label, on, flip) {
     const button = text("button", label);
     button.type = "button";
@@ -536,7 +568,7 @@ function flowSection(flow, number, inGroup, group) {
     return button;
   }
   tools.append(text("span", "Mark"));
-  [["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
+  [...(intro ? [["Overview", "overview"]] : []), ["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
     tools.append(toggle(label, kinds[kind], () => { kinds[kind] = !kinds[kind]; layMarks(); paint(); return kinds[kind]; }));
   });
   if (hasSeverity) {
@@ -621,6 +653,7 @@ function flowSection(flow, number, inGroup, group) {
       markBox.append(node);
       return { node, event };
     });
+    watchers.forEach((watcher) => watcher.onMarks());
   }
   function playPause() {
     if (video.paused) { if (video.ended || video.currentTime >= length() - 0.01) video.currentTime = 0; picked = null; layMarks(); video.play(); }
@@ -796,7 +829,7 @@ shown.forEach((item) => {
     verdicts.append(link);
     const only = flowSection(item.flow, item.number, false);
     flows.append(only);
-    proofs.push({ section: only, title: item.flow.title, stop: only.stop });
+    proofs.push({ section: only, view: only, title: item.flow.title, stop: only.stop });
     return;
   }
   const proved = item.flows.filter((flow) => flow.verdict === "proved").length;
@@ -805,14 +838,84 @@ shown.forEach((item) => {
   verdicts.append(link);
   const grouped = groupSection(item);
   flows.append(grouped);
-  grouped.variations.forEach((view, at) => proofs.push({ section: grouped, title: item.group + " · " + variationName(item.flows[at].scenario), variation: at, stop: view.stop }));
+  grouped.variations.forEach((view, at) => proofs.push({ section: grouped, view, title: item.group + " · " + variationName(item.flows[at].scenario), variation: at, stop: view.stop }));
 });
+const overview = document.getElementById("overview");
+const overviewRows = document.getElementById("overviewrows");
+function lineUp(proof, row, track, stamp) {
+  const view = proof.view;
+  function marks() {
+    track.querySelectorAll(".ovtick").forEach((tick) => tick.remove());
+    const total = view.length() || 1;
+    view.moments().forEach((event) => {
+      const tick = document.createElement("button");
+      tick.type = "button";
+      tick.className = "ovtick " + event.kind + (event.kind === "check" || event.kind === "fail" ? " sev-" + (event.severity || "major") : "");
+      tick.style.left = Math.min(100, (event.at / total) * 100) + "%";
+      tick.title = event.kind + " at " + event.at.toFixed(2) + " s: " + event.text;
+      tick.setAttribute("aria-label", proof.title + ", " + event.kind + " at " + event.at.toFixed(2) + " s: " + event.text);
+      tick.addEventListener("click", () => goTo(proof, event));
+      track.append(tick);
+    });
+  }
+  function time(now) {
+    const total = view.length() || 1;
+    const head = track.querySelector(".ovhead");
+    head.style.left = Math.min(100, (now / total) * 100) + "%";
+    row.classList.toggle("seen", now > 0);
+    stamp.textContent = now > 0 ? now.toFixed(1) + " s" : "";
+  }
+  view.watch(marks, time);
+}
+function goTo(proof, event) {
+  const index = proofs.indexOf(proof);
+  if (focusMode) showProof(index);
+  else if (proof.variation !== undefined) proof.section.pickVariation(proof.variation);
+  proof.view.goTo(event.at, event);
+  if (!focusMode) proof.view.scrollIntoView({ block: "center" });
+  const shownPlayer = [...proof.view.querySelectorAll(".player")].find((each) => each.offsetParent !== null);
+  if (shownPlayer) shownPlayer.focus({ preventScroll: true });
+}
+proofs.forEach((proof) => {
+  const row = document.createElement("div");
+  row.className = "ovrow";
+  const name = text("button", "", "ovname");
+  name.type = "button";
+  name.append(dot(proof.view.flow), document.createTextNode(proof.title));
+  name.addEventListener("click", () => {
+    const index = proofs.indexOf(proof);
+    if (focusMode) showProof(index);
+    else { if (proof.variation !== undefined) proof.section.pickVariation(proof.variation); proof.view.scrollIntoView({ block: "start" }); }
+  });
+  const track = document.createElement("div");
+  track.className = "ovtrack";
+  track.append(text("span", "", "ovhead"));
+  const stamp = text("span", "", "ovtime");
+  track.append(stamp);
+  row.append(name, track);
+  overviewRows.append(row);
+  proof.row = row;
+  lineUp(proof, row, track, stamp);
+});
+overview.hidden = proofs.length === 0;
 let at = 0;
+let toastTimer = 0;
+function toast(message) {
+  const node = document.getElementById("toast");
+  node.textContent = message;
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { node.hidden = true; }, 2000);
+}
 function showProof(next) {
-  at = (next + proofs.length) % proofs.length;
+  // The ends do not wrap: the last proof's next, and the first one's previous, stay put and say so.
+  if (next >= proofs.length) { toast("This is the last proof"); return; }
+  if (next < 0) { toast("This is the first proof"); return; }
+  at = next;
   proofs.forEach((proof) => { proof.stop(); proof.section.classList.remove("current"); });
   const proof = proofs[at];
   proof.section.classList.add("current");
+  proofs.forEach((each) => each.row && each.row.classList.toggle("current", each === proof));
   if (proof.variation !== undefined) proof.section.pickVariation(proof.variation);
   document.getElementById("focuswhat").textContent = proof.title + " (" + (at + 1) + " of " + proofs.length + ")";
   window.scrollTo(0, 0);
@@ -832,6 +935,7 @@ function setFocus(on) {
   if (focusMode) showProof(at);
   else {
     proofs.forEach((proof) => proof.section.classList.remove("current"));
+    proofs.forEach((each) => each.row && each.row.classList.remove("current"));
     const proof = proofs[at];
     if (proof && proof.variation === undefined) proof.section.scrollIntoView();
   }
@@ -876,7 +980,9 @@ export function playerOf(run, videos = [], pages = [], shots = {}) {
 <p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav>
 <button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
 <div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what" id="focuswhat"></span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
+<section class="overview" id="overview" aria-label="Overview" hidden><h2>Overview <span class="mute">· click a moment to go back to it</span></h2><div id="overviewrows"></div></section>
 <main id="flows"></main>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="run">${inline(run)}</script>
 <script type="application/json" id="diagrams">${JSON.stringify(diagramsOf(run, shots)).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="pages">${JSON.stringify(pages).replaceAll("<", "\\u003c")}</script>

@@ -201,7 +201,7 @@ export function pagesOf(flow) {
                     node.shot = event.shot;
             }
             if (event.kind === "check" || event.kind === "fail") {
-                nodeAt(band.actor, event.takenAt)?.checks.push({ text: event.text, ok: event.kind === "check" });
+                nodeAt(band.actor, event.takenAt)?.checks.push({ text: event.text, ok: event.kind === "check", at: event.at });
             }
         }
     }
@@ -433,7 +433,8 @@ export function pagesSvg(lanes, images = {}) {
                 .map((check, n) => {
                 const cy = textTop + 40 + n * 16;
                 const color = check.ok ? "var(--ok, #4cd38a)" : "var(--bad, #f0b429)";
-                return `<text x="${x + 10}" y="${cy}" fill="${color}">${check.ok ? "✓" : "✗"} ${esc(fit(check.text, card - 34))}</text>`;
+                // Each check seeks to its own moment, not to the page's arrival before it.
+                return `<g class="seek" data-at="${check.at}"><text x="${x + 10}" y="${cy}" fill="${color}">${check.ok ? "✓" : "✗"} ${esc(fit(check.text, card - 34))}</text><title>${esc(check.text)}</title></g>`;
             })
                 .join("");
             parts.push(`<g class="seek" data-at="${node.at}"><rect x="${x}" y="${top}" width="${card}" height="${cardHeight}" rx="8" fill="var(--panel, none)" stroke="currentColor"/>${picture}<text x="${x + 10}" y="${textTop + 22}" font-weight="700">${esc(fit(node.route, card - 20))}</text>${checks}<title>${esc(node.url)}</title></g>`);

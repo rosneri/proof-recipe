@@ -45,6 +45,7 @@ export interface PageNode {
     checks: {
         text: string;
         ok: boolean;
+        at: number;
     }[];
 }
 export interface PageEdge {
