@@ -2,6 +2,11 @@ import { mermaidOf } from "./diagram.js";
 import { shownOf, titleOf, type Shown } from "./scenarios.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
 
+function laterOf(flow: ProvenFlow): string {
+  const at = flow.recorded;
+  return at ? ` Recorded later: ${at.against}, commit ${at.commit}, ${at.startedAt}.` : "";
+}
+
 function lineOf(flow: ProvenFlow, title: string = flow.title): string {
   const steps: number = flow.events.filter((event) => event.kind === "step").length;
   const fromTest: number = flow.trail.filter((row) => row.source === "test").length;
@@ -10,10 +15,10 @@ function lineOf(flow: ProvenFlow, title: string = flow.title): string {
     (flow.trailRead ? `${serverRows} server actions` : "server not read") +
     (fromTest > 0 ? `, ${fromTest} noted by the test` : "");
   if (flow.verdict === "proved") {
-    return `- **${title}** (${flow.project}): proved, ${steps} steps, ${server}.`;
+    return `- **${title}** (${flow.project}): proved, ${steps} steps, ${server}.${laterOf(flow)}`;
   }
   const where: string = flow.failedAt === undefined ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
-  return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.`;
+  return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.${laterOf(flow)}`;
 }
 
 /** The readable title, and the description when the test gave one: "Pay With PayPal: The member pays…". */

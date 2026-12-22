@@ -97,6 +97,9 @@ Everything the product repo would otherwise have to change goes here, in the pro
    wrong check shows as failed. Fix the flow, not the tool, if it flakes.
 6. Report from `out/<run>/summary.md`, never from memory of the run. Attach `index.html`.
 
+To change a player that already exists, record only what changed with
+`npm run prove -- <name> --into <player folder>` (package: set `PROOF_INTO`); the other proofs stay.
+
 ## 6. Hand over
 
 - Paste `docs/agent-instructions.md` (clone) into the working folder's AGENTS.md or CLAUDE.md,

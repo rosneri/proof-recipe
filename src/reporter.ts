@@ -1,16 +1,18 @@
 import type {
   FullConfig,
+  FullResult,
   Reporter,
   Suite,
   TestCase,
   TestResult,
 } from "@playwright/test/reporter";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { flowName, provenFlow, runFolderName } from "./folder.js";
 import { clockOffset, placed } from "./place.js";
+import { describeUpdate, updateProofs } from "./update.js";
 import { pagesOf } from "./diagram.js";
 import { exportRun } from "./export.js";
 import { inlined, inlinedPages, inlinedShots } from "./media.js";
@@ -34,6 +36,8 @@ export interface ProofReporterOptions {
   inline?: boolean;
   /** Also export each flow as a video with its steps, checks and server lane drawn on (videos/). Default: PROOF_VIDEO=1. */
   video?: boolean;
+  /** An existing player (its folder or index.html) to put this run's proofs into. Default: PROOF_INTO. */
+  into?: string;
 }
 
 interface Ended {
@@ -84,6 +88,7 @@ export default class ProofReporter implements Reporter {
   private readonly trail: string | ReadTrail | undefined;
   private readonly inline: boolean;
   private readonly video: boolean;
+  private readonly into: string | undefined;
   private baseUrl = "";
   private folder = "";
 
@@ -93,12 +98,16 @@ export default class ProofReporter implements Reporter {
     this.trail = options.trail ?? process.env.PROOF_TRAIL;
     this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
     this.video = options.video ?? process.env.PROOF_VIDEO === "1";
+    this.into = options.into ?? process.env.PROOF_INTO;
   }
 
   onBegin(config: FullConfig): void {
     const withUrl = config.projects.find((project) => project.use.baseURL);
     this.baseUrl = String(withUrl?.use.baseURL ?? "");
-    this.folder = join(this.root, runFolderName(this.startedAt, this.against));
+    // Folder names are to the minute: never write over an earlier run (it may be the player being updated).
+    const name: string = runFolderName(this.startedAt, this.against);
+    this.folder = join(this.root, name);
+    for (let n = 2; existsSync(this.folder); n += 1) this.folder = join(this.root, `${name}-${n}`);
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
@@ -143,7 +152,7 @@ export default class ProofReporter implements Reporter {
     });
   }
 
-  async onEnd(): Promise<void> {
+  async onEnd(result?: FullResult): Promise<void> {
     if (this.ended.length === 0) return;
 
     const run: ProofRun = {
@@ -166,6 +175,20 @@ export default class ProofReporter implements Reporter {
     writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
     writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
     process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);
+    if (this.into) this.updateInto(this.into, result?.status === "interrupted");
+  }
+
+  private updateInto(into: string, interrupted: boolean): void {
+    if (interrupted) {
+      process.stderr.write(`The run was interrupted, so ${into} is unchanged.\n`);
+      return;
+    }
+    try {
+      process.stdout.write(describeUpdate(updateProofs(into, { from: this.folder })));
+    } catch (error) {
+      process.stderr.write(`${into} was not updated: ${String(error)}\n`);
+      process.exitCode = 1;
+    }
   }
 
   printsToStdio(): boolean {
