@@ -120,7 +120,12 @@ export interface ProvenFlow {
   visits?: PageVisit[];
   /** Set when the flow is one variation of a claim. */
   scenario?: PlacedScenario;
+  /** Set on a proof recorded into a player after it was built: where and when this one ran. */
+  recorded?: RunStamp;
 }
+
+/** Where and when something ran. */
+export type RunStamp = Pick<ProofRun, "against" | "baseUrl" | "commit" | "startedAt">;
 
 /** A whole run: what the player, summary.md and run.json are written from. */
 export interface ProofRun {

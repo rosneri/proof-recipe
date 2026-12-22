@@ -14,6 +14,7 @@ export function fingerprintOf(run: { flows: Array<Record<string, unknown>> }): u
       shown: flow.shown,
       actors: flow.actors,
       trailRead: flow.trailRead,
+      ...(flow.recorded !== undefined && { recordedLater: true }),
       scenario: flow.scenario,
       events: events.map((e) => ({ kind: e.kind, text: e.text, actor: e.actor })),
       trail: trail.map((t) => ({ name: t.name, outcome: t.outcome, actor: t.actor, effect: t.effect, step: t.step })),

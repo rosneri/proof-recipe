@@ -14,6 +14,10 @@
   only if its key reads badly as a title, a `title`. Keys are shown in Title Case. Never write
   ticket ids or terse labels as titles or descriptions.
 
+- **When only part of a proven flow changed** and a player already exists, don't record everything
+  again or make a second player: `npm run prove -- <flow> [--grep <variation>] --into <player folder>`
+  replaces or adds just those proofs in it. Say which were recorded again and which are from the
+  earlier run.
 - **Changing proof-recipe itself:** every new feature or changed behaviour also edits the
   self-test (`flows/selftest/`, run by `npm run selftest`) so it exercises that feature, and
   the README's selftest line stays true. A feature with no self-test coverage is not done.

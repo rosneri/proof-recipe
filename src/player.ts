@@ -176,7 +176,8 @@ function flowSection(flow, number, inGroup, group) {
   section.id = "flow-" + number;
   if (inGroup) section.className = "variation";
   section.append(text(inGroup ? "h3" : "h2", inGroup ? variationName(flow.scenario) : flow.title));
-  section.append(text("p", flow.project + (flow.error ? " · " + flow.error : ""), "mute"));
+  const later = flow.recorded ? " · recorded later: " + flow.recorded.against + " · " + flow.recorded.commit + " · " + flow.recorded.startedAt : "";
+  section.append(text("p", flow.project + later + (flow.error ? " · " + flow.error : ""), "mute"));
   const grid = document.createElement("div");
   grid.className = "flow";
   const left = document.createElement("div");
@@ -906,6 +907,30 @@ export function playerOf(
   pages: InlinedPage[] = [],
   shots: Record<string, string> = {},
 ): string {
+  return pageOf({ run, diagrams: diagramsOf(run, shots), pages, media: videos });
+}
+
+/** Everything a player page carries. `diagrams` is in the order of `run.flows`. */
+export interface PlayerData {
+  run: ProofRun;
+  diagrams: { sequence: string; pages: string }[];
+  pages: InlinedPage[];
+  media: InlinedVideo[];
+}
+
+/** Reads the data back out of a built player, so it can be edited without its run folder. */
+export function readPlayer(html: string): PlayerData {
+  function read<T>(id: string): T {
+    const open = `<script type="application/json" id="${id}">`;
+    const start: number = html.indexOf(open);
+    const end: number = html.indexOf("</script>", start);
+    if (start === -1 || end === -1) throw new Error(`Not a proof player: it has no "${id}" data.`);
+    return JSON.parse(html.slice(start + open.length, end)) as T;
+  }
+  return { run: read("run"), diagrams: read("diagrams"), pages: read("pages"), media: read("media") };
+}
+
+export function pageOf({ run, diagrams, pages, media }: PlayerData): string {
   const proved: number = run.flows.filter((flow) => flow.verdict === "proved").length;
 
   return `<!DOCTYPE html>
@@ -919,11 +944,12 @@ export function playerOf(
 <main id="flows"></main>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="run">${inline(run)}</script>
-<script type="application/json" id="diagrams">${JSON.stringify(diagramsOf(run, shots)).replaceAll("<", "\\u003c")}</script>
+<script type="application/json" id="diagrams">${JSON.stringify(diagrams).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="pages">${JSON.stringify(pages).replaceAll("<", "\\u003c")}</script>
-<script type="application/json" id="media">${JSON.stringify(videos)}</script>
+<script type="application/json" id="media">${JSON.stringify(media)}</script>
 <script>{${script}
-document.getElementById("where").textContent = run.against + " · " + run.baseUrl + " · " + run.commit + " · " + run.startedAt;
+const later = run.flows.filter((flow) => flow.recorded).length;
+document.getElementById("where").textContent = run.against + " · " + run.baseUrl + " · " + run.commit + " · " + run.startedAt + (later ? " · " + later + (later === 1 ? " proof" : " proofs") + " recorded later" : "");
 }</script>
 </body></html>
 `;

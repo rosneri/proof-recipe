@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -35,6 +36,8 @@ async function main(): Promise<number> {
       project: { type: "string" },
       against: { type: "string", default: "local" },
       "base-url": { type: "string" },
+      grep: { type: "string" },
+      into: { type: "string" },
     },
   });
 
@@ -48,6 +51,11 @@ async function main(): Promise<number> {
     process.stderr.write(`No address for "${against}": pass --base-url or add it to deployments.\n`);
     return 2;
   }
+  const into: string | undefined = values.into === undefined ? undefined : resolve(values.into);
+  if (into !== undefined && !existsSync(into)) {
+    process.stderr.write(`No player to update at ${into}.\n`);
+    return 2;
+  }
   if (project !== "selftest" && !(await answers(baseUrl))) {
     process.stderr.write(`${baseUrl} does not answer. Start the app, then run again.\n`);
     return 2;
@@ -55,7 +63,7 @@ async function main(): Promise<number> {
 
   const run = spawnSync(
     "npx",
-    ["playwright", "test", "--config", "proof.config.ts", `--project=${project}`, ...positionals.map(file)],
+    ["playwright", "test", "--config", "proof.config.ts", `--project=${project}`, ...positionals.map(file), ...(values.grep ? ["--grep", values.grep] : [])],
     {
       cwd: root,
       stdio: "inherit",
@@ -63,6 +71,7 @@ async function main(): Promise<number> {
         ...process.env,
         PROOF_AGAINST: against,
         PROOF_BASE_URL: baseUrl,
+        ...(into !== undefined && { PROOF_INTO: into }),
         // The selftest has no server, so it reads the stand-in trail to fill the server lane.
         ...(project === "selftest" && { PROOF_TRAIL: process.env.PROOF_TRAIL ?? `${root}examples/trail-fake.ts` }),
       },

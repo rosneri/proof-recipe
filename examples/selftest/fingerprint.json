@@ -190,6 +190,7 @@
       "ada"
     ],
     "trailRead": true,
+    "recordedLater": true,
     "scenario": {
       "group": "a member changes their display name",
       "name": "padded",

@@ -29,6 +29,16 @@ try {
   const page: Page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
   await page.goto(`file://${out}${run}/index.html`);
   await page.locator("#exitfocus").click().catch(() => undefined);
+
+  // selftest-update recorded one variation again into this player: only that one says so.
+  const updated = JSON.parse(readFileSync(`${out}${run}/run.json`, "utf8")) as ProofRun;
+  const later = updated.flows.filter((flow) => flow.recorded);
+  expectThat(later.length === 1 && later[0]?.scenario?.name === "padded", "update: only the variation recorded again is replaced");
+  expectThat(updated.flows.length === 7, "update: every other proof is still there");
+  expectThat((await page.locator("#where").innerText()).includes("1 proof recorded later"), "update: the header says one proof was recorded later");
+  expectThat((await page.locator("#flows section p.mute", { hasText: "recorded later:" }).count()) === 1, "update: that proof says when it was recorded");
+  expectThat(existsSync(`${out}${run}/replaced`), "update: the previous player is kept in replaced/");
+
   const section: Locator = page.locator("#flows section", { hasText: "the profile page is kept as HTML" }).first();
   await section.scrollIntoViewIfNeeded();
 
