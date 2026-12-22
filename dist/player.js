@@ -171,7 +171,8 @@ function flowSection(flow, number, inGroup, group) {
   section.id = "flow-" + number;
   if (inGroup) section.className = "variation";
   section.append(text(inGroup ? "h3" : "h2", inGroup ? variationName(flow.scenario) : flow.title));
-  section.append(text("p", flow.project + (flow.error ? " · " + flow.error : ""), "mute"));
+  const later = flow.recorded ? " · recorded later: " + flow.recorded.against + " · " + flow.recorded.commit + " · " + flow.recorded.startedAt : "";
+  section.append(text("p", flow.project + later + (flow.error ? " · " + flow.error : ""), "mute"));
   const grid = document.createElement("div");
   grid.className = "flow";
   const left = document.createElement("div");
@@ -895,6 +896,21 @@ function diagramsOf(run, shots) {
     });
 }
 export function playerOf(run, videos = [], pages = [], shots = {}) {
+    return pageOf({ run, diagrams: diagramsOf(run, shots), pages, media: videos });
+}
+/** Reads the data back out of a built player, so it can be edited without its run folder. */
+export function readPlayer(html) {
+    function read(id) {
+        const open = `<script type="application/json" id="${id}">`;
+        const start = html.indexOf(open);
+        const end = html.indexOf("</script>", start);
+        if (start === -1 || end === -1)
+            throw new Error(`Not a proof player: it has no "${id}" data.`);
+        return JSON.parse(html.slice(start + open.length, end));
+    }
+    return { run: read("run"), diagrams: read("diagrams"), pages: read("pages"), media: read("media") };
+}
+export function pageOf({ run, diagrams, pages, media }) {
     const proved = run.flows.filter((flow) => flow.verdict === "proved").length;
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -907,11 +923,12 @@ export function playerOf(run, videos = [], pages = [], shots = {}) {
 <main id="flows"></main>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="run">${inline(run)}</script>
-<script type="application/json" id="diagrams">${JSON.stringify(diagramsOf(run, shots)).replaceAll("<", "\\u003c")}</script>
+<script type="application/json" id="diagrams">${JSON.stringify(diagrams).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="pages">${JSON.stringify(pages).replaceAll("<", "\\u003c")}</script>
-<script type="application/json" id="media">${JSON.stringify(videos)}</script>
+<script type="application/json" id="media">${JSON.stringify(media)}</script>
 <script>{${script}
-document.getElementById("where").textContent = run.against + " · " + run.baseUrl + " · " + run.commit + " · " + run.startedAt;
+const later = run.flows.filter((flow) => flow.recorded).length;
+document.getElementById("where").textContent = run.against + " · " + run.baseUrl + " · " + run.commit + " · " + run.startedAt + (later ? " · " + later + (later === 1 ? " proof" : " proofs") + " recorded later" : "");
 }</script>
 </body></html>
 `;

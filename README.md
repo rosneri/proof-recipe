@@ -75,6 +75,7 @@ under [Setup](#setup). Inside this repo, import from `../../src/proof` instead.
 - **Diagrams for free.** A sequence diagram and a page map of every flow, drawn from the run.
 - **Variations.** One claim, several versions (another payment method, a refusal), compared in the player.
 - **Page captures.** The page as HTML at chosen moments, the failing check by default.
+- **Update in place.** Record one proof again, or add one, without recording the rest.
 - **Video export.** Each proof as one video with its story drawn on.
 - **Agent friendly.** `docs/agent-instructions.md` teaches a coding agent when and how to prove a flow.
 
@@ -219,6 +220,25 @@ timeline gets Critical / Major / Minor switches: only the selected severities ke
 timeline rows and corner label, and "Slow down at selected severities" slows playback only
 around those. Critical marks are taller and minor ones shorter. A failed check always stays
 visible and slows playback, whatever its severity.
+
+## Updating chosen proofs in a player
+
+After a change that touches one thing, record only that and put it into the player you already have:
+
+```sh
+npm run prove -- checkout --grep paypal --into path/to/player   # record and update in one go
+npm run update -- path/to/player out/20260103-0905-local        # or update from a run you already have
+npm run update -- path/to/player --remove "refund"              # take a proof out
+```
+
+`path/to/player` is the folder with its `index.html` (or the file itself). A proof the player already
+has (same file, project and variation) is replaced where it stands, a new one is added at the end,
+and every other proof keeps its recording. The player says which proofs were recorded later, and at
+which commit. `summary.md` and `run.json` are rewritten to match; paragraphs you added above the
+list in `summary.md` are kept. What was there before is moved to `replaced/`, not deleted. A skipped
+test, or one whose setup failed, changes nothing; one that ran and failed replaces the old proof.
+`--remove` takes a proof's title, flow file name, variation or `flow/variation`. With the package,
+set `PROOF_INTO` (or the reporter's `into` option), or call `updateProofs` from `proof-recipe`.
 
 ## Exporting a proof as a video
 

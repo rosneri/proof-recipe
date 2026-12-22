@@ -1,4 +1,4 @@
-import type { FullConfig, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
+import type { FullConfig, FullResult, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 import type { ReadTrail } from "./types.js";
 export interface ProofReporterOptions {
     /** Where run folders go. Default: ./out */
@@ -11,6 +11,8 @@ export interface ProofReporterOptions {
     inline?: boolean;
     /** Also export each flow as a video with its steps, checks and server lane drawn on (videos/). Default: PROOF_VIDEO=1. */
     video?: boolean;
+    /** An existing player (its folder or index.html) to put this run's proofs into. Default: PROOF_INTO. */
+    into?: string;
 }
 export default class ProofReporter implements Reporter {
     private readonly startedAt;
@@ -20,12 +22,14 @@ export default class ProofReporter implements Reporter {
     private readonly trail;
     private readonly inline;
     private readonly video;
+    private readonly into;
     private baseUrl;
     private folder;
     constructor(options?: ProofReporterOptions);
     onBegin(config: FullConfig): void;
     onTestEnd(test: TestCase, result: TestResult): void;
-    onEnd(): Promise<void>;
+    onEnd(result?: FullResult): Promise<void>;
+    private updateInto;
     printsToStdio(): boolean;
     private exportVideos;
     private withLanes;
