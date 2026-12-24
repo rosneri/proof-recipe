@@ -220,17 +220,22 @@ function flowSection(flow, number, inGroup, group) {
     const steps = flow.events.filter((event) => event.kind === "step").map((event) => event.text);
     const said = flow.scenario.description || (steps.length ? "This variation: " + steps.join(", then ") + "." : "");
     if (said) lead.append(text("p", said, "about what"));
-    const checks = flow.events.filter((event) => event.kind === "check" || event.kind === "fail");
-    if (checks.length) {
-      lead.append(text("p", "About to check", "kicker"));
-      const list = document.createElement("ul");
-      checks.forEach((event) => {
-        const item = document.createElement("li");
-        item.append(text("span", "", "sq " + event.kind), document.createTextNode(event.text));
-        list.append(item);
-      });
-      lead.append(list);
-    }
+  } else {
+    lead.append(text("h3", flow.title));
+    if (flow.description) lead.append(text("p", flow.description, "about what"));
+  }
+  // The load is cut from the video, so a slow one is said here.
+  if (flow.loadSeconds >= 5) lead.append(text("p", "The first page took " + flow.loadSeconds.toFixed(1) + " s to show. That wait is not in the video.", "detail"));
+  const checks = flow.events.filter((event) => event.kind === "check" || event.kind === "fail");
+  if (checks.length) {
+    lead.append(text("p", "About to check", "kicker"));
+    const list = document.createElement("ul");
+    checks.forEach((event) => {
+      const item = document.createElement("li");
+      item.append(text("span", "", "sq " + event.kind), document.createTextNode(event.text));
+      list.append(item);
+    });
+    lead.append(list);
   }
   screen.append(video, page, lead, pagebar, clock);
   const controls = document.createElement("div");
@@ -449,8 +454,8 @@ function flowSection(flow, number, inGroup, group) {
     if (branch) branch.item.classList.toggle("open", branch.open === null ? time >= branch.at : branch.open);
     clock.textContent = when(time);
     const current = shown().filter((event) => event.kind !== "overview" && event.at <= time).pop();
-    // The opening frame of a variation is a card, not the video: the variation, what it sets, and the checks about to play.
-    const opening = Boolean(flow.scenario) && video.paused && time < frame && !peek;
+    // The opening frame of a proof is a card, not the video: what it is, and the checks about to play.
+    const opening = video.paused && time < frame && !peek;
     lead.hidden = !opening;
     // The check's caption sits in its own strip under the video, so it never covers the recording.
     overlay.hidden = !options.overlay;
@@ -471,8 +476,8 @@ function flowSection(flow, number, inGroup, group) {
   }
   const frame = 1 / 25;
   const kinds = { overview: true, check: true, fail: true, snapshot: true, step: false, hint: false };
-  // A variation opens on an overview card (what it sets, the checks about to play). It is a moment on the timeline too, so the arrows can land on it.
-  const intro = flow.scenario ? { kind: "overview", at: 0, text: "Overview: " + variationName(flow.scenario) } : null;
+  // A proof opens on an overview card (what it is, the checks about to play). It is a moment on the timeline too, so the arrows can land on it.
+  const intro = { kind: "overview", at: 0, text: "Overview: " + (flow.scenario ? variationName(flow.scenario) : flow.title) };
   const remembered = (key, fallback) => { try { const value = localStorage.getItem("proof-player." + key); return value === null ? fallback : value === "1"; } catch { return fallback; } };
   const remember = (key, value) => { try { localStorage.setItem("proof-player." + key, value ? "1" : "0"); } catch {} };
   const severities = ["critical", "major", "minor"];
@@ -547,7 +552,7 @@ function flowSection(flow, number, inGroup, group) {
     if (Number.isFinite(video.duration) && video.duration > 0) return video.duration;
     return (flow.events.length ? flow.events[flow.events.length - 1].at : 0) + 2;
   }
-  function shown() { return (intro && kinds.overview ? [intro] : []).concat(flow.events.filter((event) => kinds[event.kind] && wanted(event))); }
+  function shown() { return (kinds.overview ? [intro] : []).concat(flow.events.filter((event) => kinds[event.kind] && wanted(event))); }
   function toggle(label, on, flip) {
     const button = text("button", label);
     button.type = "button";
@@ -556,7 +561,7 @@ function flowSection(flow, number, inGroup, group) {
     return button;
   }
   tools.append(text("span", "Mark"));
-  [...(intro ? [["Overview", "overview"]] : []), ["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
+  [["Overview", "overview"], ["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].forEach(([label, kind]) => {
     tools.append(toggle(label, kinds[kind], () => { kinds[kind] = !kinds[kind]; layMarks(); paint(); return kinds[kind]; }));
   });
   if (hasSeverity) {

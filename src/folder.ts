@@ -17,6 +17,7 @@ export function flowName(specFile: string): string {
 export interface Ending {
   flow: string;
   title: string;
+  description?: string;
   project: string;
   passed: boolean;
   error: string | undefined;
@@ -33,6 +34,8 @@ export function provenFlow(ending: Ending): ProvenFlow {
   const flow: ProvenFlow = {
     flow: ending.flow,
     title: ending.title,
+    ...(ending.description !== undefined && { description: ending.description }),
+    ...(ending.record.loadSeconds !== undefined && { loadSeconds: ending.record.loadSeconds }),
     project: ending.project,
     verdict: ending.passed ? "proved" : "failed",
     ...(ending.video !== undefined && { video: ending.video }),

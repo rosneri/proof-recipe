@@ -29,6 +29,39 @@ export interface RecordingSize {
   height: number;
 }
 
+export type VideoFrom = "loaded" | "opened";
+
+/** The longest a first page is waited on to go quiet, and then to draw something. */
+const settleWait = 5_000;
+
+/** Waits until a page that has loaded has something on screen. Never fails: the proof judges that. */
+async function drawn(page: Page): Promise<void> {
+  await page.waitForLoadState("networkidle", { timeout: settleWait }).catch(() => undefined);
+  await page
+    .waitForFunction(
+      () => Boolean(document.body && (document.body.innerText.trim() !== "" || document.body.querySelector("img,svg,canvas,video,input,button"))),
+      undefined,
+      { timeout: settleWait },
+    )
+    .catch(() => undefined);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))).catch(() => undefined);
+}
+
+/** Runs `start` when the page's first `goto` has drawn, or has failed, so the video shows which. */
+function startOnFirstLoad(page: Page, start: () => Promise<void>): void {
+  const goto: Page["goto"] = page.goto.bind(page);
+  page.goto = async (url, options) => {
+    page.goto = goto;
+    try {
+      const response = await goto(url, options);
+      await drawn(page);
+      return response;
+    } finally {
+      await start();
+    }
+  };
+}
+
 export interface ProofOptions {
   /** The actor whose recording is the proof's video. Defaults to the first one opened. */
   shown: string | undefined;
@@ -36,6 +69,12 @@ export interface ProofOptions {
   recordingSize: RecordingSize | undefined;
   /** Actor name → Playwright storage state file, written by the setup project. */
   signedIn: Record<string, string>;
+  /**
+   * Where the shown actor's video begins: "loaded" (the default) once its first page has loaded, so
+   * sign-in setup and the first load are left out; "opened" when its page opens, for a proof about
+   * what happens during that load.
+   */
+  videoFrom: VideoFrom;
   /** Stamp a W3C traceparent on every request to baseURL, one trace per step. */
   stampTraces: boolean;
   /** Also capture the page as HTML at these moments, besides proof.snapshot. Default: "fails". */
@@ -55,6 +94,8 @@ interface Opened {
   name: string;
   context: BrowserContext;
   page: Page;
+  /** Where a deferred video is being written. Set once it has started. */
+  filmed?: string;
 }
 
 interface Session {
@@ -99,27 +140,42 @@ function sessionOf(
       throw new Error(`No saved sign-in for "${name}" at ${state}: run the setup project first.`);
     }
 
+    shown ??= name;
+    const deferred: boolean = name === shown && options.videoFrom === "loaded";
     const context: BrowserContext = await browser.newContext({
       ...contextOptions,
       ...(state !== undefined && { storageState: state }),
-      recordVideo: {
-        dir: testInfo.outputDir,
-        ...(options.recordingSize && { size: options.recordingSize }),
-      },
+      ...(!deferred && {
+        recordVideo: {
+          dir: testInfo.outputDir,
+          ...(options.recordingSize && { size: options.recordingSize }),
+        },
+      }),
     });
 
-    shown ??= name;
-    await told.watch(name, context, { shown: name === shown });
+    const actor: Partial<Opened> = { name, context };
+    const start = async (): Promise<void> => {
+      const path: string = testInfo.outputPath(`${name}-shown.webm`);
+      await actor.page!.screencast.start({ path, ...(options.recordingSize && { size: options.recordingSize }) });
+      actor.filmed = path;
+    };
+    await told.watch(name, context, { shown: name === shown, ...(deferred && { start }) });
     const page: Page = await context.newPage();
-    opened.push({ name, context, page });
+    actor.page = page;
+    opened.push(actor as Opened);
+    if (deferred) {
+      if (!page.screencast) throw new Error('videoFrom "loaded" needs Playwright 1.59 or later: update it, or set videoFrom: "opened".');
+      startOnFirstLoad(page, () => told.startVideo());
+    }
     return page;
   }
 
   async function finish(): Promise<void> {
     await told.hold();
     for (const each of opened) {
+      if (each.filmed) await each.page.screencast.stop();
       await each.context.close();
-      const video: string | undefined = await each.page.video()?.path();
+      const video: string | undefined = each.filmed ?? (await each.page.video()?.path());
       if (video) {
         await testInfo.attach(`${each.name}.webm`, { path: video, contentType: "video/webm" });
       }
@@ -143,6 +199,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
   recordingSize: [undefined, { option: true }],
   signedIn: [{}, { option: true }],
   stampTraces: [true, { option: true }],
+  videoFrom: ["loaded", { option: true }],
   htmlMoments: ["fails", { option: true }],
   htmlMask: [[], { option: true }],
   scenario: [undefined, { option: true }],
@@ -163,6 +220,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
       recordingSize,
       signedIn,
       stampTraces,
+      videoFrom,
       htmlMoments,
       htmlMask,
       scenario,
@@ -184,7 +242,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
     const session: Session = sessionOf(
       browser,
       contextOptions,
-      { shown, recordingSize, signedIn, stampTraces, htmlMoments, htmlMask, scenario },
+      { shown, recordingSize, signedIn, stampTraces, videoFrom, htmlMoments, htmlMask, scenario },
       testInfo,
     );
     await use(session);

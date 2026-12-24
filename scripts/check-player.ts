@@ -42,6 +42,8 @@ try {
   const section: Locator = page.locator("#flows section", { hasText: "the profile page is kept as HTML" }).first();
   await section.scrollIntoViewIfNeeded();
 
+  // The first mark is the overview card, which the proof already shows: the next one is the check.
+  await section.getByRole("button", { name: "Mark ▸" }).click();
   await section.getByRole("button", { name: "Mark ▸" }).click();
   expectThat(await shown(page, section), "stopped on a mark with a capture: the page shows");
 
@@ -103,8 +105,33 @@ try {
   expectThat(!(await intro.locator(".lead").isVisible()), "variation: → from the overview goes on to the first mark");
   await page.keyboard.press("ArrowLeft");
   expectThat(await intro.locator(".lead").isVisible(), "variation: ← goes back to the overview");
-  const plain = section.locator(".mk.overview");
-  expectThat((await plain.count()) === 0, "a proof without variations has no overview mark");
+  // Every proof opens on the card, variations or not.
+  const plainCard = async (title: string): Promise<{ mark: number; visible: boolean; text: string; blanks: number }> => {
+    const root: Locator = page.locator("#flows section", { hasText: title }).first();
+    await root.scrollIntoViewIfNeeded();
+    await root.locator("video").evaluate((video) => {
+      const clip = video as HTMLVideoElement;
+      clip.pause();
+      clip.currentTime = 0;
+      clip.dispatchEvent(new Event("seeked"));
+    });
+    const lead: Locator = root.locator(".lead");
+    const visible: boolean = await lead.isVisible();
+    return {
+      mark: await root.locator(".mk.overview").count(),
+      visible,
+      text: visible ? await lead.innerText() : "",
+      blanks: await lead.evaluate((node) => [...node.querySelectorAll("p, h3, ul, li")].filter((each) => !each.textContent?.trim()).length),
+    };
+  };
+  const described = await plainCard("ada signs in and lands on her account");
+  expectThat(described.mark === 1 && described.visible, "a plain proof opens on the card, with its mark");
+  expectThat(described.text.includes("ada signs in and lands on her account"), "the plain card shows the title");
+  expectThat(described.text.includes("Ada gets a password wrong once"), "the plain card shows the description");
+  expectThat(described.text.includes("She lands on her profile"), "the plain card lists the checks to come");
+  const bare = await plainCard("the profile page is kept as HTML");
+  expectThat(bare.visible && bare.text.includes("The profile form shows"), "a proof with no description has a card with its checks");
+  expectThat(bare.blanks === 0, "a card with no description has no empty element");
 
   // The right-hand diagrams open on Pages, and clicking a check there lands exactly on it.
   await page.locator("#exitfocus").click().catch(() => undefined);
@@ -153,6 +180,64 @@ try {
 
   const runFolder = `${out}${run}`;
   const proven = JSON.parse(readFileSync(`${runFolder}/run.json`, "utf8")) as ProofRun;
+
+  // The video starts on a loaded page, and every mark still lands on what was on screen then.
+  const viewer: Page = await browser.newPage();
+  // tsx wraps named functions in a helper the page does not have.
+  await viewer.evaluate("globalThis.__name = (value) => value");
+  for (const flow of proven.flows) {
+    const recording = flow.video ? recordingOf(runFolder, flow.video) : undefined;
+    if (!recording) continue;
+    const marks = flow.events
+      .filter((event) => event.kind === "check" && event.shot && existsSync(`${runFolder}/${event.shot}`))
+      .map((event) => ({ at: event.at, shot: readFileSync(`${runFolder}/${event.shot}`).toString("base64") }));
+    const seen = await viewer.evaluate(
+      async ({ video, marks }) => {
+        const clip = document.createElement("video");
+        clip.muted = true;
+        clip.src = URL.createObjectURL(await (await fetch("data:video/webm;base64," + video)).blob());
+        await new Promise((done) => (clip.onloadeddata = done));
+        const canvas = document.createElement("canvas");
+        canvas.width = 160;
+        canvas.height = 90;
+        const paint = canvas.getContext("2d", { willReadFrequently: true })!;
+        const grab = (source: CanvasImageSource): Uint8ClampedArray => {
+          paint.drawImage(source, 0, 0, 160, 90);
+          return paint.getImageData(0, 0, 160, 90).data;
+        };
+        const to = async (at: number): Promise<Uint8ClampedArray> => {
+          await new Promise((done) => {
+            clip.onseeked = done;
+            clip.currentTime = at;
+          });
+          return grab(clip);
+        };
+        const share = (a: Uint8ClampedArray, b: Uint8ClampedArray): number => {
+          let off = 0;
+          for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 60) off++;
+          return off / (a.length / 4);
+        };
+        const first = await to(0.001);
+        const flat = new Uint8ClampedArray(first.length);
+        for (let i = 0; i < flat.length; i += 4) flat.set(first.subarray(0, 4), i);
+        const apart: number[] = [];
+        for (const mark of marks) {
+          const image = new Image();
+          image.src = "data:image/png;base64," + mark.shot;
+          await image.decode();
+          // One frame after the mark: the HTML capture that follows may scroll the page.
+          apart.push(share(await to(mark.at + 0.04), grab(image)));
+        }
+        return { drawn: share(first, flat), apart };
+      },
+      { video: Buffer.from(recording).toString("base64"), marks },
+    );
+    if (flow.flow.endsWith("on-a-phone")) expectThat(seen.drawn < 0.002, `${flow.title}: asked to keep the start, its video begins before the page`);
+    else expectThat(seen.drawn > 0.01, `${flow.title}: the first frame is a drawn page (${(seen.drawn * 100).toFixed(1)}% drawn)`);
+    const worst = Math.max(0, ...seen.apart);
+    expectThat(seen.apart.length > 0 && worst < 0.08, `${flow.title}: every check mark lands on its screen (worst ${(worst * 100).toFixed(1)}% apart)`);
+  }
+  await viewer.close();
   for (const flow of proven.flows) {
     const recording = flow.video ? recordingOf(runFolder, flow.video) : undefined;
     if (!recording) continue;

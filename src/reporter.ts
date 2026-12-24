@@ -142,6 +142,7 @@ export default class ProofReporter implements Reporter {
       flow: provenFlow({
         flow: flowName(specFileOf(test)),
         title: record.scenario ? `${record.scenario.group} › ${record.scenario.name}` : test.title,
+        description: test.annotations.find((each) => each.type === "description")?.description,
         project,
         passed: result.status === "passed",
         error: result.error?.message?.split("\n").find((line) => line.trim() !== "")?.trim(),
@@ -229,7 +230,7 @@ export default class ProofReporter implements Reporter {
     return Promise.all(
       this.ended.map(async ({ flow, record }) => {
         if (record.zeroAt === undefined || record.endedAt === undefined) return flow;
-        const from: number = record.zeroAt + offset - margin;
+        const from: number = (record.openedAt ?? record.zeroAt) + offset - margin;
         const until: number = Math.min(record.endedAt + offset + margin, from + longest);
         try {
           const rows = await reader({

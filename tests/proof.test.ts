@@ -283,3 +283,20 @@ describe("variations of one claim", () => {
     expect(shownOf([card, other])).toHaveLength(2);
   });
 });
+
+describe("the opening card's data", () => {
+  it("keeps the description and the load time left out of the video", () => {
+    const flow = provenFlow({
+      flow: "f",
+      title: "t",
+      description: "What it shows.",
+      project: "web",
+      passed: true,
+      error: undefined,
+      record: { shown: "a", actors: ["a"], traces: [], events: [], loadSeconds: 6.4 },
+      video: undefined,
+      extraVideos: [],
+    });
+    expect(flow).toMatchObject({ description: "What it shows.", loadSeconds: 6.4 });
+  });
+});

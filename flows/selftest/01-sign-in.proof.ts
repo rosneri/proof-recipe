@@ -6,7 +6,9 @@ import { fillSignIn, people, startHarbor } from "./harbor";
  * redirects to the account page. Covers held steps, hints, check severities, a server call read
  * with `track`, one noted for a system the lane can't read, a snapshot and the page map's redirects.
  */
-test("ada signs in and lands on her account", async ({ actors, proof }) => {
+const description = "Ada gets a password wrong once, then signs in and reads her profile.";
+
+test("ada signs in and lands on her account", { annotation: { type: "description", description } }, async ({ actors, proof }) => {
   const harbor = await startHarbor();
   try {
     const ada = await actors.open("ada");

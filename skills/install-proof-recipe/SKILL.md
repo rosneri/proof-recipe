@@ -93,7 +93,8 @@ Everything the product repo would otherwise have to change goes here, in the pro
 4. Start the app (or use staging), then run
    `npm run prove -- <name> --against local|staging` (clone) or Playwright with your config
    (package). It exits non-zero when a flow fails, after writing the player.
-5. Open `out/<run>/index.html` and confirm the video plays, the steps line up, and a deliberately
+5. Open `out/<run>/index.html` and confirm the opening card says what the proof shows (give the
+   test a `description` annotation), the video starts on a drawn page and plays, the steps line up, and a deliberately
    wrong check shows as failed. Fix the flow, not the tool, if it flakes.
 6. Report from `out/<run>/summary.md`, never from memory of the run. Attach `index.html`.
 

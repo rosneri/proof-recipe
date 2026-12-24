@@ -71,6 +71,9 @@ export interface ProofRecord {
   scenario?: Scenario;
   events: ProofEvent[];
   zeroAt?: number;
+  /** When the shown page opened, and how long it then took to be on screen (left out of the video). */
+  openedAt?: number;
+  loadSeconds?: number;
   endedAt?: number;
   actors: string[];
   traces: StepTrace[];
@@ -105,6 +108,9 @@ export type Verdict = "proved" | "failed";
 export interface ProvenFlow {
   flow: string;
   title: string;
+  /** The test's `description` annotation: what the proof shows, for its opening card. */
+  description?: string;
+  loadSeconds?: number;
   project: string;
   verdict: Verdict;
   failedAt?: number;
