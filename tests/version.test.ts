@@ -1,0 +1,49 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { localPort, versionOf, versionText } from "../src/version";
+
+describe("which version was proved", () => {
+  let folder: string;
+  let commit: string;
+  let app: ChildProcess;
+  let port: string;
+
+  beforeAll(async () => {
+    folder = mkdtempSync(join(tmpdir(), "proof-app-"));
+    const git = (...args: string[]): string =>
+      execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
+    git("init", "-q");
+    writeFileSync(join(folder, "app.mjs"), `import { createServer } from "node:http";
+const server = createServer((_, response) => response.end("ok")).listen(0, "127.0.0.1", () => console.log(server.address().port));`);
+    git("add", ".");
+    git("commit", "-qm", "app");
+    commit = git("rev-parse", "--short", "HEAD");
+    app = spawn(process.execPath, ["app.mjs"], { cwd: folder });
+    port = await new Promise((resolve) => app.stdout!.once("data", (text: Buffer) => resolve(text.toString().trim())));
+  });
+  afterAll(() => app.kill());
+
+  it("is what it was told, and says so", () => {
+    expect(versionText(versionOf({ baseUrl: "https://shop.test", commit: "v2.1" }))).toBe("commit v2.1 (as given when it was recorded)");
+  });
+
+  it.runIf(process.platform === "linux" || process.platform === "darwin")("is the commit of the folder the app runs in, with its open changes", () => {
+    expect(versionOf({ baseUrl: `http://localhost:${port}` })).toEqual({ commit, commitNote: "from the folder the app ran in on this computer" });
+    writeFileSync(join(folder, "app.mjs"), "changed");
+    expect(versionOf({ baseUrl: `http://127.0.0.1:${port}` }).commitNote).toBe("from the folder the app ran in on this computer, which had changes not committed yet");
+    expect(versionOf({ baseUrl: "https://shop.test", appFolder: folder }).commit).toBe(commit);
+  });
+
+  it("is not known when nobody says, and never this tool's own commit", () => {
+    expect(versionOf({ baseUrl: "https://shop.test" })).toEqual({ commit: "not known" });
+    expect(versionOf({ baseUrl: "http://localhost:1" })).toEqual({ commit: "not known" });
+    expect(versionOf({ baseUrl: "" })).toEqual({ commit: "not known" });
+  });
+
+  it("looks on this machine only for an address of this machine", () => {
+    expect([localPort("http://localhost:3000"), localPort("http://[::1]:80"), localPort("https://app.localhost"), localPort("http://localhost.evil.test")]).toEqual([3000, 80, 443, undefined]);
+  });
+});

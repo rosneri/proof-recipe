@@ -2,7 +2,6 @@ import {
   test as base,
   type Browser,
   type BrowserContext,
-  type BrowserContextOptions,
   type Page,
   type PlaywrightTestArgs,
   type PlaywrightTestOptions,
@@ -11,6 +10,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { existsSync } from "node:fs";
+import { drawing } from "./drawn.js";
 import { hasTrail, narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
 import { descriptionOf, paramsOf, titleFieldOf } from "./scenarios.js";
 import type { Scenario } from "./types.js";
@@ -31,47 +31,38 @@ export interface RecordingSize {
 
 export type VideoFrom = "loaded" | "opened";
 
-/** The longest a first page is waited on to go quiet, and then to draw something. */
-const settleWait = 5_000;
-
-/** Waits until a page that has loaded has something on screen. Never fails: the proof judges that. */
-async function drawn(page: Page): Promise<void> {
-  await page.waitForLoadState("networkidle", { timeout: settleWait }).catch(() => undefined);
-  await page
-    .waitForFunction(
-      () => Boolean(document.body && (document.body.innerText.trim() !== "" || document.body.querySelector("img,svg,canvas,video,input,button"))),
-      undefined,
-      { timeout: settleWait },
-    )
-    .catch(() => undefined);
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))).catch(() => undefined);
-}
-
-/** Runs `start` when the page's first `goto` has drawn, or has failed, so the video shows which. */
-function startOnFirstLoad(page: Page, start: () => Promise<void>): void {
-  const goto: Page["goto"] = page.goto.bind(page);
-  page.goto = async (url, options) => {
+/** Films a page from the moment its first load has drawn, or has failed, so the video shows which. */
+function filmFromFirstLoad(page: Page, told: Narrator): void {
+  const load = drawing(page);
+  const { goto, setContent } = page;
+  async function first<T>(work: () => Promise<T>): Promise<T> {
     page.goto = goto;
+    page.setContent = setContent;
     try {
-      const response = await goto(url, options);
-      await drawn(page);
-      return response;
+      const result: T = await work();
+      told.loadedIn(await load.ready());
+      return result;
     } finally {
-      await start();
+      await told.startVideo(page);
     }
-  };
+  }
+  page.goto = (url, options) => first(() => goto.call(page, url, options));
+  page.setContent = (html, options) => first(() => setContent.call(page, html, options));
 }
+
+/** The actor behind Playwright's own `page`, for a flow that asks for that instead of `actors`. */
+const onlyActor = "user";
 
 export interface ProofOptions {
-  /** The actor whose recording is the proof's video. Defaults to the first one opened. */
+  /** The actor the video begins with, until someone else acts. Defaults to the first one opened. */
   shown: string | undefined;
   /** Video size; set it equal to the viewport for a sharp recording. */
   recordingSize: RecordingSize | undefined;
   /** Actor name → Playwright storage state file, written by the setup project. */
   signedIn: Record<string, string>;
   /**
-   * Where the shown actor's video begins: "loaded" (the default) once its first page has loaded, so
-   * sign-in setup and the first load are left out; "opened" when its page opens, for a proof about
+   * Where an actor's video begins: "loaded" (the default) once their first page has loaded, so
+   * sign-in setup and the first load are left out; "opened" when the page opens, for a proof about
    * what happens during that load.
    */
   videoFrom: VideoFrom;
@@ -101,14 +92,15 @@ export interface ScenarioOption extends Scenario {
 interface Opened {
   name: string;
   context: BrowserContext;
-  page: Page;
-  /** Where a deferred video is being written. Set once it has started. */
-  filmed?: string;
+  /** Undefined until its page is opened, for a flow that asked only for Playwright's `context`. */
+  page?: Promise<Page>;
 }
 
 interface Session {
   proof: Proof;
   actors: Actors;
+  /** What Playwright's own `context` and `page` are in a proof: one actor's, filmed like any other. */
+  context(): Promise<BrowserContext>;
   finish(): Promise<void>;
 }
 
@@ -122,15 +114,15 @@ interface Limits {
 
 function sessionOf(
   browser: Browser,
-  contextOptions: BrowserContextOptions,
+  baseURL: string | undefined,
   options: ProofOptions,
   limits: Limits,
   testInfo: TestInfo,
 ): Session {
-  const opened: Opened[] = [];
+  const opened = new Map<string, Promise<Opened>>();
   const origin: string | undefined =
-    (options.stampTraces ?? process.env[hasTrail] === "1") && contextOptions.baseURL
-      ? new URL(contextOptions.baseURL).origin
+    (options.stampTraces ?? process.env[hasTrail] === "1") && baseURL
+      ? new URL(baseURL).origin
       : undefined;
   const scenario: Scenario | undefined = options.scenario && {
     group: options.scenario.group,
@@ -148,69 +140,64 @@ function sessionOf(
   });
   let shown: string | undefined = options.shown;
 
-  async function open(name: string): Promise<Page> {
-    const already: Opened | undefined = opened.find((each) => each.name === name);
-    if (already) return already.page;
-
+  async function begin(name: string): Promise<Opened> {
     const state: string | undefined = options.signedIn[name];
     if (state !== undefined && !existsSync(state)) {
       throw new Error(`No saved sign-in for "${name}" at ${state}: run the setup project first.`);
     }
 
-    shown ??= name;
-    const deferred: boolean = name === shown && options.videoFrom === "loaded";
-    const context: BrowserContext = await browser.newContext({
-      ...contextOptions,
-      ...(state !== undefined && { storageState: state }),
-      ...(!deferred && {
-        recordVideo: {
-          dir: testInfo.outputDir,
-          ...(options.recordingSize && { size: options.recordingSize }),
-        },
-      }),
-    });
+    // Playwright fills in everything the config's `use` says about a context.
+    const context: BrowserContext = await browser.newContext(state === undefined ? {} : { storageState: state });
 
     // A button that never comes should not use up the whole test. Loading a page may take longer.
     if (!limits.actionTimeout) {
       context.setDefaultTimeout(actionLimit);
       context.setDefaultNavigationTimeout(limits.navigationTimeout ?? 0);
     }
-
-    const actor: Partial<Opened> = { name, context };
-    const start = async (): Promise<void> => {
-      const path: string = testInfo.outputPath(`${name}-shown.webm`);
-      await actor.page!.screencast.start({ path, ...(options.recordingSize && { size: options.recordingSize }) });
-      actor.filmed = path;
-    };
-    await told.watch(name, context, { shown: name === shown, ...(deferred && { start }) });
-    const page: Page = await context.newPage();
-    actor.page = page;
-    opened.push(actor as Opened);
-    if (deferred) {
-      if (!page.screencast) throw new Error('videoFrom "loaded" needs Playwright 1.59 or later: update it, or set videoFrom: "opened".');
-      startOnFirstLoad(page, () => told.startVideo());
+    if (options.videoFrom === "loaded") {
+      let first = true;
+      context.on("page", (page) => {
+        if (first) filmFromFirstLoad(page, told);
+        first = false;
+      });
     }
-    return page;
+    await told.watch(name, context, {
+      shown: name === shown,
+      film: { ...(options.recordingSize && { size: options.recordingSize }), late: options.videoFrom === "loaded" },
+    });
+    return { name, context };
+  }
+
+  function actor(name: string): Promise<Opened> {
+    shown ??= name;
+    let one: Promise<Opened> | undefined = opened.get(name);
+    if (!one) {
+      one = begin(name);
+      opened.set(name, one);
+    }
+    return one;
+  }
+
+  async function open(name: string): Promise<Page> {
+    if (typeof name !== "string" || name.trim() === "") throw new Error('actors.open takes a name for the person, such as actors.open("ada").');
+    const one: Opened = await actor(name);
+    one.page ??= one.context.newPage();
+    return one.page;
   }
 
   async function finish(): Promise<void> {
     const failure: Error | undefined = await told.settle();
     await told.hold();
-    for (const each of opened) {
-      // A page that crashed or was closed has already ended its recording.
-      if (each.filmed) await each.page.screencast.stop().catch(() => undefined);
-      await each.context.close().catch(() => undefined);
-      const video: string | undefined = each.filmed ?? (await each.page.video()?.path().catch(() => undefined));
-      // A recorder that broke leaves no file. The proof stands without it.
-      if (video && existsSync(video)) {
-        await testInfo.attach(`${each.name}.webm`, { path: video, contentType: "video/webm" });
-      }
-    }
+    const all: PromiseSettledResult<Opened>[] = await Promise.allSettled(opened.values());
+    for (const each of all) if (each.status === "fulfilled") await each.value.context.close().catch(() => undefined);
     await told.finish(shown ?? "none");
     if (failure) throw failure;
+    if (options.shown !== undefined && opened.size > 0 && !opened.has(options.shown)) {
+      throw new Error(`The flow never opened "${options.shown}", whom shown names. It opened ${[...opened.keys()].map((each) => `"${each}"`).join(", ")}.`);
+    }
   }
 
-  return { proof: told.proof, actors: { open }, finish };
+  return { proof: told.proof, actors: { open }, context: async () => (await actor(onlyActor)).context, finish };
 }
 
 interface Fixtures {
@@ -236,14 +223,6 @@ export const test = base.extend<ProofOptions & Fixtures>({
     {
       browser,
       baseURL,
-      viewport,
-      locale,
-      timezoneId,
-      colorScheme,
-      isMobile,
-      hasTouch,
-      userAgent,
-      deviceScaleFactor,
       actionTimeout,
       navigationTimeout,
       shown,
@@ -259,26 +238,23 @@ export const test = base.extend<ProofOptions & Fixtures>({
     use,
     testInfo,
   ) {
-    const contextOptions: BrowserContextOptions = {
-      baseURL,
-      viewport,
-      locale,
-      timezoneId,
-      colorScheme,
-      isMobile,
-      hasTouch,
-      userAgent,
-      deviceScaleFactor,
-    };
     const session: Session = sessionOf(
       browser,
-      contextOptions,
+      baseURL,
       { shown, recordingSize, signedIn, stampTraces, stampAlso, videoFrom, htmlMoments, htmlMask, scenario },
       { actionTimeout, navigationTimeout },
       testInfo,
     );
     await use(session);
     await session.finish();
+  },
+
+  async context({ session }, use) {
+    await use(await session.context());
+  },
+
+  async page({ session, context: _ }, use) {
+    await use(await session.actors.open(onlyActor));
   },
 
   async proof({ session }, use) {

@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProvenFlow } from "./types.js";
 
@@ -7,17 +7,40 @@ export interface InlinedVideo {
   base64: string;
 }
 
-/** Reads each recording into base64 and removes the file, so index.html alone carries the run. */
+/** A page with more recordings than this in it is slow to open, and some browsers refuse it. */
+export const mostInlined: number = 150 * 1024 * 1024;
+
+/** Every recording of these proofs, relative to the run folder. */
+export function filmsOf(flows: ProvenFlow[]): string[] {
+  return [
+    ...new Set(
+      flows.flatMap((flow) => [
+        ...(flow.video === undefined ? [] : [flow.video]),
+        ...flow.extraVideos,
+        ...(flow.clips ?? []).flatMap((clip) => (clip.file === undefined ? [] : [clip.file])),
+      ]),
+    ),
+  ];
+}
+
+export function sizeOf(folder: string, files: string[]): number {
+  return files.reduce((total, file) => {
+    try {
+      return total + statSync(join(folder, file)).size;
+    } catch {
+      return total;
+    }
+  }, 0);
+}
+
+/** Reads each recording into base64, so index.html alone carries the run. Leaves the files. */
 export function inlined(folder: string, flows: ProvenFlow[]): InlinedVideo[] {
-  const files: string[] = flows.flatMap((flow) => [
-    ...(flow.video === undefined ? [] : [flow.video]),
-    ...flow.extraVideos,
-  ]);
-  return files.map((file) => {
-    const path: string = join(folder, file);
-    const base64: string = readFileSync(path).toString("base64");
-    rmSync(path);
-    return { file, base64 };
+  return filmsOf(flows).flatMap((file) => {
+    try {
+      return [{ file, base64: readFileSync(join(folder, file)).toString("base64") }];
+    } catch {
+      return [];
+    }
   });
 }
 
@@ -51,4 +74,10 @@ export function inlinedPages(folder: string, flows: ProvenFlow[]): InlinedPage[]
       return [];
     }
   });
+}
+
+/** Writes a file so that whoever opens it finds the old one or the new one, never half of it. */
+export function writeWhole(path: string, text: string): void {
+  writeFileSync(`${path}.new`, text);
+  renameSync(`${path}.new`, path);
 }

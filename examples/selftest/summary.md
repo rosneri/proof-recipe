@@ -1,6 +1,6 @@
 # 7 proved, 1 skipped, 1 failed as expected
 
-Against local (http://localhost:3000), commit 1ac35ea, 2026-12-24T22:09:41.462Z.
+Against local (http://127.0.0.1:4178), commit e8944aa (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-24T22:46:03.153Z.
 
 <!-- Notes above this line are kept when the player is updated. -->
 
@@ -9,32 +9,32 @@ Against local (http://localhost:3000), commit 1ac35ea, 2026-12-24T22:09:41.462Z.
 - ✓ **ada signs in and lands on her account** (selftest): proved.
   - Held: She is sent to the sign-in page; Harbor says the details do not match; She lands on her profile; The header greets her by name; Saving the page did not open its Sign out link
   - The app meanwhile: POST /api/session: 401
-  - 4 steps, 4 server actions, 3 noted by the test
+  - 4 steps, 5 server actions, 3 noted by the test
 - **a member changes their display name** (selftest): 3 of 3 variations proved, forking at step 2.
   - ✓ **Short: Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.** (selftest): proved.
     - Held: The profile form shows; The name starts as Ada; Harbor says it is saved; The header shows Ada L.
-    - 2 steps, 2 server actions, 1 noted by the test
-  - ✓ **Padded: Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.** (selftest): proved. Recorded later: local, commit 1ac35ea, 2026-12-24T22:10:31.122Z.
+    - 2 steps, 4 server actions, 1 noted by the test
+  - ✓ **Padded: Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.** (selftest): proved.
     - Held: The profile form shows; The name starts as Ada; Harbor says it is saved; The header shows Ada Lovelace
-    - 2 steps, 2 server actions, 1 noted by the test
+    - 2 steps, 4 server actions, 1 noted by the test
   - ✓ **Names Over 24 Characters Are Refused: Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.** (selftest): proved.
     - Held: The profile form shows; The name starts as Ada; Harbor explains the limit; The header shows Ada
     - The app meanwhile: PUT /api/profile: 422
-    - 2 steps, 2 server actions, 1 noted by the test
+    - 2 steps, 4 server actions, 1 noted by the test
 - ✓ **the profile page is kept as HTML, fields and all, without its secrets** (selftest): proved.
   - Held: The profile form shows; The name is typed; The advanced details are open
-  - 2 steps, 2 server actions
+  - 2 steps, 3 server actions
 - ✓ **grace sees the name ada saved** (selftest): proved.
   - Held: Ada's profile shows; Harbor says it is saved; Grace lands on the crew list; The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name; The billing tab shows without a reload; Grace is still on the billing tab
   - The app meanwhile: GET /api/invoices/ada: 404
-  - 4 steps, 4 server actions, 2 noted by the test
+  - 4 steps, 8 server actions, 2 noted by the test
 - ✓ **ada renames herself on her phone** (selftest): proved.
   - Held: The profile shows; It was saved
-  - 2 steps, 2 server actions
+  - 2 steps, 4 server actions
 - – **a half-typed name survives a reload** (selftest): known failure. “The half-typed name is still there” did not hold. Expected the field “Display name” to hold "Ada Lov". Saw "Ada".
   - Held: The form is ready, with the name typed
   - Not covered: Drafts kept between two devices
-  - 2 steps, 2 server actions
+  - 2 steps, 4 server actions
 - – **a member pays the yearly dues** (selftest): skipped. Harbor has no payments yet.
 
 ## Diagrams
@@ -48,21 +48,22 @@ sequenceDiagram
   participant p2 as test
   Note over p0,p2: 1 · Open her account while signed out (0.0 s)
   p0->>p1: opens /sign-in via /account
-  p0->>p1: action_of_step_1
   Note right of p0: ✓ She is sent to the sign-in page
-  Note over p0,p2: 2 · Try a wrong password (1.5 s)
-  p0->>p1: action_of_step_2 · write
+  Note over p0,p2: 2 · Try a wrong password (1.1 s)
+  p0-xp1: session.create · write
   Note right of p0: ✓ Harbor says the details do not match
-  Note over p0,p2: 3 · Sign in with the right password (2.5 s)
-  p0->>p1: action_of_step_3 · write
+  Note over p0,p2: 3 · Sign in with the right password (1.7 s)
   p2-->>p2: sign_in · write
+  p0->>p1: session.create · write
+  p1->>p1: sign_in_email.queue · system
+  p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
   Note right of p0: ✓ She lands on her profile
   Note right of p0: ✓ The header greets her by name
   p2-->>p2: new_sign_in_email_sent · write
-  Note over p0,p2: 4 · Read her profile back (4.0 s)
-  p0->>p1: action_of_step_4 · write
+  Note over p0,p2: 4 · Read her profile back (2.5 s)
   p2-->>p2: read_profile · read
+  p0->>p1: profile.read
   p0->>p1: opens /account
   Note right of p0: ✓ Saving the page did not open its Sign out link
 ```
@@ -85,13 +86,15 @@ sequenceDiagram
   participant p2 as test
   Note over p0,p2: 1 · Sign in and open the profile (0.0 s)
   p0->>p1: opens /sign-in
+  p0->>p1: session.create · write
+  p1->>p1: sign_in_email.queue · system
+  p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
-  p0->>p1: action_of_step_1
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Ada L.#quot; and save (1.5 s)
-  p0->>p1: action_of_step_2 · write
+  Note over p0,p2: 2 · Type the name #quot;Ada L.#quot; and save (0.8 s)
   p2-->>p2: save_profile · write
+  p0->>p1: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
   Note right of p0: ✓ The header shows Ada L.
 ```
@@ -114,13 +117,15 @@ sequenceDiagram
   participant p2 as test
   Note over p0,p2: 1 · Sign in and open the profile (0.0 s)
   p0->>p1: opens /sign-in
+  p0->>p1: session.create · write
+  p1->>p1: sign_in_email.queue · system
+  p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
-  p0->>p1: action_of_step_1
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Ada Lovelace#quot; and save (1.5 s)
-  p0->>p1: action_of_step_2 · write
+  Note over p0,p2: 2 · Type the name #quot;Ada Lovelace#quot; and save (0.8 s)
   p2-->>p2: save_profile · write
+  p0->>p1: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
   Note right of p0: ✓ The header shows Ada Lovelace
 ```
@@ -143,13 +148,15 @@ sequenceDiagram
   participant p2 as test
   Note over p0,p2: 1 · Sign in and open the profile (0.0 s)
   p0->>p1: opens /sign-in
+  p0->>p1: session.create · write
+  p1->>p1: sign_in_email.queue · system
+  p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
-  p0->>p1: action_of_step_1
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Augusta Ada King, Countess of Lovelace#quot; and save (1.5 s)
-  p0->>p1: action_of_step_2 · write
+  Note over p0,p2: 2 · Type the name #quot;Augusta Ada King, Countess of Lovelace#quot; and save (0.8 s)
   p2-->>p2: save_profile · write
+  p0-xp1: profile.update · write
   Note right of p0: ✓ Harbor explains the limit
   Note right of p0: ✓ The header shows Ada
 ```
@@ -171,11 +178,12 @@ sequenceDiagram
   participant p1 as app
   Note over p0,p1: 1 · Sign in and open the profile (0.0 s)
   p0->>p1: opens /sign-in
+  p0->>p1: session.create · write
+  p1->>p1: sign_in_email.queue · system
+  p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
-  p0->>p1: action_of_step_1
   Note right of p0: ✓ The profile form shows
-  Note over p0,p1: 2 · Fill in the form (1.0 s)
-  p0->>p1: action_of_step_2 · write
+  Note over p0,p1: 2 · Fill in the form (0.7 s)
   Note right of p0: ✓ The name is typed
   Note right of p0: ✓ The advanced details are open
 ```
@@ -199,24 +207,28 @@ sequenceDiagram
   participant p3 as test
   Note over p0,p3: 1 · Ada signs in (0.0 s)
   p0->>p2: opens /sign-in
+  p0->>p2: session.create · write
+  p2->>p2: sign_in_email.queue · system
+  p0->>p2: profile.read
   p0->>p2: opens /account via /welcome
-  p0->>p2: action_of_step_1
   Note right of p0: ✓ Ada's profile shows
-  Note over p0,p3: 2 · Ada renames herself (1.0 s)
-  p0->>p2: action_of_step_2 · write
+  Note over p0,p3: 2 · Ada renames herself (0.7 s)
+  p0->>p2: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
   p3-->>p3: profile_changed_audit · write
-  Note over p0,p3: 3 · Grace signs in as an admin (2.0 s)
+  Note over p0,p3: 3 · Grace signs in as an admin (1.4 s)
   p1->>p2: opens /sign-in
+  p1->>p2: session.create · write
+  p2->>p2: sign_in_email.queue · system
+  p1->>p2: crew.list
   p1->>p2: opens /admin/crew via /welcome
-  p1->>p2: action_of_step_3 · write
   Note right of p1: ✓ Grace lands on the crew list
   Note right of p1: ✓ The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name
-  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (3.5 s)
-  p1->>p2: action_of_step_4 · write
+  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (2.4 s)
   p1->>p2: opens /admin/billing
   Note right of p1: ✓ The billing tab shows without a reload
   p3-xp3: look_up_invoice · read
+  p1-xp2: invoice.read
   Note right of p1: ✓ Grace is still on the billing tab
 ```
 
@@ -244,12 +256,14 @@ sequenceDiagram
   participant p1 as app
   Note over p0,p1: 1 · Sign in on the phone (0.0 s)
   p0->>p1: opens /sign-in
+  p0->>p1: session.create · write
+  p1->>p1: sign_in_email.queue · system
+  p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
   Note right of p0: ✓ The profile shows
-  p0->>p1: action_of_step_1
-  Note over p0,p1: 2 · Change the name and tap Save (1.0 s)
+  Note over p0,p1: 2 · Change the name and tap Save (0.8 s)
+  p0->>p1: profile.update · write
   Note right of p0: ✓ It was saved
-  p0->>p1: action_of_step_2 · write
 ```
 
 ```mermaid
@@ -269,12 +283,14 @@ sequenceDiagram
   participant p1 as app
   Note over p0,p1: 1 · Sign in and type half a name (0.0 s)
   p0->>p1: opens /sign-in
+  p0->>p1: session.create · write
+  p1->>p1: sign_in_email.queue · system
+  p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
-  p0->>p1: action_of_step_1
   Note right of p0: ✓ The form is ready, with the name typed
-  Note over p0,p1: 2 · Reload the page (1.0 s)
+  Note over p0,p1: 2 · Reload the page (0.7 s)
+  p0->>p1: profile.read
   p0->>p1: opens /account
-  p0->>p1: action_of_step_2 · write
   Note right of p0: ✗ The half-typed name is still there
 ```
 

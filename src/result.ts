@@ -1,4 +1,4 @@
-import type { ProofEvent, ProvenFlow, Verdict } from "./types.js";
+import type { ProofEvent, ProofRun, ProvenFlow, RunStamp, Verdict } from "./types.js";
 
 /** What a proof came to, in the same words and colours everywhere it is shown. */
 
@@ -46,6 +46,22 @@ export function headlineOf(flows: ProvenFlow[]): string {
   if (parts.length === 0) return "No proofs";
   if (of.every((flow) => flow.verdict === "skipped")) return `Nothing was proved, ${parts.join(", ")}`;
   return parts.join(", ");
+}
+
+export function stampOf({ against, baseUrl, commit, commitNote, startedAt }: RunStamp): RunStamp {
+  return { against, baseUrl, commit, ...(commitNote !== undefined && { commitNote }), startedAt };
+}
+
+/** Whether an update left this proof in the player from an earlier run. */
+export function isKept(flow: ProvenFlow, run: Pick<ProofRun, "startedAt">): boolean {
+  return flow.recorded !== undefined && flow.recorded.startedAt !== run.startedAt;
+}
+
+/** What the newest run came to and, apart from it, the proofs kept from earlier ones. */
+export function headlinesOf(run: Pick<ProofRun, "flows" | "startedAt">): { now: string; kept?: string } {
+  const fresh: ProvenFlow[] = run.flows.filter((flow) => !isKept(flow, run));
+  if (fresh.length === 0 || fresh.length === run.flows.length) return { now: headlineOf(run.flows) };
+  return { now: headlineOf(fresh), kept: headlineOf(run.flows.filter((flow) => isKept(flow, run))) };
 }
 
 export function runFails(flows: ProvenFlow[]): boolean {

@@ -21,7 +21,8 @@ export default defineConfig<ProofOptions>({
   retries: 0,
   timeout: 120_000,
   expect: { timeout: 10_000 },
-  outputDir: "./test-results",
+  // Playwright empties this folder when a run starts, so two runs at once must not share it.
+  outputDir: `./test-results/${process.env.PROOF_RUN ?? "run"}`,
   reporter: [["list"], ["./src/reporter.ts", { out: "out" }]],
   use: {
     ...devices["Desktop Chrome"],

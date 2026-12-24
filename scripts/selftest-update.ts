@@ -1,21 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, rmSync } from "node:fs";
+import { cpSync, readdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * The second half of the self-test: records one variation again and puts it into the player the
- * first half built, the way someone would after changing one thing. check-player then reads that
- * player. The one-proof run is removed, so the updated player stays the newest.
+ * The second half of the self-test: records one variation again and puts it into a copy of the
+ * player the first half built, the way someone would after changing one thing. check-player then
+ * reads both. The one-proof run is removed, so the self-test's own player stays the newest.
  */
 const root: string = fileURLToPath(new URL("../", import.meta.url));
 const runs = (): string[] => readdirSync(`${root}out`).sort();
 const before: string[] = runs();
-const target: string | undefined = before.at(-1);
-if (!target) throw new Error("No player in out/: run the selftest first.");
+const latest: string | undefined = before.at(-1);
+if (!latest) throw new Error("No player in out/: run the selftest first.");
+
+const target = "test-results/updated-player";
+rmSync(`${root}${target}`, { recursive: true, force: true });
+cpSync(`${root}out/${latest}`, `${root}${target}`, { recursive: true });
 
 const again = spawnSync(
   "npm",
-  ["run", "prove", "--", "02-name-update", "--project", "selftest", "--grep", "padded", "--into", `out/${target}`],
+  ["run", "prove", "--", "02-name-update", "--project", "selftest", "--grep", "padded", "--into", target],
   { cwd: root, stdio: "inherit" },
 );
 for (const name of runs().filter((each) => !before.includes(each))) rmSync(`${root}out/${name}`, { recursive: true, force: true });

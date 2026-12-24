@@ -1,14 +1,16 @@
 import { mermaidOf } from "./diagram.js";
-import { counted, headlineOf, saidOf, verdicts, withoutRetries } from "./result.js";
+import { counted, headlinesOf, saidOf, verdicts, withoutRetries } from "./result.js";
 import { shownOf, titleOf, type Shown } from "./scenarios.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
+import { versionText } from "./version.js";
 
 /** Stands between what a person may write at the top of summary.md and what a run writes below it. */
 export const notesEnd = "<!-- Notes above this line are kept when the player is updated. -->";
 
-function laterOf(flow: ProvenFlow): string {
+/** Where and when a proof ran, when that isn't what the top of the summary says, and what an update said about it. */
+function apartOf(flow: ProvenFlow): string {
   const at = flow.recorded;
-  return at ? ` Recorded later: ${at.against}, commit ${at.commit}, ${at.startedAt}.` : "";
+  return `${at ? ` Recorded against ${at.against}${at.baseUrl ? ` (${at.baseUrl})` : ""}, ${versionText(at)}, ${at.startedAt}.` : ""}${flow.note ? ` ${flow.note}` : ""}`;
 }
 
 function lineOf(flow: ProvenFlow, title: string = flow.title): string {
@@ -16,7 +18,7 @@ function lineOf(flow: ProvenFlow, title: string = flow.title): string {
   const where: string = flow.failedAt === undefined || !verdicts[flow.verdict]?.fails ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
   const start = `${sign} **${title}** (${flow.project}): ${label.charAt(0).toLowerCase()}${label.slice(1)}${where}.`;
   const again: string = flow.verdict === "proved" && flow.error ? ` ${flow.error}` : "";
-  return `- ${start}${flow.verdict === "proved" ? again : ` ${flow.error ?? "No reason given."}`}${laterOf(flow)}`;
+  return `- ${start}${flow.verdict === "proved" ? again : ` ${flow.error ?? "No reason given."}`}${apartOf(flow)}`;
 }
 
 /** What stands under a proof's line: what held, what it doesn't show, and what the app did wrong. */
@@ -24,8 +26,10 @@ function detailsOf(flow: ProvenFlow, indent: string): string[] {
   const steps: number = flow.events.filter((event) => event.kind === "step").length;
   const held: string[] = withoutRetries(flow.events).filter((event) => event.kind === "check").map((event) => event.text);
   const fromTest: number = flow.trail.filter((row) => row.source === "test").length;
+  const loose: number = flow.trail.filter((row) => row.matched === "time").length;
   const lane: string[] = [
-    flow.trailRead ? `${flow.trail.length - fromTest} server actions` : "server not read",
+    flow.trailRead ? `${flow.trail.length - fromTest - loose} ${flow.trailStandIn ? "made-up server rows (stand-in)" : "server actions"}` : (flow.trailFailed ?? "server not read"),
+    ...(loose > 0 ? [`${loose} that may belong to another proof`] : []),
     ...(fromTest > 0 ? [`${fromTest} noted by the test`] : []),
     ...(flow.untagged?.length ? [`matched by time for ${flow.untagged.join("; ")}`] : []),
   ];
@@ -72,10 +76,12 @@ export function summaryOf(run: ProofRun): string {
   const flows: ProvenFlow[] = counted(run.flows);
   const bad: ProvenFlow[] = flows.filter((flow) => verdicts[flow.verdict]?.fails ?? true);
   const others: number = run.otherFailures ?? 0;
+  const { now, kept } = headlinesOf(run);
   return [
-    `# ${headlineOf(run.flows)}`,
+    `# ${now}`,
     "",
-    `Against ${run.against} (${run.baseUrl}), commit ${run.commit}, ${run.startedAt}.`,
+    `Against ${run.against}${run.baseUrl ? ` (${run.baseUrl})` : ""}, ${versionText(run)}, ${run.startedAt}.`,
+    ...(kept === undefined ? [] : ["", `Kept from earlier runs: ${kept}.`]),
     ...(others > 0 ? ["", `${others} other ${others === 1 ? "test" : "tests"} that ${others === 1 ? "doesn't" : "don't"} use proof failed in the same run.`] : []),
     "",
     notesEnd,

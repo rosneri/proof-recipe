@@ -30,6 +30,8 @@ export interface SeqCheck {
 export type SeqItem = SeqMessage | SeqCheck;
 
 export interface SeqBand {
+  /** Counted from 0; -1 for what came before the first step. */
+  number: number;
   title: string;
   at: number;
   actor: string;
@@ -74,6 +76,8 @@ export const testLine = "test";
 const failed = /^(refused|failed|error)$/;
 
 interface Band {
+  /** Which step it is, counted from 0; -1 for what came before the first. */
+  number: number;
   title: string;
   at: number;
   actor: string;
@@ -84,26 +88,36 @@ interface Band {
 function bandsOf(flow: ProvenFlow): Band[] {
   const shown: string = flow.shown ?? flow.actors?.[0] ?? "user";
   const bands: Band[] = [];
+  const early: boolean = [...flow.trail, ...(flow.visits ?? [])].some((each) => each.step < 0);
+  if (early || (flow.events[0] && flow.events[0].kind !== "step")) {
+    bands.push({ number: -1, title: "Before the first step", at: 0, actor: shown, events: [] });
+  }
+  let number = -1;
   for (const event of flow.events) {
-    if (event.kind === "step" || bands.length === 0) {
+    if (event.kind === "step") {
+      number += 1;
       const actor: string = event.actor ?? bands.at(-1)?.actor ?? shown;
-      const title: string = event.kind === "step" ? event.text : "Before the first step";
-      bands.push({ title, at: event.at, actor, events: [] });
+      bands.push({ number, title: event.text, at: event.at, actor, events: [] });
     }
     bands.at(-1)?.events.push(event);
   }
   return bands;
 }
 
-/** Turns runner-clock ISO times into video seconds, using any event that has both. */
+/** Turns runner-clock ISO times into video seconds. Older players don't say when second 0 was, so there any event that has both tells. */
 function clockOf(flow: ProvenFlow): (iso: string, fallback: number) => number {
   const anchor: ProofEvent | undefined = flow.events.find((event) => event.takenAt !== undefined);
-  if (anchor?.takenAt === undefined) return (_iso, fallback) => fallback;
-  const zero: number = Date.parse(anchor.takenAt) - anchor.at * 1000;
+  if (flow.zeroAt === undefined && anchor?.takenAt === undefined) return (_iso, fallback) => fallback;
+  const zero: number = flow.zeroAt ?? Date.parse(anchor?.takenAt ?? "") - (anchor?.at ?? 0) * 1000;
   return (iso, fallback) => {
     const ms: number = Date.parse(iso);
     return Number.isNaN(ms) ? fallback : Math.max(0, (ms - zero) / 1000);
   };
+}
+
+/** Whose page an event is about, when the recording says. */
+function lookedAt(flow: ProvenFlow): (event: ProofEvent) => string | undefined {
+  return (event) => (event.page === undefined ? undefined : flow.clips?.[event.page]?.actor);
 }
 
 /** A page's address as a route: the path, with ids folded so /orders/12 and /orders/13 match. */
@@ -133,13 +147,14 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
   const bands: Band[] = bandsOf(flow);
   const seconds = clockOf(flow);
   const origin: string | undefined = firstOrigin(flow.visits ?? []);
+  const actorOf = lookedAt(flow);
 
-  const out: SeqBand[] = bands.map((band, index) => {
+  const out: SeqBand[] = bands.map((band) => {
     const timed: { item: SeqItem; ms: number }[] = [];
     const msOf = (iso: string | undefined, at: number): number =>
       iso === undefined ? at * 1000 : (seconds(iso, at) as number) * 1000;
 
-    for (const visit of (flow.visits ?? []).filter((each) => each.step === index)) {
+    for (const visit of (flow.visits ?? []).filter((each) => each.step === band.number)) {
       const via: string = visit.redirects?.length ? ` via ${routeOf(visit.redirects[0] ?? "", origin)}` : "";
       timed.push({
         item: {
@@ -154,7 +169,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
       });
     }
 
-    const rows: TrailRow[] = flow.trail.filter((row) => row.step === index);
+    const rows: TrailRow[] = flow.trail.filter((row) => row.step === band.number && row.matched !== "time");
     const reads: TrailRow[] = rows.filter((row) => row.source !== "test" && (!row.effect || row.effect === "read"));
     if (reads.length > 0) {
       const names: string = [...new Set(reads.map((row) => row.name))].join(", ");
@@ -181,7 +196,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
           kind: "message",
           from: fromTest ? testLine : internal ? appLine : band.actor,
           to: fromTest ? testLine : appLine,
-          text: row.effect && row.effect !== "note" ? `${row.name} · ${row.effect}` : row.name,
+          text: row.standIn ? row.name : row.effect && row.effect !== "note" ? `${row.name} · ${row.effect}` : row.name,
           tone: bad ? "bad" : fromTest ? "test" : write ? "write" : "plain",
           at: seconds(row.at, band.at),
         },
@@ -192,12 +207,12 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
     for (const event of band.events) {
       if (event.kind !== "check" && event.kind !== "fail") continue;
       timed.push({
-        item: { kind: "check", on: band.actor, text: event.text, ok: event.kind === "check", at: event.at },
+        item: { kind: "check", on: actorOf(event) ?? band.actor, text: event.text, ok: event.kind === "check", at: event.at },
         ms: msOf(event.takenAt, event.at),
       });
     }
 
-    return { title: band.title, at: band.at, actor: band.actor, items: sorted(timed) };
+    return { number: band.number, title: band.title, at: band.at, actor: band.actor, items: sorted(timed) };
   });
 
   const used = new Set<string>();
@@ -239,6 +254,7 @@ export function pagesOf(flow: ProvenFlow): PageLane[] {
   const visits: PageVisit[] = flow.visits ?? [];
   const origin: string | undefined = firstOrigin(visits);
   const bands: Band[] = bandsOf(flow);
+  const actorOf = lookedAt(flow);
   const shown: string = flow.shown ?? flow.actors?.[0] ?? "user";
   const order: string[] = [...new Set([...(flow.actors ?? []), ...visits.map((visit) => visit.actor)])];
 
@@ -260,8 +276,8 @@ export function pagesOf(flow: ProvenFlow): PageLane[] {
           const from: string = previous.id;
           const to: string = node.id;
           if (!edges.some((edge) => edge.from === from && edge.to === to)) {
-            const band: Band | undefined = bands[visit.step];
-            const label: string = band ? `${visit.step + 1} · ${band.title}` : `step ${visit.step + 1}`;
+            const band: Band | undefined = bands.find((each) => each.number === visit.step);
+            const label: string = visit.step < 0 ? "before the first step" : band ? `${visit.step + 1} · ${band.title}` : `step ${visit.step + 1}`;
             edges.push({ from, to, label, step: visit.step, at: visit.at, redirects });
           }
         }
@@ -285,11 +301,11 @@ export function pagesOf(flow: ProvenFlow): PageLane[] {
     for (const event of band.events) {
       if (event.takenAt === undefined) continue;
       if (event.shot !== undefined) {
-        const node: PageNode | undefined = nodeAt(shown, event.takenAt);
+        const node: PageNode | undefined = nodeAt(actorOf(event) ?? shown, event.takenAt);
         if (node && node.shot === undefined) node.shot = event.shot;
       }
       if (event.kind === "check" || event.kind === "fail") {
-        nodeAt(band.actor, event.takenAt)?.checks.push({ text: event.text, ok: event.kind === "check", at: event.at });
+        nodeAt(actorOf(event) ?? band.actor, event.takenAt)?.checks.push({ text: event.text, ok: event.kind === "check", at: event.at });
       }
     }
   }
@@ -312,9 +328,9 @@ export function sequenceMermaid(seq: Sequence): string {
   for (const name of seq.lifelines) lines.push(`  participant ${id.get(name)} as ${mermaidText(name)}`);
   const first: string = id.get(seq.lifelines[0] ?? "") ?? "p0";
   const last: string = id.get(seq.lifelines.at(-1) ?? "") ?? first;
-  seq.bands.forEach((band, index) => {
+  seq.bands.forEach((band) => {
     const span: string = first === last ? first : `${first},${last}`;
-    lines.push(`  Note over ${span}: ${index + 1} · ${mermaidText(band.title)} (${band.at.toFixed(1)} s)`);
+    lines.push(`  Note over ${span}: ${band.number < 0 ? "" : `${band.number + 1} · `}${mermaidText(band.title)} (${band.at.toFixed(1)} s)`);
     for (const item of band.items) {
       if (item.kind === "check") {
         lines.push(`  Note right of ${id.get(item.on)}: ${item.ok ? "✓" : "✗"} ${mermaidText(item.text)}`);
@@ -423,7 +439,7 @@ export function sequenceSvg(seq: Sequence): string {
       .map((line, at) => `<text x="12" y="${y + 36 + at * 15}">${esc(line)}</text>`)
       .join("");
     parts.push(
-      `<g class="seek" data-at="${band.at}">${shade}<text x="12" y="${y + 20}" font-weight="700">${index + 1} · ${band.at.toFixed(1)} s</text>${title}<title>${esc(band.title)}</title></g>`,
+      `<g class="seek" data-at="${band.at}">${shade}<text x="12" y="${y + 20}" font-weight="700">${band.number < 0 ? "" : `${band.number + 1} · `}${band.at.toFixed(1)} s</text>${title}<title>${esc(band.title)}</title></g>`,
     );
 
     band.items.forEach((item, at) => {

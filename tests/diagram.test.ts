@@ -98,7 +98,7 @@ describe("the sequence diagram", () => {
   it("writes Mermaid that names the step and escapes what Mermaid reads as syntax", () => {
     const text = sequenceMermaid({
       lifelines: ["member", "app"],
-      bands: [{ title: "Pay; then #check", at: 1, actor: "member", items: [] }],
+      bands: [{ number: 0, title: "Pay; then #check", at: 1, actor: "member", items: [] }],
     });
     expect(text).toContain("participant p0 as member");
     expect(text).toContain("Note over p0,p1: 1 · Pay#59; then #35;check (1.0 s)");

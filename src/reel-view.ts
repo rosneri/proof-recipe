@@ -1,0 +1,155 @@
+/**
+ * What plays a proof's recordings in the player and the exported video: one screen that shows the
+ * page in use at each moment, over all of them. It is an element that behaves like a <video>
+ * (currentTime, duration, play, pause and their events), so the rest of the page needs to know
+ * nothing about clips. Plain JavaScript, run by both pages.
+ */
+
+export const reelStyle: string = `
+.reel{position:relative;width:100%;aspect-ratio:var(--ar,1.7778);background:#000;overflow:hidden}
+.reel>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;border-radius:0}
+.reel>video[hidden]{display:none}
+.reel>.nofilm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;margin:0;padding:24px;color:#a3adb5;background:#0c0e10}
+.reel>.nofilm[hidden]{display:none}
+`;
+
+export const reelSource: string = `
+/** With a frame length given, a recording is always shown at the middle of one of its frames. */
+function reelOf(flow, source, frame) {
+  const root = document.createElement("div");
+  root.className = "reel";
+  const old = !flow.clips;
+  const clips = old ? (flow.video ? [{ file: flow.video, label: flow.shown || "", from: 0 }] : []) : flow.clips;
+  const cuts = flow.cuts && flow.cuts.length ? flow.cuts : [{ at: 0, page: 0 }];
+  const none = document.createElement("p");
+  none.className = "nofilm";
+  none.hidden = true;
+  const views = clips.map((clip) => {
+    if (!clip.file) return null;
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.hidden = true;
+    video.preload = "auto";
+    root.append(video);
+    return video;
+  });
+  root.append(none);
+  let position = 0, playing = false, rate = 1, shown = -1, pinned = null, wall = 0, sought = Promise.resolve();
+  const lastEvent = flow.events.length ? flow.events[flow.events.length - 1].at : 0;
+  function lengthNow() {
+    const ends = clips.map((clip, index) => {
+      const own = views[index] && Number.isFinite(views[index].duration) ? views[index].duration : 0;
+      return clip.until !== undefined ? clip.until : clip.from + own;
+    });
+    const films = Math.max(0, ...ends);
+    return films > 0 ? Math.max(films, old ? 0 : lastEvent + 0.2) : lastEvent + 2;
+  }
+  function load(index) {
+    const video = views[index];
+    if (!video || video.dataset.asked) return;
+    video.dataset.asked = "1";
+    video.addEventListener("loadedmetadata", () => { say("loadedmetadata"); if (old) say("durationchange"); if (index === shown) place(index); });
+    video.addEventListener("seeked", () => { if (index === shown) say("seeked"); });
+    video.addEventListener("timeupdate", () => { if (index === shown) step(); });
+    // A page that has to fetch the recording first gives a promise.
+    Promise.resolve(source(clips[index].file)).then((from) => { video.src = from; });
+  }
+  function say(kind) { root.dispatchEvent(new Event(kind)); }
+  function pageAt(time) {
+    if (pinned !== null) return pinned;
+    let page = cuts[0].page;
+    for (const cut of cuts) if (cut.at <= time + 1e-6) page = cut.page;
+    return page;
+  }
+  /** Where in its own recording a page is at this moment: its first or last frame outside it. */
+  function local(index, time) {
+    const clip = clips[index];
+    const last = clip.until !== undefined ? clip.until - clip.from : Infinity;
+    const own = Number.isFinite(views[index].duration) ? views[index].duration : last;
+    const at = Math.max(0, time - clip.from);
+    return Math.max(0, Math.min(frame ? (Math.floor(at / frame + 1e-6) + 0.5) * frame : at, last, Math.max(0, own - 0.001)));
+  }
+  function runs(index, time) {
+    return views[index] && time >= clips[index].from && local(index, time) >= time - clips[index].from - 1e-6;
+  }
+  function place(index) {
+    const video = views[index];
+    if (!video || !video.readyState) return Promise.resolve();
+    const at = local(index, position);
+    if (Math.abs(video.currentTime - at) < 1e-6) { say("seeked"); return Promise.resolve(); }
+    return new Promise((done) => { video.addEventListener("seeked", done, { once: true }); video.currentTime = at; });
+  }
+  function show(index) {
+    if (index === shown) return false;
+    if (views[shown]) { views[shown].pause(); views[shown].hidden = true; }
+    shown = index;
+    const clip = clips[index];
+    none.hidden = Boolean(views[index]);
+    none.textContent = views[index] ? "" : clip ? "There is no recording of this page. " + (clip.missing || "") : flow.actors && flow.actors.length ? "There is no recording." : "No page was opened, so there is nothing to see. The checks are on the timeline.";
+    if (views[index]) { views[index].hidden = false; load(index); }
+    say("switch");
+    return true;
+  }
+  /** Puts the reel at its position, on the page of that moment. */
+  function settle() { show(pageAt(position)); sought = place(shown); return sought; }
+  function run() {
+    const video = views[shown];
+    wall = performance.now();
+    if (video && runs(shown, position)) { video.playbackRate = rate; video.play().catch(() => {}); }
+    else if (video) video.pause();
+  }
+  let waiting = false;
+  function step() {
+    if (!playing || waiting) return;
+    const video = views[shown];
+    const now = performance.now();
+    if (video && runs(shown, position) && !video.ended && !video.paused) position = Math.max(position, clips[shown].from + video.currentTime);
+    else position += ((now - wall) / 1000) * rate;
+    wall = now;
+    if (position >= lengthNow() - 0.005) { position = lengthNow(); root.pause(); say("ended"); return; }
+    if (pageAt(position) !== shown) {
+      waiting = true;
+      settle().then(() => { waiting = false; if (playing) run(); });
+    } else if (video && video.paused && !video.ended && runs(shown, position)) run();
+    say("timeupdate");
+  }
+  function loop() { if (!playing) return; step(); requestAnimationFrame(loop); }
+  Object.defineProperties(root, {
+    currentTime: { get: () => position, set: (at) => { position = Math.min(lengthNow(), Math.max(0, at)); settle(); if (playing) run(); say("timeupdate"); } },
+    duration: { get: lengthNow },
+    paused: { get: () => !playing },
+    ended: { get: () => !playing && position >= lengthNow() - 0.005 },
+    playbackRate: { get: () => rate, set: (value) => { rate = value; if (views[shown]) views[shown].playbackRate = value; } },
+    videoWidth: { get: () => (views[shown] && views[shown].videoWidth) || 0 },
+    videoHeight: { get: () => (views[shown] && views[shown].videoHeight) || 0 },
+    /** The clips, the one on screen, and which one the viewer asked to stay on (null follows the proof). */
+    clips: { value: clips },
+    shown: { get: () => shown },
+    pinned: { get: () => pinned, set: (index) => { pinned = index; settle(); if (playing) run(); } },
+    settled: { get: () => sought },
+  });
+  root.play = () => { if (playing) return; playing = true; cuts.forEach((cut) => load(cut.page)); settle().then(() => { if (playing) run(); }); wall = performance.now(); say("play"); requestAnimationFrame(loop); };
+  root.pause = () => { if (!playing) return; playing = false; if (views[shown]) views[shown].pause(); say("pause"); };
+  show(pageAt(0));
+  return root;
+}
+/** The steps of a proof, each with what was said in it. What came before the first step has number -1. */
+function stepsOf(flow) {
+  const steps = [];
+  let number = -1;
+  const early = flow.trail.some((row) => row.step < 0) || (flow.visits || []).some((visit) => visit.step < 0 && visit.actor);
+  flow.events.forEach((event, index) => {
+    if (event.kind === "step") { number += 1; steps.push({ at: event.at, title: event, events: [], number }); }
+    else if (steps.length === 0) steps.push({ at: 0, title: null, events: [], number: -1 });
+    if (steps.length === 1 && number === 0 && early) steps.unshift({ at: 0, title: null, events: [], number: -1 });
+    steps[steps.length - 1].events.push({ event, index });
+  });
+  return steps;
+}
+/** The name of the page on screen at a moment, when a proof has more than one. */
+function labelOf(flow, page) {
+  const clips = flow.clips || [];
+  return clips.length > 1 && clips[page] ? clips[page].label : "";
+}
+`;

@@ -1,7 +1,9 @@
 import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
 import type { InlinedPage, InlinedVideo } from "./media.js";
-import { headlineOf, saidOf } from "./result.js";
-import type { ProofRun } from "./types.js";
+import { reelSource, reelStyle } from "./reel-view.js";
+import { headlinesOf, isKept, saidOf } from "./result.js";
+import type { ProofRun, ProvenFlow } from "./types.js";
+import { notKnown, versionText } from "./version.js";
 
 function inline(run: ProofRun): string {
   return JSON.stringify(run).replaceAll("<", "\\u003c");
@@ -31,11 +33,19 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0 0 10px}
 .earlier{margin-top:16px;padding-top:12px;border-top:1px dashed var(--line)}
 .flow{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:16px;align-items:start}
 @media(max-width:720px){.flow{grid-template-columns:minmax(0,1fr)}}
-video{width:100%;border-radius:10px;background:#000;display:block}
+${reelStyle}
+.reel{border-radius:10px;cursor:pointer}
+.whose{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;font-size:13px;color:var(--mute)}
+.whose button{min-height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer}
+.whose button.on{background:var(--now);color:var(--on-now);border-color:var(--now)}
+.also{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.also figure{margin:0;width:min(280px,100%)}.also img{display:block;width:100%;border-radius:6px;background:#fff}.also figcaption{font-size:13px;color:var(--mute);margin-bottom:4px}
+.tested{font-size:12.5px;color:var(--mute);overflow-wrap:anywhere}
+.apart{margin-top:4px;padding-top:2px;border-top:1px dashed var(--line)}
 .screen{--ar:1.7778;width:100%;max-width:min(100%,1280px,calc(78vh * var(--ar)));margin-inline:auto}
 .flow{max-width:1800px;margin-inline:auto}
 .player{border-radius:10px}.player:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
-.screen{position:relative}.screen>video{cursor:pointer}
+.screen{position:relative}
 .overlay{display:flex;align-items:flex-start;gap:8px;margin-top:8px;padding:6px 10px;border-radius:8px;background:var(--panel);font-size:14px;line-height:1.4;min-height:calc(2.8em + 12px);pointer-events:none}
 .overlay[hidden]{display:none}
 .overlay.empty{visibility:hidden}
@@ -45,7 +55,7 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .sq{flex:none;width:10px;height:10px;border-radius:3px;background:var(--mute)}.sq.check{background:var(--ok)}.sq.fail{background:var(--bad)}.sq.hint{background:none;border:1px solid var(--mute)}
 .page{position:absolute;left:0;top:0;border:0;background:#fff;transform-origin:0 0;border-radius:10px}
 .page[hidden]{display:none}
-.screen.html>video{visibility:hidden}
+.screen.html>.reel{visibility:hidden}
 .lead{position:absolute;inset:0;display:flex;flex-direction:column;gap:8px;padding:20px 22px;border-radius:10px;background:linear-gradient(180deg,rgba(12,14,16,.55),rgba(12,14,16,.94));color:#eef1f3;overflow-y:auto}
 .lead>:first-child{margin-top:auto}
 .lead[hidden]{display:none}
@@ -55,7 +65,7 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .lead .detail{margin:0;color:#a3adb5;font-size:13px}
 .lead ul{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
 .lead li{display:flex;align-items:flex-start;gap:8px;font-size:14px;overflow-wrap:anywhere}
-.screen.lead-on>video{visibility:hidden}
+.screen.lead-on>.reel{visibility:hidden}
 .pagebar{position:absolute;right:12px;top:12px;display:flex;gap:6px;align-items:center;padding:4px 4px 4px 10px;border-radius:8px;background:rgba(0,0,0,.82);font-size:13px}
 .pagebar[hidden]{display:none}
 .pagebar button{min-height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer}
@@ -159,14 +169,15 @@ body.focus .focusbar{display:flex}
 body.focus header,body.focus .tabs,body.focus .compare{display:none}
 body.focus main>section:not(.current){display:none}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:10;padding:8px 14px;border-radius:8px;background:var(--now);color:var(--on-now);font-size:14px;pointer-events:none}
-.extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}.extras video{max-height:40vh}
 `;
 
 const script: string = `
+${reelSource}
 const run = JSON.parse(document.getElementById("run").textContent);
 const diagrams = JSON.parse(document.getElementById("diagrams").textContent);
 const results = JSON.parse(document.getElementById("results").textContent);
-const came = new Map(run.flows.map((flow, index) => [flow, results[index]]));
+const came = new Map(run.flows.map((flow, index) => [flow, results[index].said]));
+const stamps = new Map(run.flows.map((flow, index) => [flow, results[index].stamp]));
 const pages = Object.fromEntries(JSON.parse(document.getElementById("pages").textContent).map((page) => [page.file, page.html]));
 const media = Object.fromEntries(JSON.parse(document.getElementById("media").textContent).map((video) => [video.file, video.base64]));
 function source(file) {
@@ -191,8 +202,8 @@ function flowSection(flow, number, inGroup, group) {
   section.id = "flow-" + number;
   if (inGroup) section.className = "variation";
   section.append(text(inGroup ? "h3" : "h2", inGroup ? variationName(flow.scenario) : flow.title));
-  const later = flow.recorded ? " · recorded later: " + flow.recorded.against + " · " + flow.recorded.commit + " · " + flow.recorded.startedAt : "";
-  section.append(text("p", flow.project + later, "mute"));
+  section.append(text("p", flow.project + (stamps.get(flow) ? " · " + stamps.get(flow) : ""), "mute"));
+  if (flow.note) section.append(text("p", flow.note, "mute"));
   section.append(resultOf(flow));
   if (!flow.video && !flow.events.length) {
     // Skipped, or never started: the reason is all there is.
@@ -209,10 +220,31 @@ function flowSection(flow, number, inGroup, group) {
   player.setAttribute("aria-label", "Video of " + flow.title + ". Left and right arrows jump between marks, up and down arrows move between proofs in the focused view, Shift with an arrow steps one frame, Space plays or pauses.");
   const screen = document.createElement("div");
   screen.className = "screen";
-  const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  if (flow.video) video.src = source(flow.video);
+  const video = reelOf(flow, source);
+  if (!video.clips.some((clip) => clip.file)) screen.style.setProperty("--ar", "3.2");
+  const whose = document.createElement("div");
+  whose.className = "whose";
+  whose.hidden = video.clips.length < 2;
+  const people = video.clips.map((clip, index) => {
+    const button = text("button", clip.label);
+    button.type = "button";
+    button.addEventListener("click", () => { video.pinned = video.pinned === index ? null : index; whoseNow(); });
+    return button;
+  });
+  const following = text("button", "Follow the proof");
+  following.type = "button";
+  following.addEventListener("click", () => { video.pinned = null; whoseNow(); });
+  function whoseNow() {
+    people.forEach((button, index) => {
+      button.classList.toggle("on", index === video.shown);
+      button.setAttribute("aria-pressed", String(index === video.pinned));
+      button.title = index === video.pinned ? "Go back to the page in use" : "Stay on this page";
+    });
+    following.hidden = video.pinned === null;
+  }
+  whose.append(text("span", "On screen"), ...people, following);
+  video.addEventListener("switch", whoseNow);
+  whoseNow();
   const overlay = text("div", "", "overlay");
   const clock = text("div", "", "clock");
   const page = document.createElement("iframe");
@@ -295,32 +327,27 @@ function flowSection(flow, number, inGroup, group) {
   tools.className = "tools";
   const caption = document.createElement("div");
   caption.className = "caption";
-  player.append(screen, overlay, controls, tools);
+  const also = document.createElement("div");
+  also.className = "also";
+  player.append(whose, screen, overlay, controls, tools, also);
   left.append(player, caption);
   const side = document.createElement("div");
   side.className = "side";
   const bar = document.createElement("div");
   bar.className = "bar";
   const noted = flow.trail.filter((entry) => entry.source === "test").length;
-  const lane = (!flow.trailRead ? "server not read" : flow.trail.length - noted + " on the server") + (noted ? " · " + noted + " from the test" : "");
+  const lane = (flow.trailFailed ? "the server could not be read" : !flow.trailRead ? "server not read" : flow.trail.length - noted + (flow.trailStandIn ? " made-up server rows (stand-in)" : " on the server")) + (noted ? " · " + noted + " from the test" : "");
   const foldAll = text("button", "Fold all");
   foldAll.type = "button";
   const untagged = flow.untagged || [];
   const about = text("span", "Timeline · " + lane + (untagged.length ? " · some requests not tagged" : ""));
-  if (untagged.length) about.title = "Server work for these is matched by time only: " + untagged.join("; ");
+  if (flow.trailFailed) about.title = flow.trailFailed;
+  else if (untagged.length) about.title = "Server work for these is matched by time only: " + untagged.join("; ");
   bar.append(about, foldAll);
   const list = document.createElement("div");
   list.className = "list";
   side.append(bar, list);
-  const steps = [];
-  let open = null;
-  flow.events.forEach((event, index) => {
-    if (event.kind === "step" || open === null) {
-      open = { at: event.at, title: event.kind === "step" ? event : null, events: [], index: steps.length };
-      steps.push(open);
-    }
-    open.events.push({ event, index });
-  });
+  const steps = stepsOf(flow);
   const folded = new Set();
   const readsOpen = new Set();
   const evNodes = [];
@@ -331,7 +358,7 @@ function flowSection(flow, number, inGroup, group) {
     node.append(text("span", "", "d " + (entry.source === "test" ? "test" : entry.effect || "read")), text("span", entry.name), text("span", entry.milliseconds === undefined ? "" : entry.milliseconds + " ms", "ms"));
     const more = document.createElement("div");
     more.className = "more";
-    [entry.effect, entry.outcome, entry.actor && "by " + entry.actor, ...Object.entries(entry.detail || {}).map(([key, value]) => key + " " + value)]
+    [entry.standIn && "made up by the flow in place of the app", entry.effect, entry.outcome, entry.actor && "by " + entry.actor, ...Object.entries(entry.detail || {}).map(([key, value]) => key + " " + value)]
       .filter(Boolean).forEach((part) => more.append(text("span", part)));
     node.append(more);
     node.addEventListener("click", () => node.classList.toggle("open"));
@@ -371,12 +398,15 @@ function flowSection(flow, number, inGroup, group) {
       }
       const box = document.createElement("div");
       box.className = "step" + (folded.has(at) ? " closed" : "");
-      const rows = flow.trail.filter((entry) => entry.step === at);
+      const own = flow.trail.filter((entry) => entry.step === step.number);
+      // Matched by nothing but the clock: another proof may have caused them.
+      const loose = own.filter((entry) => entry.matched === "time");
+      const rows = own.filter((entry) => !loose.includes(entry));
       const head = document.createElement("button");
       head.type = "button";
       head.className = "head";
       const next = steps[at + 1];
-      const end = next ? next.at : Number.isFinite(video.duration) ? video.duration : flow.events[flow.events.length - 1].at;
+      const end = next ? next.at : video.duration;
       head.append(text("span", "▾", "chev"), document.createTextNode(step.title ? step.title.text : "Before the first step"),
         text("span", rows.length ? rows.length + (rows.length === 1 ? " row" : " rows") : "", "n"), text("span", end > step.at ? seconds(end - step.at) : "", "t"));
       head.addEventListener("click", () => { folded.has(at) ? folded.delete(at) : folded.add(at); draw(); });
@@ -388,6 +418,10 @@ function flowSection(flow, number, inGroup, group) {
         node.append(text("span", event.kind, "k"), document.createTextNode(event.text));
         if (hasSeverity && event.kind === "check") node.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
         if (event.why && !event.outside) node.append(text("div", event.why.sentence));
+        if ((event.tested || []).length) node.append(text("div", "Tested: " + event.tested.join("; ") + (event.valuesOnly ? ". Values only, no page was looked at" : ""), "tested"));
+        const where = labelOf(flow, event.page);
+        if (where && isCheck(event) && !event.valuesOnly) node.append(text("span", [where, ...(event.also || []).map((other) => labelOf(flow, other.page))].join(" and "), "pg"));
+        if (event.before) node.append(text("span", "before the recording", "pg"));
         if (event.html) node.append(text("span", "HTML", "pg"));
         else if (event.missing) { const none = text("span", "HTML not kept", "pg"); none.title = event.missing.join("; "); node.append(none); }
         node.addEventListener("click", () => seek(event.at));
@@ -414,6 +448,13 @@ function flowSection(flow, number, inGroup, group) {
         body.append(fold);
         if (readsOpen.has(at)) reads.forEach((entry) => body.append(row(entry)));
       }
+      if (loose.length) {
+        const key = "loose-" + at;
+        const fold = text("div", (readsOpen.has(key) ? "▾ " : "▸ ") + loose.length + (loose.length === 1 ? " row that" : " rows that") + " may belong to another proof (matched by time only)", "fold apart");
+        fold.addEventListener("click", () => { readsOpen.has(key) ? readsOpen.delete(key) : readsOpen.add(key); draw(); });
+        body.append(fold);
+        if (readsOpen.has(key)) loose.forEach((entry) => body.append(row(entry)));
+      }
       box.append(head, body);
       step.box = box;
       into.append(box);
@@ -427,20 +468,6 @@ function flowSection(flow, number, inGroup, group) {
     foldAll.textContent = close ? "Open all" : "Fold all";
     draw();
   });
-  if (flow.extraVideos.length) {
-    const extras = document.createElement("div");
-    extras.className = "extras";
-    flow.extraVideos.forEach((file) => {
-      const clip = document.createElement("video");
-      clip.controls = true;
-      clip.muted = true;
-      clip.playsInline = true;
-      clip.src = source(file);
-      clip.title = file;
-      extras.append(clip);
-    });
-    left.append(extras);
-  }
   grid.append(left, side);
   section.append(grid);
   section.stop = () => video.pause();
@@ -481,6 +508,7 @@ function flowSection(flow, number, inGroup, group) {
     buttons[0].click();
   }
   let last = -2;
+  let alsoOf = null;
   function paint() {
     const time = video.currentTime;
     let now = -1;
@@ -501,7 +529,21 @@ function flowSection(flow, number, inGroup, group) {
     overlay.hidden = !options.overlay;
     overlay.classList.toggle("empty", opening || !current);
     overlay.replaceChildren();
-    if (current && !opening) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text, "say"));
+    if (current && !opening) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text + (current.valuesOnly && video.clips.length ? " (compares values, so the page used last is shown)" : ""), "say"));
+    // The other pages this check looked at, as they were at that moment.
+    const others = !opening && video.paused && current && current.also && time - current.at < 1.5 / 25 ? current : null;
+    if (alsoOf !== others) {
+      alsoOf = others;
+      also.replaceChildren(...(others ? others.also : []).filter((other) => other.shot).map((other) => {
+        const figure = document.createElement("figure");
+        const picture = document.createElement("img");
+        picture.src = other.shot;
+        picture.alt = "";
+        picture.addEventListener("error", () => figure.remove());
+        figure.append(text("figcaption", "Also looked at: " + (labelOf(flow, other.page) || "another page")), picture);
+        return figure;
+      }));
+    }
     const said = flow.events.filter((event) => event.at <= time).pop();
     caption.replaceChildren();
     if (said) caption.append(text("b", said.kind), document.createTextNode(said.text));
@@ -549,7 +591,9 @@ function flowSection(flow, number, inGroup, group) {
     const [width, height] = viewportOf(pageFile);
     page.style.width = width + "px";
     page.style.height = height + "px";
-    page.style.transform = "scale(" + (screen.clientWidth / width) + ")";
+    const scale = Math.min(video.clientWidth / width, video.clientHeight / height);
+    page.style.transform = "scale(" + scale + ")";
+    page.style.left = (video.clientWidth - width * scale) / 2 + "px";
   }
   function restore() {
     try {
@@ -597,10 +641,7 @@ function flowSection(flow, number, inGroup, group) {
   pageVideo.addEventListener("click", () => { peek = true; paint(); player.focus(); });
   let picked = null;
   let markNodes = [];
-  function length() {
-    if (Number.isFinite(video.duration) && video.duration > 0) return video.duration;
-    return (flow.events.length ? flow.events[flow.events.length - 1].at : 0) + 2;
-  }
+  function length() { return video.duration; }
   function shown() { return (kinds.overview ? [intro] : []).concat(flow.events.filter((event) => kinds[event.kind] && wanted(event))); }
   function toggle(label, on, flip) {
     const button = text("button", label);
@@ -640,7 +681,7 @@ function flowSection(flow, number, inGroup, group) {
     toggle("Page as HTML when stopped", options.html, () => { options.html = !options.html; remember("html", options.html); peek = false; paint(); return options.html; }),
     toggle(hasSeverity ? "Slow down at selected severities" : "Slow down at checks", options.slow, () => { options.slow = !options.slow; remember("slow", options.slow); return options.slow; }),
   );
-  player.append(switches);
+  player.insertBefore(switches, also);
   function seekTo(at, event) {
     video.pause();
     video.currentTime = Math.min(length(), Math.max(0, at));
@@ -738,7 +779,9 @@ function flowSection(flow, number, inGroup, group) {
   }
   video.addEventListener("timeupdate", paint);
   video.addEventListener("seeked", paint);
-  video.addEventListener("loadedmetadata", () => { if (video.videoWidth) screen.style.setProperty("--ar", String(video.videoWidth / video.videoHeight)); fit(); draw(); scrub.max = String(length()); layMarks(); });
+  // The first recording sets the shape of the screen, so it doesn't jump from page to page.
+  let shaped = false;
+  video.addEventListener("loadedmetadata", () => { if (video.videoWidth && !shaped) { shaped = true; screen.style.setProperty("--ar", String(video.videoWidth / video.videoHeight)); } fit(); draw(); scrub.max = String(length()); layMarks(); });
   const sized = new ResizeObserver(fit);
   sized.observe(left);
   draw();
@@ -1046,29 +1089,41 @@ export function readPlayer(html: string): PlayerData {
   return { run: read("run"), diagrams: read("diagrams"), pages: read("pages"), media: read("media") };
 }
 
+/** Where, when and against which version a proof ran, when that isn't what the page's top says of all of them. */
+function stampText(run: ProofRun, flow: ProvenFlow, always: boolean): string {
+  const at = flow.recorded;
+  if (at === undefined) return always ? versionText(run) : "";
+  const when: string = isKept(flow, run) ? `, recorded ${at.startedAt}` : "";
+  return `${at.against} · ${at.baseUrl ? `${at.baseUrl} · ` : ""}${versionText(at)}${when}`;
+}
+
 export function pageOf({ run, diagrams, pages, media }: PlayerData): string {
-  const headline: string = escaped(headlineOf(run.flows));
+  const { now, kept } = headlinesOf(run);
+  const headline: string = escaped(now);
   const others: number = run.otherFailures ?? 0;
+  const versions: string[] = [...new Set(run.flows.map((flow) => (flow.recorded ?? run).commit))].map((commit) => (commit === notKnown ? "one not known" : commit));
+  const results = run.flows.map((flow) => ({ said: saidOf(flow), stamp: stampText(run, flow, versions.length > 1) }));
 
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${headline}</title>
 <style>${style}</style></head><body>
-<header><h1>${headline}</h1>
-<p class="mute" id="where"></p>${others > 0 ? `
+<header><h1>${headline}</h1>${kept === undefined ? "" : `
+<p>Kept from earlier runs: ${escaped(kept)}</p>`}${run.unfinished ? `
+<p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}
+<p class="mute">${escaped(`${run.against} · ${run.baseUrl ? `${run.baseUrl} · ` : ""}${versionText(run)} · ${run.startedAt}`)}</p>${versions.length > 1 ? `
+<p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}${others > 0 ? `
 <p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}<nav class="verdicts" id="verdicts"></nav>
 <button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
 <div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what"><span id="focuswhat"></span> <span class="mute">· ${headline}</span></span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
 <main id="flows"></main>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="run">${inline(run)}</script>
-<script type="application/json" id="results">${JSON.stringify(run.flows.map(saidOf)).replaceAll("<", "\\u003c")}</script>
+<script type="application/json" id="results">${JSON.stringify(results).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="diagrams">${JSON.stringify(diagrams).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="pages">${JSON.stringify(pages).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="media">${JSON.stringify(media)}</script>
 <script>{${script}
-const later = run.flows.filter((flow) => flow.recorded).length;
-document.getElementById("where").textContent = run.against + " · " + run.baseUrl + " · " + run.commit + " · " + run.startedAt + (later ? " · " + later + (later === 1 ? " proof" : " proofs") + " recorded later" : "");
 }</script>
 </body></html>
 `;

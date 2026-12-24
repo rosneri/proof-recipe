@@ -1,12 +1,18 @@
-import { htmlName, placedShots, shotName } from "../src/shots";
+import type { TestResult } from "@playwright/test/reporter";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gathered, safeName } from "../src/gather";
+import { partsOf } from "../src/parts";
+import { htmlName, shotName } from "../src/shots";
 import { describe, expect, it } from "vitest";
 import { flowName, provenFlow, runFolderName } from "../src/folder";
 import { waitBeforeNext } from "../src/hold";
-import { placed } from "../src/place";
+import { placed, traceMark } from "../src/place";
 import { descriptionOf, forkOf, paramsOf, shownOf, titleFieldOf, titleOf, withForks } from "../src/scenarios";
 import { playerOf } from "../src/player";
 import { summaryOf } from "../src/summary";
-import type { ProofRun, ProvenFlow } from "../src/types";
+import type { ProofRecord, ProofRun, ProvenFlow } from "../src/types";
 
 const proved: ProvenFlow = provenFlow({
   flow: "open-the-home-page",
@@ -154,52 +160,85 @@ describe("placing server rows", () => {
 
   it("falls back to time, after the server clock's offset", () => {
     const rows = placed([{ at: "2026-01-01T10:00:02.000Z", name: "open" }], events, zeroAt, 1_000);
-    expect(rows[0]?.step).toBe(0);
+    expect(rows[0]).toMatchObject({ step: 0, matched: "time", at: "2026-01-01T10:00:01.000Z" });
+  });
+
+  it("keeps what came before the first step out of the first step", () => {
+    expect(placed([{ at: "2026-01-01T10:00:00.100Z", name: "sign in" }], events, zeroAt, 0)[0]?.step).toBe(-1);
+  });
+
+  it("leaves out rows that carry another proof's trace, and their siblings", () => {
+    const rows = placed(
+      [
+        { at: "2026-01-01T10:00:02.000Z", name: "theirs", traceId: `${traceMark}ffff`, requestId: "r1" },
+        { at: "2026-01-01T10:00:02.000Z", name: "theirs too", requestId: "r1" },
+        { at: "2026-01-01T10:00:02.000Z", name: "a trace of the server's own", traceId: "abcd" },
+      ],
+      events,
+      zeroAt,
+      0,
+      [{ step: 0, traceId: `${traceMark}aaaa` }],
+    );
+    expect(rows.map((row) => [row.name, row.matched])).toEqual([["a trace of the server's own", "time"]]);
   });
 });
 
-describe("the screenshots", () => {
-  it("move into the run folder under the flow's name, beside the moment they show", () => {
-    const placed = placedShots(
-      [
-        { at: 0.4, kind: "step", text: "Open the page", shot: shotName(0) },
-        { at: 1.1, kind: "check", text: "The heading shows", shot: shotName(1) },
-      ],
-      new Map([[shotName(0), "/tmp/results/proof-shot-001.png"]]),
-      "home-web-1",
-    );
+describe("the files of a proof", () => {
+  /** A run folder in which a test left these files and this record. */
+  function left(files: Record<string, string>, record: Partial<ProofRecord>): { run: string; parts: string } {
+    const run: string = mkdtempSync(join(tmpdir(), "proof-run-"));
+    const parts: string = join(run, "parts");
+    const mine: string = partsOf(parts, "t1", 0);
+    mkdirSync(mine, { recursive: true });
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(mine, name), content);
+    writeFileSync(join(mine, "proof.json"), JSON.stringify({ shown: "ada", events: [], actors: ["ada"], traces: [], ...record }));
+    return { run, parts };
+  }
+  const result = { retry: 0, attachments: [] } as unknown as TestResult;
 
-    expect(placed.events).toEqual([
+  it("move into the run folder under the flow's name, beside the moment they show", () => {
+    const { run, parts } = left(
+      { [shotName(0)]: "one", [shotName(2)]: "three", [htmlName(2)]: "<p>", "proof-film-01.webm": "film" },
+      {
+        events: [
+          { at: 0.4, kind: "step", text: "Open the page", shot: shotName(0) },
+          { at: 1.1, kind: "check", text: "The heading shows", shot: shotName(1) },
+          { at: 2.4, kind: "snapshot", text: "Card typed in", shot: shotName(2), html: htmlName(2), also: [{ page: 1, shot: shotName(0) }] },
+        ],
+        clips: [
+          { file: "proof-film-01.webm", actor: "ada", label: "ada", from: 0 },
+          { file: "proof-film-02.webm", actor: "../eve", label: "../eve", from: 1 },
+        ],
+      },
+    );
+    const found = gathered(run, parts, "t1", result, "home-web-1");
+
+    expect(found?.record.events).toEqual([
       { at: 0.4, kind: "step", text: "Open the page", shot: "shots/home-web-1-001.png" },
       { at: 1.1, kind: "check", text: "The heading shows" },
+      { at: 2.4, kind: "snapshot", text: "Card typed in", shot: "shots/home-web-1-003.png", html: "snaps/home-web-1-003.html", also: [{ page: 1, shot: "shots/home-web-1-001.png" }] },
     ]);
-    expect(placed.copies).toEqual([
-      { from: "/tmp/results/proof-shot-001.png", to: "shots/home-web-1-001.png" },
-    ]);
+    expect(readFileSync(join(run, "shots/home-web-1-003.png"), "utf8")).toBe("three");
+    expect(found?.video).toBe("home-web-1-1-ada.webm");
+    expect(readFileSync(join(run, "home-web-1-1-ada.webm"), "utf8")).toBe("film");
+    expect(found?.record.clips?.[1]).toEqual({ actor: "../eve", label: "../eve", from: 1, missing: "The recording was cut off with the test." });
+    expect(existsSync(partsOf(parts, "t1", 0))).toBe(false);
   });
-});
 
-describe("the HTML captures", () => {
-  it("move into snaps/ beside the screenshot of the same moment", () => {
-    const placed = placedShots(
-      [{ at: 2.4, kind: "snapshot", text: "Card typed in", shot: shotName(2), html: htmlName(2) }],
-      new Map([
-        [shotName(2), "/tmp/results/proof-shot-003.png"],
-        [htmlName(2), "/tmp/results/proof-html-003.html"],
-      ]),
-      "pay-web-1",
-    );
+  it("are read from the attachments when there is no folder, and not moved", () => {
+    const run: string = mkdtempSync(join(tmpdir(), "proof-run-"));
+    const from: string = join(mkdtempSync(join(tmpdir(), "proof-results-")), "ada.webm");
+    writeFileSync(from, "film");
+    const body: Buffer = Buffer.from(JSON.stringify({ shown: "ada", events: [], actors: ["ada"], traces: [] }));
+    const attached = { retry: 0, attachments: [{ name: "proof.json", contentType: "application/json", body }, { name: "ada.webm", contentType: "video/webm", path: from }] } as TestResult;
 
-    expect(placed.events).toEqual([
-      {
-        at: 2.4,
-        kind: "snapshot",
-        text: "Card typed in",
-        shot: "shots/pay-web-1-003.png",
-        html: "snaps/pay-web-1-003.html",
-      },
-    ]);
-    expect(placed.copies.map((copy) => copy.to)).toEqual(["shots/pay-web-1-003.png", "snaps/pay-web-1-003.html"]);
+    expect(gathered(run, join(run, "parts"), "t1", attached, "home-web-1")?.video).toBe("home-web-1-ada.webm");
+    expect(existsSync(from)).toBe(true);
+  });
+
+  it("have names that are safe on any system", () => {
+    expect(safeName("../Ada Löve/lace: <3>")).toBe("Ada-Löve-lace-3");
+    expect(safeName("///")).toBe("proof");
   });
 });
 

@@ -30,14 +30,29 @@ try {
   await page.goto(`file://${out}${run}/index.html`);
   await page.locator("#exitfocus").click().catch(() => undefined);
 
-  // selftest-update recorded one variation again into this player: only that one says so.
-  const updated = JSON.parse(readFileSync(`${out}${run}/run.json`, "utf8")) as ProofRun;
-  const later = updated.flows.filter((flow) => flow.recorded);
-  expectThat(later.length === 1 && later[0]?.scenario?.name === "padded", "update: only the variation recorded again is replaced");
+  // selftest-update recorded one variation again into a copy of this player. The copy speaks for
+  // that one, and counts the ones it kept apart.
+  const copy: string = fileURLToPath(new URL("../test-results/updated-player", import.meta.url));
+  const updated = JSON.parse(readFileSync(`${copy}/run.json`, "utf8")) as ProofRun;
+  const again = updated.flows.filter((flow) => !flow.recorded);
+  expectThat(again.length === 1 && again[0]?.scenario?.name === "padded", "update: only the variation recorded again is replaced");
   expectThat(updated.flows.length === 9, "update: every other proof is still there");
-  expectThat((await page.locator("#where").innerText()).includes("1 proof recorded later"), "update: the header says one proof was recorded later");
-  expectThat((await page.locator("#flows section p.mute", { hasText: "recorded later:" }).count()) === 1, "update: that proof says when it was recorded");
-  expectThat(existsSync(`${out}${run}/replaced`), "update: the previous player is kept in replaced/");
+  const after: Page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  await after.goto(`file://${copy}/index.html`);
+  await after.locator("#exitfocus").click();
+  expectThat((await after.locator("h1").innerText()) === "1 proved", "update: the headline is about the proof just recorded");
+  expectThat((await after.locator("header").innerText()).includes("Kept from earlier runs: 6 proved, 1 skipped, 1 failed as expected"), "update: the kept proofs are counted apart");
+  // The three variations share a heading, and one of them is the new one.
+  expectThat((await after.locator("#flows section p.mute", { hasText: ", recorded 20" }).count()) === 8, "update: each kept proof says when it was recorded");
+  expectThat(existsSync(`${copy}/replaced`), "update: the previous player is kept in replaced/");
+  await after.close();
+
+  // Harbor's own rows are in the lane, matched by the tags of this proof's own requests.
+  const first = JSON.parse(readFileSync(`${out}${run}/run.json`, "utf8")) as ProofRun;
+  const recorded = first.flows.filter((flow) => flow.events.length > 0);
+  expectThat(recorded.every((flow) => flow.trailRead && !flow.trailStandIn && flow.trail.some((row) => row.source !== "test" && row.matched === "trace")), "lane: every proof shows what Harbor's server did for it");
+  expectThat(recorded.every((flow) => flow.trail.every((row) => row.matched !== "time")), "lane: nothing is matched by time only, so nothing may be another proof's");
+  expectThat(first.commit !== "not known" && Boolean(first.commitNote?.startsWith("from the folder the app ran in")), "version: it is the commit of the folder Harbor runs in");
 
   // The result is the first thing read, and what is not proved says why without counting as failed.
   expectThat((await page.locator("h1").innerText()) === "7 proved, 1 skipped, 1 failed as expected", "result: the headline counts each kind of ending");
@@ -63,7 +78,7 @@ try {
   await section.getByRole("button", { name: "◂ Mark" }).click();
   expectThat(await shown(page, section), "back on the mark: the page shows again");
 
-  await section.locator("video").evaluate((video) => (video as HTMLVideoElement).play());
+  await section.locator(".reel").evaluate((reel) => (reel as HTMLVideoElement).play());
   await page.waitForTimeout(300);
   expectThat(!(await shown(page, section)), "while the video plays: the video shows");
 
@@ -77,7 +92,7 @@ try {
 
   await group.getByRole("tab", { name: "Padded", exact: true }).click();
   const twice: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Padded", exact: true }) }).first();
-  await twice.locator("video").evaluate((video) => {
+  await twice.locator(".reel").evaluate((video) => {
     const clip = video as HTMLVideoElement;
     clip.pause();
     clip.currentTime = 0;
@@ -96,13 +111,13 @@ try {
   const refused: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Names Over 24 Characters Are Refused" }) }).first();
   expectThat((await refused.locator(".lead").innerText()).includes("Names Over 24 Characters Are Refused"), "an explicit title replaces the Title Case key");
   await group.getByRole("tab", { name: "Padded", exact: true }).click();
-  await twice.locator("video").evaluate((video) => (video as HTMLVideoElement).play());
+  await twice.locator(".reel").evaluate((video) => (video as HTMLVideoElement).play());
   await page.waitForTimeout(300);
   expectThat(!(await lead.isVisible()), "once the video plays: the explanation card hides");
 
   // The overview card at the start of a variation is a moment of its own: the arrows land on it first.
   const intro: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Padded", exact: true }) }).first();
-  const introVideo = intro.locator("video");
+  const introVideo = intro.locator(".reel");
   expectThat((await intro.locator(".mk.overview").count()) === 1, "variation: the overview is a mark on the timeline");
   await introVideo.evaluate((video) => { const clip = video as HTMLVideoElement; clip.pause(); clip.currentTime = 1; clip.dispatchEvent(new Event("seeked")); });
   await intro.locator(".player").focus();
@@ -117,7 +132,7 @@ try {
   const plainCard = async (title: string): Promise<{ mark: number; visible: boolean; text: string; blanks: number }> => {
     const root: Locator = page.locator("#flows section", { hasText: title }).first();
     await root.scrollIntoViewIfNeeded();
-    await root.locator("video").evaluate((video) => {
+    await root.locator(".reel").evaluate((video) => {
       const clip = video as HTMLVideoElement;
       clip.pause();
       clip.currentTime = 0;
@@ -150,7 +165,7 @@ try {
   expectThat((await line.count()) > 0, "diagrams: each check on a page card is its own click target");
   const wanted: number = Number(await line.getAttribute("data-at"));
   await line.dispatchEvent("click");
-  const landed: number = await section.locator("video").evaluate((video) => (video as HTMLVideoElement).currentTime);
+  const landed: number = await section.locator(".reel").evaluate((video) => (video as HTMLVideoElement).currentTime);
   expectThat(Math.abs(landed - wanted - 0.001) < 0.02, "diagrams: clicking a check lands on its moment, not before it");
   expectThat((await section.locator(".caption").innerText()).includes(((await line.locator("title").textContent()) ?? "?").slice(0, 20)), "diagrams: the caption shows that check");
 
@@ -182,7 +197,7 @@ try {
   await playerSection.locator(".mk").last().click();
   const both = await playerSection.evaluate((root) => {
     const caption = root.querySelector(".overlay") as HTMLElement | null;
-    return { video: root.querySelector(".screen video")?.getBoundingClientRect().toJSON(), caption: caption?.getBoundingClientRect().toJSON(), shown: !caption?.hidden };
+    return { video: root.querySelector(".screen .reel")?.getBoundingClientRect().toJSON(), caption: caption?.getBoundingClientRect().toJSON(), shown: !caption?.hidden };
   });
   expectThat(Boolean(both.shown && both.caption && both.video && apart(both.caption, both.video)), "player: the check caption does not overlap the video");
 
@@ -194,11 +209,13 @@ try {
   // tsx wraps named functions in a helper the page does not have.
   await viewer.evaluate("globalThis.__name = (value) => value");
   for (const flow of proven.flows) {
-    const recording = flow.video ? recordingOf(runFolder, flow.video) : undefined;
-    if (!recording) continue;
+    const [opening] = flow.cuts ?? [];
+    const film = flow.clips?.[opening?.page ?? 0];
+    const recording = film?.file ? recordingOf(runFolder, film.file) : undefined;
+    if (!film || !recording) continue;
     const marks = flow.events
-      .filter((event) => event.kind === "check" && event.shot && existsSync(`${runFolder}/${event.shot}`))
-      .map((event) => ({ at: event.at, shot: readFileSync(`${runFolder}/${event.shot}`).toString("base64") }));
+      .filter((event) => event.kind === "check" && flow.clips?.[event.page ?? 0] === film && event.shot && existsSync(`${runFolder}/${event.shot}`))
+      .map((event) => ({ at: event.at - film.from, shot: readFileSync(`${runFolder}/${event.shot}`).toString("base64") }));
     const seen = await viewer.evaluate(
       async ({ video, marks }) => {
         const clip = document.createElement("video");
@@ -247,14 +264,13 @@ try {
   }
   await viewer.close();
   for (const flow of proven.flows) {
-    const recording = flow.video ? recordingOf(runFolder, flow.video) : undefined;
-    if (!recording) continue;
+    if (!flow.video) continue;
     const exported = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-    await exported.route("http://localhost/**", (route) =>
-      new URL(route.request().url()).pathname === "/video.webm"
-        ? route.fulfill({ body: Buffer.from(recording), contentType: "video/webm" })
-        : route.fulfill({ body: exportPageOf(flow), contentType: "text/html; charset=utf-8" }),
-    );
+    await exported.route("http://localhost/**", (route) => {
+      const path: string = new URL(route.request().url()).pathname;
+      if (!path.startsWith("/film/")) return route.fulfill({ body: exportPageOf(flow), contentType: "text/html; charset=utf-8" });
+      return route.fulfill({ body: Buffer.from(recordingOf(runFolder, decodeURIComponent(path.slice(6))) ?? ""), contentType: "video/webm" });
+    });
     await exported.goto("http://localhost/export");
     await exported.evaluate(() => window.ready);
     let overlapped = 0, inside = 0, frames = 0;
@@ -262,7 +278,7 @@ try {
       await exported.evaluate((at) => window.show(at), event.at + 0.01);
       const boxes = await exported.evaluate(() => {
         return {
-          video: document.getElementById("video")!.getBoundingClientRect().toJSON(),
+          video: document.querySelector(".reel")!.getBoundingClientRect().toJSON(),
           cap: document.getElementById("cap")!.getBoundingClientRect().toJSON(),
           stage: document.getElementById("stage")!.getBoundingClientRect().toJSON(),
         };

@@ -6,12 +6,16 @@ import { firstLine, judged, UnclearCheck, type Assertion } from "./assertion.js"
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { capturePage } from "./capture.js";
 import { rememberLoaded, type Loaded } from "./loaded.js";
-import { nothingChecked, withoutRetries } from "./result.js";
-import { Problems } from "./problems.js";
+import { isAct, listen, unheard } from "./looks.js";
+import { Parts } from "./parts.js";
+import { traceMark } from "./place.js";
+import { addressOn, Problems } from "./problems.js";
+import { Reel } from "./reel.js";
 import { htmlName, shotName } from "./shots.js";
 import { errorAt, placeOf, Spoken } from "./spoken.js";
 import { tagRequests, type Tagging } from "./tag.js";
-import { StepWatch, type Claim } from "./watch.js";
+import { nothingChecked, withoutRetries } from "./result.js";
+import { emptyClaim, StepWatch, type Claim } from "./watch.js";
 import { plain, whyOf } from "./why.js";
 import type {
   PageVisit,
@@ -25,8 +29,7 @@ import type {
   Why,
 } from "./types.js";
 
-/** The attachment the narrator writes its record to, read by the reporter. */
-export const recordName = "proof.json";
+export { recordName } from "./parts.js";
 
 /** Set by the reporter for the workers it starts: this run has a trail, so requests are worth tagging. */
 export const hasTrail = "PROOF_HAS_TRAIL";
@@ -70,7 +73,7 @@ export interface Proof {
    */
   track<T>(name: string, work: () => Promise<T> | T, options?: TrackOptions<T>): Promise<T>;
   /**
-   * Captures the shown page as HTML now, with a label, and marks the moment on the timeline.
+   * Captures the page in use as HTML now, with a label, and marks the moment on the timeline.
    * Parts HTML can't hold (WebGL, video, a frame that refuses) are kept as photos.
    */
   snapshot(text: string): Promise<void>;
@@ -97,7 +100,7 @@ export interface NarratorOptions {
   origin?: string;
   /** Other addresses to tag, such as an API on its own host. Only those that accept the header are. */
   alsoTag?: string[];
-  /** Screenshot the shown page at each step, hint and check. Default: true. */
+  /** Take a picture of the page in use at each step, hint and check. Default: true. */
   screenshots?: boolean;
   /** Also capture the page as HTML at these moments. Default: "fails". */
   html?: HtmlMoments;
@@ -113,17 +116,19 @@ export interface NarratorOptions {
  */
 export interface Narrator {
   readonly proof: Proof;
-  /** Starts watching a context: stamps traces and, for the shown one, starts the video clock. */
+  /** Starts watching a context: tags its requests, follows its pages and, when asked, films them. */
   watch(name: string, context: BrowserContext, options?: WatchOptions): Promise<void>;
-  /** Starts a deferred video and its clock, once. Without `start` in `watch` it does nothing. */
-  startVideo(): Promise<void>;
+  /** Starts a video that was put off, once: that of `page`, or every one of them. */
+  startVideo(page?: Page): Promise<void>;
+  /** Says how long the first page took to draw, in milliseconds. A long one is named on the opening card. */
+  loadedIn(milliseconds: number | undefined): void;
   /**
    * Call it when the test's body is over and before its browser closes. Marks what broke it on the
    * timeline, and gives back an error the test must still fail with: a forgotten `await`, a failed
    * check the flow caught, or a proof that checks nothing. Throw it once everything is closed.
    */
   settle(): Promise<Error | undefined>;
-  /** Waits out the tail hold, so the last thing said stays on the video. */
+  /** Waits out the tail hold, so the last thing said stays on the video, and ends the filming. */
   hold(): Promise<void>;
   /** Attaches the record for the reporter. `shown` names the actor whose video is the proof's. */
   finish(shown: string): Promise<ProofRecord>;
@@ -132,8 +137,13 @@ export interface Narrator {
 export interface WatchOptions {
   shown?: boolean;
   /**
-   * Starts the shown actor's video later than its first page: called once, by `startVideo` or by
-   * the first check, and the video clock starts when it returns.
+   * Films every page of the context. `late` leaves the first one alone until `startVideo` is called
+   * for it, or until the first check. Leave it out when your fixture records the context itself.
+   */
+  film?: { size?: { width: number; height: number }; late?: boolean };
+  /**
+   * For a fixture with its own recorder: starts the shown actor's video later than its first page.
+   * Called once, by `startVideo` or by the first check, and the clock starts when it returns.
    */
   start?: () => Promise<void>;
 }
@@ -152,8 +162,13 @@ function isLimit(message: string = ""): boolean {
   return /^(Error: )?Test timeout of/.test(plain(message));
 }
 
+/** The attachment name of a page's recording, counted from 0. */
+export function filmName(index: number): string {
+  return `proof-film-${String(index + 1).padStart(2, "0")}.webm`;
+}
+
 function newTraceId(): string {
-  return randomBytes(16).toString("hex");
+  return traceMark + randomBytes(12).toString("hex");
 }
 
 function traceparentOf(traceId: string): string {
@@ -161,8 +176,12 @@ function traceparentOf(traceId: string): string {
 }
 
 export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Narrator {
-  const events: ProofEvent[] = [];
-  const traces: StepTrace[] = [];
+  /** What was said, with the runner's clock. Seconds are worked out when it is written down. */
+  const spokenOf: { ms: number; order: number; event: ProofEvent }[] = [];
+  const parts = new Parts(testInfo);
+  const reel = new Reel((index) => parts.path(filmName(index)));
+  let traces: StepTrace[] = [];
+  let stepCount = 0;
   const lane: TrailRow[] = [];
   const actors: string[] = [];
   const visits: PageVisit[] = [];
@@ -170,7 +189,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   const calls: { spoken: Spoken<unknown>; place: Error; name: string }[] = [];
   /** The errors already on the timeline, as Playwright will report them at the end. */
   const told: string[] = [];
-  const problems = new Problems(() => ({ at: seconds(), step: currentStep() }));
+  const problems = new Problems(() => ({ at: Date.now(), step: currentStep() }));
   const steps = new StepWatch(testInfo, (error) => void broke(error));
   /** Per step: the actor named by the test, the first to navigate or write, the first to send anything. */
   const named = new Map<number, string>();
@@ -186,18 +205,30 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   let opened: number | undefined;
   let start: (() => Promise<void>) | undefined;
   let starting: Promise<void> | undefined;
+  let loadTook: number | undefined;
   let last: number | undefined;
   let traceId: string = newTraceId();
+  /** Pages whose filming waits for something to show. */
+  const late = new Set<number>();
+  const begun: Promise<void>[] = [];
+  const stopListening: (() => void)[] = [];
+  let taken = 0;
+  let shownActor: string | undefined;
+  // What the server does before the first step belongs to this proof too.
+  traces.push({ step: -1, traceId });
 
-  function seconds(): number {
-    return zero === undefined ? 0 : Math.max(0, (Date.now() - zero) / 1000);
+  /** Second 0: the first recording's start, or, with none, the first thing that was said. */
+  function zeroNow(): number | undefined {
+    return zero ?? reel.zero();
   }
 
-  function shownPage(): Page | undefined {
-    return shownContext
-      ?.pages()
-      .filter((each) => !each.isClosed())
-      .at(-1);
+  function secondsAt(ms: number): number {
+    const from: number | undefined = zeroNow() ?? spokenOf[0]?.ms;
+    return from === undefined ? 0 : Math.max(0, (ms - from) / 1000);
+  }
+
+  function seconds(): number {
+    return secondsAt(Date.now());
   }
 
   function capturesHtml(kind: ProofEventKind): boolean {
@@ -206,16 +237,13 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     return moments === "all";
   }
 
-  async function capture(name: string, missing: string[]): Promise<string | undefined> {
-    const page: Page | undefined = shownPage();
+  async function capture(page: Page | undefined, name: string, missing: string[], picture: Buffer | undefined): Promise<string | undefined> {
     if (!page) return undefined;
     try {
       const files: Loaded | undefined = loaded.get(page.context());
-      const html: string = await capturePage(page, { mask: options.mask ?? [], missing, ...(files && { loaded: files }) });
-      // Attached from a file: a body-only attachment has no path for the reporter to copy.
-      const path: string = testInfo.outputPath(name);
-      await writeFile(path, html);
-      await testInfo.attach(name, { path, contentType: "text/html" });
+      const html: string = await unheard(() => capturePage(page, { mask: options.mask ?? [], missing, ...(files && { loaded: files }), ...(picture && { picture }) }));
+      await writeFile(parts.path(name), html);
+      await parts.keep(name, "text/html");
       return name;
     } catch (error) {
       missing.push(`the page itself: ${firstLine(error)}`);
@@ -223,28 +251,36 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     }
   }
 
-  async function shoot(name: string): Promise<string | undefined> {
-    if (!screenshots) return undefined;
-    const page: Page | undefined = shownPage();
-    if (!page) return undefined;
+  async function shoot(page: Page | undefined): Promise<{ name: string; png: Buffer } | undefined> {
+    if (!screenshots || !page) return undefined;
+    const name: string = shotName(taken);
+    taken += 1;
     try {
-      const path: string = testInfo.outputPath(name);
-      await page.screenshot({ path, timeout: 2_000, caret: "initial" });
-      await testInfo.attach(name, { path, contentType: "image/png" });
-      return name;
+      const png: Buffer = await unheard(() => page.screenshot({ path: parts.path(name), timeout: 2_000, caret: "initial" }));
+      await parts.keep(name, "image/png");
+      return { name, png };
     } catch {
       return undefined;
     }
   }
 
-  function startVideo(): Promise<void> {
-    if (!start || !shownPage()) return Promise.resolve();
-    starting ??= start().then(() => {
-      zero = Date.now();
-      // Hold the screen that just appeared before saying anything about it.
-      last = zero;
-    });
-    return starting;
+  async function startVideo(page?: Page): Promise<void> {
+    if (start && shownContext?.pages().length) {
+      starting ??= start().then(() => {
+        zero = Date.now();
+        // Hold the screen that just appeared before saying anything about it.
+        last = zero;
+      });
+      await starting;
+    }
+    const only: number | undefined = page && reel.indexOf(page);
+    for (const index of [...late]) {
+      if (page && index !== only) continue;
+      late.delete(index);
+      begun.push(reel.film(index)!.start());
+      await begun.at(-1);
+      last = Math.max(last ?? 0, Date.now());
+    }
   }
 
   let queue: Promise<unknown> = Promise.resolve();
@@ -264,25 +300,66 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     return made;
   }
 
-  async function say(kind: ProofEventKind, text: string, more: Pick<ProofEvent, "severity" | "why" | "outside"> = {}): Promise<void> {
-    // A check is about what is on screen, so the video must be running by then.
-    // When it can't start, what broke must still be told.
-    if (kind !== "step" && kind !== "hint") await (more.outside ? startVideo().catch(() => undefined) : startVideo());
-    // What broke is marked when it broke. Everything else waits until the last thing could be read.
-    if (last !== undefined && !more.outside) await sleep(waitBeforeNext(Date.now() - last));
-    last = Date.now();
-    const event: ProofEvent = { at: seconds(), kind, text, takenAt: new Date(last).toISOString(), ...more };
-    const index: number = events.length;
+  /** A text the player can show, or an error at the line that gave something else. */
+  function textOf(call: string, text: unknown, place: Error): string {
+    if (typeof text === "string" && text.trim() !== "") return text;
+    throw errorAt(place, new Error(`Write the text for the reader first: ${call}("What a person sees"${call === "proof.check" ? ", expect(…)" : ""}). It was given ${text === "" ? "an empty text" : text === undefined ? "nothing" : `an ${typeof text}`.replace(/^an (?![aeiou])/, "a ")}.`));
+  }
+
+  type More = Pick<ProofEvent, "severity" | "why" | "outside" | "tested" | "actor">;
+
+  /** Steps, hints and snapshots wait until the last thing could be read. */
+  async function say(kind: ProofEventKind, text: string, more: More = {}, actor?: string): Promise<void> {
+    if (kind === "snapshot") await startVideo();
+    if (last !== undefined) await sleep(waitBeforeNext(Date.now() - last));
+    const about: number | undefined = reel.current(actor);
+    // A step that names its actor is seen on that actor's page from its start.
+    if (about !== undefined && actor !== undefined) reel.cut(about);
+    await mark(kind, text, { ms: Date.now(), pages: about === undefined ? [] : [about] }, more);
+  }
+
+  /** Puts something on the timeline at a moment that has just been, with the picture of that moment. */
+  async function mark(kind: ProofEventKind, text: string, { ms, pages, valuesOnly }: { ms: number; pages: number[]; valuesOnly?: boolean }, more: More = {}): Promise<void> {
+    last = Math.max(last ?? 0, ms);
+    const order: number = said;
+    said += 1;
+    const about: number | undefined = pages.at(-1);
+    const others: number[] = pages.slice(0, -1);
+    const [taken, ...rest] = await Promise.all([shoot(reel.pageAt(about)), ...others.map((each) => shoot(reel.pageAt(each)))]);
     // A page that crashed or closed can't be pictured any more: the last picture before it is shown.
-    const shot: string | undefined = (await shoot(shotName(index))) ?? (kind === "fail" ? events.filter((each) => each.shot).at(-1)?.shot : undefined);
+    const shot: string | undefined = taken?.name ?? (kind === "fail" ? [...spokenOf].reverse().find(({ event }) => event.shot && event.page === about)?.event.shot : undefined);
     const missing: string[] = [];
-    const html: string | undefined = capturesHtml(kind) ? await capture(htmlName(index), missing) : undefined;
-    events.push({
-      ...event,
-      ...(shot !== undefined && { shot }),
-      ...(html !== undefined && { html }),
-      ...(missing.length > 0 && { missing }),
+    const html: string | undefined = capturesHtml(kind) ? await capture(reel.pageAt(about), htmlName(order), missing, taken?.png) : undefined;
+    spokenOf.push({
+      ms,
+      order,
+      event: {
+        at: 0,
+        kind,
+        text,
+        takenAt: new Date(ms).toISOString(),
+        ...more,
+        ...(about !== undefined && { page: about }),
+        ...(valuesOnly && { valuesOnly: true as const }),
+        ...(others.length > 0 && { also: others.map((page, index) => ({ page, ...(rest[index] !== undefined && { shot: rest[index].name }) })) }),
+        ...(shot !== undefined && { shot }),
+        ...(html !== undefined && { html }),
+        ...(missing.length > 0 && { missing }),
+      },
     });
+    spokenOf.sort((a, b) => a.ms - b.ms || a.order - b.order);
+    writeDown();
+  }
+  let said = 0;
+
+  /** The marks as they are written down, in seconds. */
+  function eventsNow(): ProofEvent[] {
+    const from: number | undefined = zeroNow();
+    return spokenOf.map(({ ms, event }) => ({ ...event, at: secondsAt(ms), ...(from !== undefined && ms < from && { before: true as const }) }));
+  }
+
+  function writeDown(): void {
+    parts.soFar(recordNow());
   }
 
   function remember(error: unknown): void {
@@ -296,24 +373,35 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const doing: string | undefined = isLimit(messageOf(error)) ? steps.doing() : undefined;
     if (doing) why.sentence = why.sentence.replace(/\.$/, ` while ${doing}.`);
     else if (problems.crashed && !/^Error: expect|^expect/.test(why.full)) why.sentence = "The page crashed.";
-    return inTurn(() => say("fail", why.sentence, { why, outside: true }));
+    const about: number | undefined = reel.current();
+    const ms: number = Date.now();
+    return inTurn(async () => {
+      // When it can't start, what broke must still be told.
+      await startVideo().catch(() => undefined);
+      await mark("fail", why.sentence, { ms, pages: about === undefined ? [] : [about] }, { why, outside: true });
+    });
   }
 
   function currentStep(): number {
-    return Math.max(0, traces.length - 1);
+    return stepCount - 1;
   }
 
   function seen(actor: string, strongly: boolean): void {
-    if (traces.length === 0) return;
+    if (stepCount === 0) return;
     const step: number = currentStep();
     if (strongly && !acted.has(step)) acted.set(step, actor);
     if (!sent.has(step)) sent.set(step, actor);
   }
 
-  function follow(actor: string, page: Page): void {
+  function follow(actor: string, page: Page, film: WatchOptions["film"]): void {
+    const index: number = reel.add(actor, page, film && { ...(film.size && { size: film.size }) });
+    if (film?.late && index === reel.current(actor)) late.add(index);
+    else if (film) begun.push(reel.film(index)!.start().catch(() => undefined));
+    // Another window opened by the flow is what its actor sees next.
+    if (index !== reel.current(actor)) reel.use(index, true);
     problems.follow(actor, page);
     const waitForURL: Page["waitForURL"] = page.waitForURL.bind(page);
-    page.waitForURL = (url, urlOptions) => steps.wait(() => waitForURL(url, urlOptions));
+    page.waitForURL = (url, urlOptions) => steps.wait(`the address to be ${String(url)}`, () => waitForURL(url, urlOptions));
     const redirected = new Map<string, string[]>();
     page.on("request", (request) => {
       let main = false;
@@ -329,20 +417,23 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       for (let from = request.redirectedFrom(); from; from = from.redirectedFrom()) chain.unshift(from.url());
       if (chain.length > 0) redirected.set(request.url(), chain);
     });
-    page.on("framenavigated", (frame) => {
-      if (frame !== page.mainFrame() || !/^https?:/.test(frame.url())) return;
-      const url: string = frame.url();
+    const arrived = (url: string): void => {
       const redirects: string[] | undefined = redirected.get(url);
       redirected.delete(url);
       const now: number = Date.now();
       visits.push({
-        at: seconds(),
+        at: 0,
         takenAt: new Date(now).toISOString(),
         actor,
         url,
         step: currentStep(),
         ...(redirects && { redirects }),
       });
+    };
+    // A window that another page opened has often loaded before it is heard of.
+    if (/^https?:/.test(page.url())) arrived(page.url());
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame() && /^https?:/.test(frame.url())) arrived(frame.url());
     });
   }
 
@@ -354,15 +445,17 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     if (!actors.includes(name)) {
       actors.push(name);
       loaded.set(context, rememberLoaded(context));
-      for (const page of context.pages()) follow(name, page);
-      context.on("page", (page) => follow(name, page));
+      for (const page of context.pages()) follow(name, page, watched.film);
+      context.on("page", (page) => follow(name, page, watched.film));
+      if (stopListening.length === 0) stopListening.push(listen(context, heard));
     }
     if (watched.shown) {
+      shownActor = name;
       shownContext = context;
       start = watched.start;
       const open = (): void => {
         opened ??= Date.now();
-        if (!start) zero ??= opened;
+        if (!start && !watched.film) zero ??= opened;
       };
       if (context.pages().length > 0) open();
       else context.once("page", open);
@@ -377,20 +470,47 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     await tagging;
   }
 
+  /** Every call of the flow, with the page it is for. */
+  function heard(call: Parameters<Parameters<typeof listen>[1]>[0]): void {
+    if ("route" in call) {
+      const from: string | undefined = call.route && addressOn(call.route, call.url);
+      noted({ name: `answered by the flow, not the app: ${from ?? "a request"}`, effect: "stand-in", standIn: true });
+      return;
+    }
+    const index: number | undefined = reel.indexOf(call.page);
+    if (index === undefined || call.method === "close") return;
+    const claim: Claim | undefined = steps.now();
+    if (claim && !claim.pages.includes(call.page)) claim.pages.push(call.page);
+    reel.use(index, claim !== undefined || call.method === "expect" || isAct(call.method));
+  }
+
   async function checked(text: string, claim: Claim, place: Error, assertion: Assertion, { severity }: CheckOptions): Promise<void> {
-    const more = severity === undefined ? {} : { severity };
+    // What is checked is about to be judged, so it should be on film by then.
+    const filming: Promise<void> = startVideo();
+    filming.catch(() => undefined);
     let failure: { error: unknown; soft: boolean } | undefined;
+    let tested: string[] = [];
     try {
-      const { soft } = await judged(steps, claim, assertion);
+      const { soft, tested: found } = await judged(steps, claim, assertion);
+      tested = found;
       if (soft !== undefined) failure = { error: soft, soft: true };
     } catch (error) {
       const named = error instanceof UnclearCheck ? errorAt(place, new Error(`${error.message}\n\nThe check: "${text}"`)) : error;
       failure = { error: named, soft: false };
     }
-    if (!failure) return inTurn(() => say("check", text, more));
+    // The evidence is of this moment. Time to read it comes after.
+    const ms: number = Date.now();
+    const looked: number[] = claim.pages.flatMap((page) => reel.indexOf(page) ?? []);
+    const about: number | undefined = reel.current();
+    const moment = { ms, pages: looked.length > 0 ? looked : about === undefined ? [] : [about], valuesOnly: looked.length === 0 };
+    if (looked.length > 0) reel.use(looked.at(-1)!, true);
+    if (failure) tested = claim.own.flatMap((each) => (each.what ? [each.what] : []));
+    const more: More = { ...(severity !== undefined && { severity }), ...(tested.length > 0 && { tested: [...new Set(tested)] }) };
+    await filming;
+    if (!failure) return mark("check", text, moment, more);
     const { error, soft } = failure;
     remember(error);
-    await inTurn(() => say("fail", text, { ...more, why: whyOf(error) }));
+    await mark("fail", text, moment, { ...more, why: whyOf(error) });
     if (!soft) throw error;
   }
 
@@ -401,11 +521,12 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const check: Proof["check"] = (text, assertion, checkOptions = {}) => {
       if (!used) close();
       // `check` kept in a variable and called again: what it was given is all there is to go by.
-      const mine: Claim = used ? { own: [], acted: false } : claim;
+      const mine: Claim = used ? emptyClaim() : claim;
       used = true;
       // A check written inside another check is something the outer one tests.
       const inside = steps.begin("assertion");
       const place: Error = placeOf(check);
+      textOf("proof.check", text, place);
       return spoken(`proof.check(${JSON.stringify(text)})`, place, async () => {
         try {
           await checked(text, mine, place, assertion, checkOptions);
@@ -424,24 +545,26 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   function step<T>(text: string, first?: StepOptions | (() => Promise<T> | T), second?: StepOptions): Promise<T | void> {
     const work: (() => Promise<T> | T) | undefined = typeof first === "function" ? first : undefined;
     const actor: string | undefined = (typeof first === "function" ? second : first)?.actor;
+    textOf("proof.step", text, placeOf(step));
     return spoken(`proof.step(${JSON.stringify(text)})`, placeOf(step), async () => {
       await inTurn(async () => {
-        if (actor !== undefined) named.set(traces.length, actor);
-        await say("step", text);
+        if (actor !== undefined) named.set(stepCount, actor);
+        await say("step", text, {}, actor);
         traceId = newTraceId();
-        traces.push({ step: traces.length, traceId });
+        traces = [...traces, { step: stepCount, traceId }];
+        stepCount += 1;
       });
       return work?.();
     });
   }
 
   function hint(text: string): Promise<void> {
+    textOf("proof.hint", text, placeOf(hint));
     return spoken(`proof.hint(${JSON.stringify(text)})`, placeOf(hint), () => inTurn(() => say("hint", text)));
   }
 
   function noted(row: Omit<TrailRow, "step" | "source" | "at">, at: number = Date.now()): void {
-    const step: number = Math.max(0, traces.length - 1);
-    lane.push({ ...row, at: new Date(at).toISOString(), step, source: "test" });
+    lane.push({ ...row, at: new Date(at).toISOString(), step: currentStep(), source: "test" });
   }
 
   function note(name: string, detail?: Record<string, string>, effect: string = "note"): void {
@@ -482,6 +605,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   function snapshot(text: string): Promise<void> {
+    textOf("proof.snapshot", text, placeOf(snapshot));
     return spoken(`proof.snapshot(${JSON.stringify(text)})`, placeOf(snapshot), () => inTurn(() => say("snapshot", text)));
   }
 
@@ -503,10 +627,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     for (const each of missed) await broke(each);
     if (missed.length > 0) return missed[0];
     if (testInfo.errors.length > 0) return undefined;
-    const failed: ProofEvent | undefined = withoutRetries(events).find((event) => event.kind === "fail");
+    const failed: ProofEvent | undefined = withoutRetries(eventsNow()).find((event) => event.kind === "fail");
     // The flow caught it and went on, but a check that did not hold is never a proof.
     if (failed) return new Error(`A check did not hold: "${failed.text}"\n${failed.why?.full ?? ""}`);
-    if (!events.some((event) => event.kind === "check")) return new Error(howToCheck);
+    if (!spokenOf.some(({ event }) => event.kind === "check")) return new Error(howToCheck);
     return undefined;
   }
 
@@ -516,18 +640,23 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
 
   async function hold(): Promise<void> {
     // No navigation and no check: the video still needs something to hold.
-    if (start && zero === undefined) {
+    if (late.size > 0 || (start && zero === undefined)) {
       await startVideo().catch(() => undefined);
       await sleep(tailHold);
     }
     if (last !== undefined) await sleep(Math.max(0, tailHold - (Date.now() - last)));
+    for (const stop of stopListening) stop();
+    await Promise.allSettled(begun);
+    await reel.stop();
+    for (const [index, clip] of reel.clips(secondsAt, filmName).entries()) if (clip.file) await parts.keep(filmName(index), "video/webm");
+    writeDown();
   }
 
   /** Each step event with the actor who acted in it, carrying the last one forward. */
   function withActors(shown: string): ProofEvent[] {
     let step = -1;
     let actor: string = shown;
-    return events.map((event) => {
+    return eventsNow().map((event) => {
       if (event.kind !== "step") return event;
       step += 1;
       actor = named.get(step) ?? acted.get(step) ?? sent.get(step) ?? actor;
@@ -535,30 +664,41 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     });
   }
 
-  async function finish(shown: string): Promise<ProofRecord> {
-    const tagged: Tagging | undefined = await tagging;
-    await tagged?.stop();
-    const untagged: string[] = [...(tagged?.refused ?? [])].map(([address, why]) => `${address}: ${why}`);
-    const record: ProofRecord = {
+  let untagged: string[] = [];
+  let endedAt: number | undefined;
+
+  /** Everything so far, in seconds from the first recording. */
+  function recordNow(shown: string = shownActor ?? actors[0] ?? "none"): ProofRecord {
+    const events: ProofEvent[] = withActors(shown);
+    const from: number | undefined = zeroNow() ?? spokenOf[0]?.ms;
+    const clips = reel.clips(secondsAt, filmName);
+    const cuts = reel.settled(secondsAt, shown, spokenOf.flatMap(({ ms, event }) => (event.page === undefined ? [] : [{ ms, page: event.page }])));
+    return {
       shown,
       ...(options.scenario && { scenario: options.scenario }),
-      events: withActors(shown),
-      ...(zero !== undefined && { zeroAt: zero }),
+      events,
+      ...(from !== undefined && { zeroAt: from }),
       ...(opened !== undefined && { openedAt: opened }),
-      ...(start && zero !== undefined && opened !== undefined && { loadSeconds: (zero - opened) / 1000 }),
-      endedAt: Date.now(),
+      ...(loadTook !== undefined && { loadSeconds: loadTook / 1000 }),
+      endedAt: endedAt ?? Date.now(),
       actors: [...actors],
       traces: [...traces],
       lane: [...lane],
-      visits: [...visits],
+      visits: visits.map((visit) => ({ ...visit, at: secondsAt(Date.parse(visit.takenAt)) })),
+      ...(clips.length > 0 && { clips, cuts }),
       ...(untagged.length > 0 && { untagged }),
       ...(notCovered.length > 0 && { notCovered: [...notCovered] }),
-      ...(problems.list.length > 0 && { problems: problems.list.map((each) => ({ ...each })) }),
+      ...(problems.list.length > 0 && { problems: problems.list.map((each) => ({ ...each, at: secondsAt(each.at) })) }),
     };
-    await testInfo.attach(recordName, {
-      body: JSON.stringify(record),
-      contentType: "application/json",
-    });
+  }
+
+  async function finish(shown: string): Promise<ProofRecord> {
+    const tagged: Tagging | undefined = await tagging;
+    await tagged?.stop();
+    untagged = [...(tagged?.refused ?? [])].map(([address, why]) => `${address}: ${why}`);
+    endedAt = Date.now();
+    const record: ProofRecord = recordNow(shown);
+    await parts.done(record);
     return record;
   }
 
@@ -573,5 +713,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     snapshot,
     notCovered: sayNotCovered,
   };
-  return { proof, watch, startVideo, settle, hold, finish };
+  /** How long the first page took to draw, for the opening card. */
+  function loadedIn(milliseconds: number | undefined): void {
+    loadTook ??= milliseconds;
+  }
+
+  return { proof, watch, startVideo, loadedIn, settle, hold, finish };
 }

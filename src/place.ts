@@ -1,15 +1,20 @@
 import type { ProofEvent, ServerRow, StepTrace, TrailRow } from "./types.js";
 
-function stepAt(events: ProofEvent[], second: number): number {
-  const reached: number = events.filter((e) => e.kind === "step" && e.at <= second).length;
-  return Math.max(0, reached - 1);
+/** Every trace id this tool makes begins like this, so another proof's rows can be told apart. */
+export const traceMark = "70726f6f";
+
+/** The step reached at a second, counted from 0; -1 before the first. */
+export function stepAt(events: ProofEvent[], second: number): number {
+  return events.filter((event) => event.kind === "step" && event.at <= second).length - 1;
 }
 
 /**
- * Puts each server row under the step it belongs to:
+ * Puts each server row under the step it belongs to, and says how it was matched:
  * 1. by the trace id the browser stamped on that step's requests,
  * 2. else by a sibling row of the same request that carried a trace,
- * 3. else by time, after shifting by the server clock's offset (approximate).
+ * 3. else by time (approximate, and the row may be another proof's).
+ * A row that carries another proof's trace is left out. Times are shifted from the server's clock
+ * to the runner's, so a row stands at its moment of the video.
  */
 export function placed(
   rows: ServerRow[],
@@ -20,28 +25,39 @@ export function placed(
 ): TrailRow[] {
   const traced = new Map(traces.map((trace) => [trace.traceId, trace.step]));
   const byRequest = new Map<string, number>();
+  const foreign = new Set<string>();
+  const isForeign = (row: ServerRow): boolean => Boolean(row.traceId?.startsWith(traceMark) && !traced.has(row.traceId));
 
   for (const row of rows) {
+    if (!row.requestId) continue;
     const step: number | undefined = row.traceId ? traced.get(row.traceId) : undefined;
-    if (step !== undefined && row.requestId) byRequest.set(row.requestId, step);
+    if (step !== undefined) byRequest.set(row.requestId, step);
+    else if (isForeign(row)) foreign.add(row.requestId);
   }
 
-  function stepOf(row: ServerRow): number {
-    const step: number | undefined =
-      (row.traceId ? traced.get(row.traceId) : undefined) ??
-      (row.requestId ? byRequest.get(row.requestId) : undefined);
-    return step ?? stepAt(events, (Date.parse(row.at) - offset - zeroAt) / 1000);
-  }
-
-  return rows.map((row) => ({ ...row, step: stepOf(row) }));
+  return rows.flatMap((row): TrailRow[] => {
+    const ms: number = Date.parse(row.at) - offset;
+    const here = Number.isNaN(ms) ? row : { ...row, at: new Date(ms).toISOString() };
+    const byTrace: number | undefined = row.traceId ? traced.get(row.traceId) : undefined;
+    if (byTrace !== undefined) return [{ ...here, step: byTrace, matched: "trace" }];
+    const sibling: number | undefined = row.requestId ? byRequest.get(row.requestId) : undefined;
+    if (sibling !== undefined) return [{ ...here, step: sibling, matched: "request" }];
+    if (isForeign(row) || (row.requestId && foreign.has(row.requestId))) return [];
+    return [{ ...here, step: stepAt(events, Math.max(0, (ms - zeroAt) / 1000)), matched: "time" }];
+  });
 }
 
-/** Server clock minus runner clock, from the app's Date header (1 s resolution). */
+/** Server clock minus runner clock, from the app's Date header. */
 export async function clockOffset(baseUrl: string): Promise<number> {
   try {
-    const response: Response = await fetch(baseUrl, { method: "HEAD", redirect: "manual" });
+    const asked: number = Date.now();
+    const response: Response = await fetch(baseUrl, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(5_000) });
     const served: string | null = response.headers.get("date");
-    return served === null ? 0 : Date.parse(served) - Date.now();
+    if (served === null) return 0;
+    // The header has whole seconds only, so it is half a second behind on average. A difference
+    // smaller than that is no difference.
+    const offset: number = Date.parse(served) + 500 - (asked + Date.now()) / 2;
+    return Math.abs(offset) <= 1_000 ? 0 : offset;
   } catch {
     return 0;
   }

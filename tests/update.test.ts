@@ -21,8 +21,9 @@ function flow(name: string, variation: string | undefined, file: string, text = 
   };
 }
 
+/** Runs named later in the alphabet ran later. */
 function run(flows: ProvenFlow[], commit: string): ProofRun {
-  return { against: "local", baseUrl: "http://localhost:3000", commit, startedAt: "2026-01-03T09:05:00.000Z", flows };
+  return { against: "local", baseUrl: "http://localhost:3000", commit, startedAt: `2026-01-0${commit.charCodeAt(0) - 96}T09:05:00.000Z`, flows };
 }
 
 /** A run folder as the reporter leaves it: videos inside index.html, screenshots beside it. */
@@ -54,9 +55,11 @@ describe("updating chosen proofs of a player", () => {
     const after = readPlayer(readFileSync(update.index, "utf8"));
 
     expect(update.replaced).toEqual(["pay claim › paypal (paypal)"]);
-    expect(after.run.commit).toBe("aaa");
+    // The player speaks for the newest run, and what it kept says which run that was from.
+    expect(after.run.commit).toBe("bbb");
     expect(after.run.flows.map((each) => each.events[0]?.text)).toEqual(["it works", "new check", "it works"]);
-    expect(after.run.flows.map((each) => each.recorded?.commit)).toEqual([undefined, "bbb", undefined]);
+    expect(after.run.flows.map((each) => each.recorded?.commit)).toEqual(["aaa", undefined, "aaa"]);
+    expect(update.headline).toBe("1 proved (kept from earlier runs: 2 proved)");
     expect([0, 1, 2].map((at) => shot(target, after.run, at))).toEqual(["old", "new", "old"]);
     expect(after.run.flows[1]?.video).not.toBe("pay-web-1.webm");
     for (const each of after.run.flows) expect(after.media.map((media) => media.file)).toContain(each.video);
@@ -97,10 +100,62 @@ describe("updating chosen proofs of a player", () => {
     expect(merge.player.run.flows.map((each) => each.verdict)).toEqual(["proved", "proved", "proved"]);
   });
 
-  it("keeps the other variations with a claim that was reworded", () => {
-    const changed: ProvenFlow = { ...flow("pay", "card", "pay-web-1"), scenario: { group: "a member pays", name: "card" } };
+  it("says that a kept proof did not run this time", () => {
+    const skipped: ProvenFlow = { ...flow("refund", undefined, "x"), verdict: "skipped", events: [] };
+    delete skipped.video;
+    const merge = mergeProofs(readPlayer(playerOf(old())), readPlayer(playerOf(run([skipped], "bbb"))));
+    expect(merge.player.run.flows[2]).toMatchObject({ verdict: "proved", note: "From an earlier run. It did not run this time." });
+  });
+
+  it("keeps both when a proof may have been renamed, and says so on both", () => {
+    const changed: ProvenFlow = { ...flow("refund", undefined, "refund-web-1"), title: "money comes back" };
     const merge = mergeProofs(readPlayer(playerOf(old())), readPlayer(playerOf(run([changed], "bbb"))));
 
-    expect(merge.player.run.flows.slice(0, 2).map((each) => each.scenario?.group)).toEqual(["a member pays", "a member pays"]);
+    expect(merge.added).toEqual(["money comes back"]);
+    expect(merge.player.run.flows.map((each) => each.note)).toEqual([
+      undefined,
+      undefined,
+      "“money comes back” may be the new name of this proof. Both are here.",
+      "This may be “refund claim” under a new name. Both are here.",
+    ]);
+  });
+
+  it("tells two tests of one name apart by what they stand in", () => {
+    const one = (id: string, commit: string): ProvenFlow => ({ ...flow("cart", undefined, `cart-${commit}`, commit), id });
+    const base = run([one("web › cart.proof.ts › guest › pays", "a1"), one("web › cart.proof.ts › member › pays", "a2")], "aaa");
+    const merge = mergeProofs(readPlayer(playerOf(base)), readPlayer(playerOf(run([one("web › cart.proof.ts › member › pays", "b")], "bbb"))));
+    expect(merge.player.run.flows.map((each) => each.events[0]?.text)).toEqual(["a1", "b"]);
+  });
+
+  it("does not put an older recording in the place of a newer one", () => {
+    const merge = mergeProofs(readPlayer(playerOf(run([flow("pay", undefined, "x", "new")], "bbb"))), readPlayer(playerOf(run([flow("pay", undefined, "y", "old")], "aaa"))));
+    expect(merge.older).toEqual(["pay claim"]);
+    expect(merge.player.run.flows.map((each) => each.events[0]?.text)).toEqual(["new"]);
+  });
+
+  it("brings the earlier tries of a proof with it, and takes the old ones out", () => {
+    const tried = (commit: string): ProvenFlow[] => [
+      { ...flow("pay", undefined, `${commit}-2`, commit), tries: 2 },
+      { ...flow("pay", undefined, `${commit}-1`, `${commit} first`), tries: 1, triedAgain: true, verdict: "failed" },
+    ];
+    const merge = mergeProofs(readPlayer(playerOf(run([...tried("aaa"), flow("refund", undefined, "r")], "aaa"))), readPlayer(playerOf(run(tried("bbb"), "bbb"))));
+    expect(merge.player.run.flows.map((each) => each.events[0]?.text)).toEqual(["bbb", "bbb first", "it works"]);
+  });
+
+  it("refuses a player that names a file outside its folder", () => {
+    const evil = run([{ ...flow("pay", undefined, "x"), video: "../../.ssh/id.webm" }], "bbb");
+    const from: string = mkdtempSync(join(tmpdir(), "proof-evil-"));
+    writeFileSync(join(from, "index.html"), playerOf(evil));
+    expect(() => updateProofs(folder(old(), "old"), { from })).toThrow(/outside its folder/);
+  });
+
+  it("lets one update of a player run at a time, and clears up after a killed one", () => {
+    const target = folder(old(), "old");
+    const source = folder(run([flow("pay", "card", "pay-web-1", "new")], "bbb"), "new");
+    writeFileSync(join(target, ".updating"), String(process.pid));
+    expect(() => updateProofs(target, { from: source })).toThrow(/Another update/);
+    writeFileSync(join(target, ".updating"), "999999999");
+    expect(updateProofs(target, { from: source }).replaced).toHaveLength(1);
+    expect(existsSync(join(target, ".updating"))).toBe(false);
   });
 });

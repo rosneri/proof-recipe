@@ -2,7 +2,9 @@ import type { Browser, Page } from "@playwright/test";
 import { availableParallelism } from "node:os";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { reelSource, reelStyle } from "./reel-view.js";
 import { saidOf, verdicts } from "./result.js";
+import { filmsOf } from "./media.js";
 import type { ProofEvent, ProofRun, ProvenFlow } from "./types.js";
 import { webmOf, type EncodedFrame } from "./webm.js";
 
@@ -64,7 +66,10 @@ body{background:var(--bg);color:var(--ink);font:22px/1.4 system-ui,sans-serif;di
 body.nopanel{grid-template-columns:minmax(0,1fr)}
 body.nopanel .panel{display:none}
 .stage{position:relative;border-radius:12px;background:#000;overflow:hidden}
-video{position:absolute;display:block;background:#000}
+${reelStyle}
+.reel{position:absolute;aspect-ratio:auto}
+.whose{position:absolute;padding:4px 14px;border-radius:8px;background:var(--panel);font-size:20px;white-space:nowrap}
+.whose[hidden]{display:none}
 .cap{position:absolute;display:flex;align-items:flex-start;gap:12px;padding:10px 16px;border-radius:10px;background:var(--panel);font-size:24px;line-height:1.3;overflow:hidden}
 .cap[hidden]{visibility:hidden}
 .cap .sq{margin-top:.45em}
@@ -127,11 +132,13 @@ export const layoutSource: string = `function layoutOf(box, ratio, strip, gap) {
 
 const script: string = `
 ${layoutSource}
+${reelSource}
 const flow = JSON.parse(document.getElementById("flow").textContent);
 const settings = JSON.parse(document.getElementById("settings").textContent);
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, value) => { const node = document.createElement(tag); if (className) node.className = className; if (value !== undefined) node.textContent = value; return node; };
-const video = $("video");
+const video = reelOf(flow, async (file) => URL.createObjectURL(await (await fetch("/film/" + encodeURIComponent(file))).blob()), 1 / settings.sourceFps);
+$("stage").prepend(video);
 const stage = $("stage");
 if (!settings.panel) document.body.classList.add("nopanel");
 $("title").textContent = flow.title;
@@ -140,21 +147,12 @@ $("meta").append(verdict, el("span", "", flow.project));
 if (flow.scenario && flow.scenario.params) $("meta").append(el("span", "", Object.entries(flow.scenario.params).map(([key, value]) => key + ": " + value).join(" · ")));
 $("error").textContent = flow.error || "";
 
-const steps = [];
-let open = null;
-flow.events.forEach((event) => {
-  if (event.kind === "step" || open === null) {
-    open = { at: event.at, title: event.kind === "step" ? event : null, events: [] };
-    steps.push(open);
-  }
-  if (event.kind !== "step") open.events.push(event);
-});
-let number = 0;
+const steps = stepsOf(flow).map((step) => ({ ...step, events: step.events.map((each) => each.event).filter((event) => event.kind !== "step") }));
 steps.forEach((step) => {
   step.box = el("div", "step");
   const line = el("div", "t");
   const n = el("span", "n");
-  if (step.title) { number += 1; n.append(el("span", "", String(number))); }
+  if (step.title) n.append(el("span", "", String(step.number + 1)));
   line.append(n, el("span", "", step.title ? step.title.text : "Before the first step"));
   const evs = el("div", "evs");
   step.evNodes = step.events.map((event) => {
@@ -189,7 +187,11 @@ function fitVideo() {
   const box = stage.getBoundingClientRect();
   const ratio = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
   const strip = stripHeight(box.width);
-  const at = layoutOf({ width: box.width, height: box.height - pad }, ratio, strip, gap);
+  const tag = video.clips.length > 1 ? 44 : 0;
+  const at = layoutOf({ width: box.width, height: box.height - pad - tag }, ratio, strip, gap);
+  at.video.top += tag;
+  at.strip.top += tag;
+  $("whose").style.left = at.video.left + "px";
   Object.assign(video.style, { left: at.video.left + "px", top: at.video.top + "px", width: at.video.width + "px", height: at.video.height + "px" });
   Object.assign($("cap").style, { left: pad + "px", top: at.strip.top + "px", maxWidth: at.strip.width - pad * 2 - clockWidth + "px" });
   Object.assign($("clock").style, { right: pad + "px", top: at.strip.top + (strip - $("clock").offsetHeight) / 2 + "px" });
@@ -199,7 +201,7 @@ function fillCaption(current) {
   const cap = $("cap");
   cap.className = "cap" + (current && current.kind === "fail" ? " fail" : "");
   cap.replaceChildren();
-  if (current) cap.append(el("span", "sq " + current.kind), el("b", "", current.kind + (hasSeverity && current.kind === "check" ? " · " + severityOf(current) : "")), el("span", "say", current.text));
+  if (current) cap.append(el("span", "sq " + current.kind), el("b", "", current.kind + (hasSeverity && current.kind === "check" ? " · " + severityOf(current) : "")), el("span", "say", current.text + (current.valuesOnly && video.clips.length ? " (compares values)" : "")));
 }
 
 function layMarks() {
@@ -237,7 +239,8 @@ function paint(time) {
       const before = steps[Math.max(0, now - 1)].box;
       list.scrollTop = box.offsetTop + box.offsetHeight > list.clientHeight ? before.offsetTop : 0;
     }
-    const rows = flow.trail.filter((entry) => entry.step === Math.max(now, 0));
+    const rows = now < 0 ? [] : flow.trail.filter((entry) => entry.step === steps[now].number && entry.matched !== "time");
+    $("rows-title").textContent = flow.trailStandIn ? "Made-up server rows (stand-in)" : "On the server in this step";
     $("server").hidden = !flow.trailRead && rows.length === 0;
     $("rows").replaceChildren(...rows.slice(0, settings.rows).map(rowOf));
     if (rows.length > settings.rows) $("rows").append(el("div", "", "+ " + (rows.length - settings.rows) + " more"));
@@ -245,6 +248,8 @@ function paint(time) {
   }
   $("error").hidden = !flow.error || !flow.events.some((event) => event.kind === "fail" && event.at <= time);
   const current = captioned.filter((event) => event.at <= time).pop();
+  $("whose").hidden = video.clips.length < 2;
+  $("whose").textContent = labelOf(flow, video.shown);
   $("cap").hidden = !current;
   fillCaption(current);
   $("clock").textContent = time.toFixed(2) + " s";
@@ -256,29 +261,35 @@ function paint(time) {
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 
 window.ready = (async () => {
-  const blob = await (await fetch("/video.webm")).blob();
-  video.src = URL.createObjectURL(blob);
-  await new Promise((done, fail) => { video.onloadedmetadata = done; video.onerror = () => fail(new Error("The recording did not load")); });
-  // Recordings without a duration in their header report Infinity until the end is sought.
-  if (!Number.isFinite(video.duration)) {
-    video.currentTime = 1e7;
-    await new Promise((done) => { video.onseeked = done; });
+  // The proof is as long as its longest recording. An older one says its length only once its end is sought.
+  if (!flow.clips) {
+    const film = video.querySelector("video");
+    if (film) {
+      if (!film.readyState) await new Promise((done, fail) => { film.onloadedmetadata = done; film.onerror = () => fail(new Error("The recording did not load")); });
+      if (!Number.isFinite(film.duration)) {
+        film.currentTime = 1e7;
+        await new Promise((done) => { film.onseeked = done; });
+      }
+    }
   }
-  const last = flow.events.length ? flow.events[flow.events.length - 1].at : 0;
-  length = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : last + 2;
+  const films = [...video.querySelectorAll("video")];
+  const opening = films.find((film) => !film.hidden);
+  if (opening && !opening.readyState) await new Promise((done, fail) => { opening.addEventListener("loadedmetadata", done); opening.onerror = () => fail(new Error("The recording did not load")); });
+  length = video.duration;
   fitVideo();
   layMarks();
   return length;
 })();
 
-// Seeks to the middle of the recorded frame, so moments within one frame (as when slowed) seek once.
-const recorded = 1 / settings.sourceFps;
+// The reel shows the middle of a recorded frame, so moments within one frame (as when slowed) seek once.
 window.show = async (time) => {
-  const at = Math.min((Math.floor(time / recorded + 1e-6) + 0.5) * recorded, Math.max(0, length - 0.001));
-  if (Math.abs(video.currentTime - at) > 1e-6) {
-    const sought = new Promise((done) => { video.onseeked = done; });
-    video.currentTime = at;
-    await sought;
+  // Another page may have to come up first, and a page that just came up has to load.
+  video.currentTime = time;
+  const film = [...video.querySelectorAll("video")].find((each) => !each.hidden);
+  await video.settled;
+  while (film && (film.seeking || film.readyState < 2)) {
+    if (film.error) throw new Error("The recording did not load");
+    await frame();
   }
   paint(time);
   await frame();
@@ -322,8 +333,8 @@ export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${flow.flow}</title>
 <style>${style}</style></head><body>
-<div class="stage" id="stage"><video id="video" muted playsinline preload="auto"></video><div class="cap" id="cap" hidden></div><div class="clock" id="clock"></div></div>
-<aside class="panel"><h1 id="title"></h1><div class="meta" id="meta"></div><div class="steps" id="steps"></div><div class="error" id="error" hidden></div><div class="server" id="server"><h2>On the server in this step</h2><div id="rows"></div></div></aside>
+<div class="stage" id="stage"><div class="whose" id="whose" hidden></div><div class="cap" id="cap" hidden></div><div class="clock" id="clock"></div></div>
+<aside class="panel"><h1 id="title"></h1><div class="meta" id="meta"></div><div class="steps" id="steps"></div><div class="error" id="error" hidden></div><div class="server" id="server"><h2 id="rows-title">On the server in this step</h2><div id="rows"></div></div></aside>
 <div class="timeline"><div class="track" id="track"><span class="played" id="played"></span><span class="head" id="head"></span></div><span class="time" id="time"></span></div>
 <script type="application/json" id="flow">${json(flow)}</script>
 <script type="application/json" id="settings">${json(settings)}</script>
@@ -351,14 +362,15 @@ interface EncodedChunk {
 
 /**
  * Films one flow's export layout in Chromium, one frame at a time, and encodes it as VP9 WebM.
- * `recording` is the flow's shown video (the .webm Playwright recorded).
+ * `recordings` holds the flow's .webm files by name, or is the one file of a flow with one page.
  */
 export async function exportFlow(
   browser: Browser,
   flow: ProvenFlow,
-  recording: Uint8Array,
+  recordings: ReadonlyMap<string, Uint8Array> | Uint8Array,
   options: ExportOptions = {},
 ): Promise<Uint8Array> {
+  const films: ReadonlyMap<string, Uint8Array> = recordings instanceof Uint8Array ? new Map([[flow.video ?? "", recordings]]) : recordings;
   const width: number = options.width ?? 1920;
   const height: number = options.height ?? 1080;
   const fps: number = options.fps ?? 25;
@@ -371,7 +383,9 @@ export async function exportFlow(
     // localhost is a secure context, which WebCodecs needs.
     await context.route(`${origin}/**`, (route) => {
       const path: string = new URL(route.request().url()).pathname;
-      if (path === "/video.webm") return route.fulfill({ body: Buffer.from(recording), contentType: "video/webm" });
+      const film: Uint8Array | undefined = path.startsWith("/film/") ? films.get(decodeURIComponent(path.slice(6))) : undefined;
+      if (film) return route.fulfill({ body: Buffer.from(film), contentType: "video/webm", headers: { "accept-ranges": "none" } });
+      if (path.startsWith("/film/")) return route.fulfill({ status: 404 });
       return route.fulfill({ body: html, contentType: "text/html; charset=utf-8" });
     });
     const opened = async () => {
@@ -479,13 +493,17 @@ export async function exportRun(
   );
   for (const flow of chosen) {
     const name: string | undefined = exportNameOf(flow);
-    const recording: Uint8Array | undefined = flow.video ? recordingOf(folder, flow.video) : undefined;
-    if (!name || !recording) {
+    const recordings = new Map<string, Uint8Array>();
+    for (const file of filmsOf([flow])) {
+      const recording: Uint8Array | undefined = recordingOf(folder, file);
+      if (recording) recordings.set(file, recording);
+    }
+    if (!name || recordings.size === 0) {
       options.log?.(`${flow.title}: no recording, skipped`);
       continue;
     }
     const started: number = Date.now();
-    const video: Uint8Array = await exportFlow(browser, flow, recording, options);
+    const video: Uint8Array = await exportFlow(browser, flow, recordings, options);
     mkdirSync(join(folder, "videos"), { recursive: true });
     writeFileSync(join(folder, name), video);
     written.push(name);
