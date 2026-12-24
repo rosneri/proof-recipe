@@ -87,11 +87,22 @@ export interface NarratorOptions {
 export interface Narrator {
   readonly proof: Proof;
   /** Starts watching a context: stamps traces and, for the shown one, starts the video clock. */
-  watch(name: string, context: BrowserContext, options?: { shown?: boolean }): Promise<void>;
+  watch(name: string, context: BrowserContext, options?: WatchOptions): Promise<void>;
+  /** Starts a deferred video and its clock, once. Without `start` in `watch` it does nothing. */
+  startVideo(): Promise<void>;
   /** Waits out the tail hold, so the last thing said stays on the video. */
   hold(): Promise<void>;
   /** Attaches the record for the reporter. `shown` names the actor whose video is the proof's. */
   finish(shown: string): Promise<ProofRecord>;
+}
+
+export interface WatchOptions {
+  shown?: boolean;
+  /**
+   * Starts the shown actor's video later than its first page: called once, by `startVideo` or by
+   * the first check, and the video clock starts when it returns.
+   */
+  start?: () => Promise<void>;
 }
 
 function firstLine(text: string): string {
@@ -121,6 +132,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   const assets = new Map<string, string>();
   let shownContext: BrowserContext | undefined;
   let zero: number | undefined;
+  /** When the shown actor's first page opened. A deferred video starts later than this. */
+  let opened: number | undefined;
+  let start: (() => Promise<void>) | undefined;
+  let starting: Promise<void> | undefined;
   let last: number | undefined;
   let traceId: string = newTraceId();
 
@@ -170,7 +185,19 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     }
   }
 
+  function startVideo(): Promise<void> {
+    if (!start || !shownPage()) return Promise.resolve();
+    starting ??= start().then(() => {
+      zero = Date.now();
+      // Hold the screen that just appeared before saying anything about it.
+      last = zero;
+    });
+    return starting;
+  }
+
   async function say(kind: ProofEventKind, text: string, severity?: Severity): Promise<void> {
+    // A check is about what is on screen, so the video must be running by then.
+    if (kind !== "step" && kind !== "hint") await startVideo();
     if (last !== undefined) await sleep(waitBeforeNext(Date.now() - last));
     last = Date.now();
     const event: ProofEvent = { at: seconds(), kind, text, takenAt: new Date(last).toISOString(), ...(severity !== undefined && { severity }) };
@@ -233,7 +260,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   async function watch(
     name: string,
     context: BrowserContext,
-    watched: { shown?: boolean } = {},
+    watched: WatchOptions = {},
   ): Promise<void> {
     if (!actors.includes(name)) {
       actors.push(name);
@@ -242,8 +269,13 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     }
     if (watched.shown) {
       shownContext = context;
-      if (context.pages().length > 0) zero ??= Date.now();
-      else context.once("page", () => (zero ??= Date.now()));
+      start = watched.start;
+      const open = (): void => {
+        opened ??= Date.now();
+        if (!start) zero ??= opened;
+      };
+      if (context.pages().length > 0) open();
+      else context.once("page", open);
     }
     const origin: string | undefined = options.origin;
     if (origin) await context.route((url) => url.origin === origin, stamped);
@@ -319,6 +351,11 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   async function hold(): Promise<void> {
+    // No navigation and no check: the video still needs something to hold.
+    if (start && zero === undefined) {
+      await startVideo();
+      await sleep(tailHold);
+    }
     if (last !== undefined) await sleep(Math.max(0, tailHold - (Date.now() - last)));
   }
 
@@ -340,6 +377,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       ...(options.scenario && { scenario: options.scenario }),
       events: withActors(shown),
       ...(zero !== undefined && { zeroAt: zero }),
+      ...(opened !== undefined && { openedAt: opened }),
+      ...(start && zero !== undefined && opened !== undefined && { loadSeconds: (zero - opened) / 1000 }),
       endedAt: Date.now(),
       actors: [...actors],
       traces: [...traces],
@@ -353,5 +392,5 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     return record;
   }
 
-  return { proof: { step, hint, check, note, track, snapshot }, watch, hold, finish };
+  return { proof: { step, hint, check, note, track, snapshot }, watch, startVideo, hold, finish };
 }

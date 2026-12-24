@@ -3,7 +3,10 @@
 - **Prove a flow when asked** ("prove it", "show me it works", "record it"): run the flow's happy
   path with `npm run prove -- <flow…> [--project web|web-phone] [--against local|staging]`
   (specs in `flows/<project>/<flow>.proof.ts`; write one there first if the flow has none, using
-  `proof.step`, `proof.hint` and `proof.check`). Publish or attach the player it prints
+  `proof.step`, `proof.hint` and `proof.check`). Give every test a one-sentence
+  `{ annotation: { type: "description", description } }`: the player opens on a card with the title,
+  that sentence and the checks. The video starts on the first drawn page; for a proof about the
+  load itself, set `test.use({ videoFrom: "opened" })`. Publish or attach the player it prints
   (`out/<run>/index.html`, one portable file with the videos inside),
   and reply from its `summary.md`, never from memory of the run. Happy path only unless asked.
   Never run it as part of a check or a commit hook. When asked for several versions of one flow

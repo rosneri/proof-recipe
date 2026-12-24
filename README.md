@@ -105,8 +105,12 @@ one file, `PROOF_INLINE=0` keeps the `.webm` recordings and HTML captures beside
 3. **Actors record themselves.** `actors.open("member")` opens its own browser context with
    `recordVideo` (sized to the viewport) and the saved sign-in from the setup project. The first
    actor opened (or `test.use({ shown })`) is the main video; others become extra clips.
-4. **Video zero is measured.** The moment the shown actor's first page opens is the video's
-   start; every event is stamped in seconds from it (accurate to about one frame).
+4. **The video starts on a drawn page.** The shown actor's recording starts after its first
+   `goto` has loaded and drawn, so sign-in setup and the first load are not in it. A first load that
+   fails is recorded and the proof fails as before. A load of 5 s or more is named on the opening
+   card. Every event is stamped in seconds from that start (accurate to about one frame); what was
+   said before it sits at 0. For a proof about the load itself, set
+   `test.use({ videoFrom: "opened" })`. This needs Playwright 1.59 or later.
 5. **Each step gets a trace id.** Every request to `baseURL` carries a W3C `traceparent`
    header, with a new trace per step, so server work can be matched to the step that caused it.
 6. **A custom reporter assembles the run** in `onEnd` (videos are complete only after their
@@ -205,7 +209,11 @@ feeds the lane, and remove them once it does.
 
 ## Watching a proof
 
-Each flow's video has its own timeline. A variation's opening overview card is the first mark (blue, wide), and every check is a mark on it (green when it passed, amber
+Every proof opens on an overview card: its title, its description and the checks to come. Give a
+test a description with `test("…", { annotation: { type: "description", description: "…" } }, …)`;
+a variation takes it from its `variations()` entry.
+
+Each flow's video has its own timeline. The overview card is the first mark (blue, wide), and every check is a mark on it (green when it passed, amber
 for the one that failed), and steps and hints can be marked too. Each check on a page card in the Pages view (the default; Sequence is the other tab) seeks to its own moment. Hover a mark to see the check,
 its time and frame, and the screenshot taken when it passed; click it to stop on that frame.
 With the player focused, ← and → jump between marks, Shift+← and Shift+→ step one frame, and

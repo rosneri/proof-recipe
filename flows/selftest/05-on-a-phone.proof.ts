@@ -6,6 +6,9 @@ const phone = { width: 390, height: 844 };
 // A phone-sized recording and viewport, as the web-phone project makes them.
 test.use({ viewport: phone, recordingSize: phone, isMobile: true, hasTouch: true });
 
+// This one is about what loads first, so its video keeps the start.
+test.use({ videoFrom: "opened" });
+
 test("ada renames herself on her phone", async ({ actors, proof }) => {
   const harbor = await startHarbor();
   try {
