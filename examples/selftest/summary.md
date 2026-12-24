@@ -1,15 +1,41 @@
-# Proof run, 2026-12-24T21:39:20.282Z
+# 7 proved, 1 skipped, 1 failed as expected
 
-Proved 7 of 7 flows against local (http://localhost:3000), commit 9e2595d.
+Against local (http://localhost:3000), commit 1ac35ea, 2026-12-24T22:09:41.462Z.
 
-- **ada signs in and lands on her account** (selftest): proved, 4 steps, 4 server actions, 3 noted by the test.
+<!-- Notes above this line are kept when the player is updated. -->
+
+## Every proof
+
+- ✓ **ada signs in and lands on her account** (selftest): proved.
+  - Held: She is sent to the sign-in page; Harbor says the details do not match; She lands on her profile; The header greets her by name; Saving the page did not open its Sign out link
+  - The app meanwhile: POST /api/session: 401
+  - 4 steps, 4 server actions, 3 noted by the test
 - **a member changes their display name** (selftest): 3 of 3 variations proved, forking at step 2.
-  - **Short: Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
-  - **Padded: Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test. Recorded later: local, commit 9e2595d, 2026-12-24T21:40:04.857Z.
-  - **Names Over 24 Characters Are Refused: Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.** (selftest): proved, 2 steps, 2 server actions, 1 noted by the test.
-- **the profile page is kept as HTML, fields and all, without its secrets** (selftest): proved, 2 steps, 2 server actions.
-- **grace sees the name ada saved** (selftest): proved, 4 steps, 4 server actions, 2 noted by the test.
-- **ada renames herself on her phone** (selftest): proved, 2 steps, 2 server actions.
+  - ✓ **Short: Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.** (selftest): proved.
+    - Held: The profile form shows; The name starts as Ada; Harbor says it is saved; The header shows Ada L.
+    - 2 steps, 2 server actions, 1 noted by the test
+  - ✓ **Padded: Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.** (selftest): proved. Recorded later: local, commit 1ac35ea, 2026-12-24T22:10:31.122Z.
+    - Held: The profile form shows; The name starts as Ada; Harbor says it is saved; The header shows Ada Lovelace
+    - 2 steps, 2 server actions, 1 noted by the test
+  - ✓ **Names Over 24 Characters Are Refused: Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.** (selftest): proved.
+    - Held: The profile form shows; The name starts as Ada; Harbor explains the limit; The header shows Ada
+    - The app meanwhile: PUT /api/profile: 422
+    - 2 steps, 2 server actions, 1 noted by the test
+- ✓ **the profile page is kept as HTML, fields and all, without its secrets** (selftest): proved.
+  - Held: The profile form shows; The name is typed; The advanced details are open
+  - 2 steps, 2 server actions
+- ✓ **grace sees the name ada saved** (selftest): proved.
+  - Held: Ada's profile shows; Harbor says it is saved; Grace lands on the crew list; The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name; The billing tab shows without a reload; Grace is still on the billing tab
+  - The app meanwhile: GET /api/invoices/ada: 404
+  - 4 steps, 4 server actions, 2 noted by the test
+- ✓ **ada renames herself on her phone** (selftest): proved.
+  - Held: The profile shows; It was saved
+  - 2 steps, 2 server actions
+- – **a half-typed name survives a reload** (selftest): known failure. “The half-typed name is still there” did not hold. Expected the field “Display name” to hold "Ada Lov". Saw "Ada".
+  - Held: The form is ready, with the name typed
+  - Not covered: Drafts kept between two devices
+  - 2 steps, 2 server actions
+- – **a member pays the yearly dues** (selftest): skipped. Harbor has no payments yet.
 
 ## Diagrams
 
@@ -233,4 +259,30 @@ flowchart LR
     p0_1["/account<br/>✓ The profile shows<br/>✓ It was saved"]
   end
   p0_0 -. "1 · Sign in on the phone via /welcome, /start" .-> p0_1
+```
+
+### a half-typed name survives a reload
+
+```mermaid
+sequenceDiagram
+  participant p0 as ada
+  participant p1 as app
+  Note over p0,p1: 1 · Sign in and type half a name (0.0 s)
+  p0->>p1: opens /sign-in
+  p0->>p1: opens /account via /welcome
+  p0->>p1: action_of_step_1
+  Note right of p0: ✓ The form is ready, with the name typed
+  Note over p0,p1: 2 · Reload the page (1.0 s)
+  p0->>p1: opens /account
+  p0->>p1: action_of_step_2 · write
+  Note right of p0: ✗ The half-typed name is still there
+```
+
+```mermaid
+flowchart LR
+  subgraph a0["ada"]
+    p0_0["/sign-in"]
+    p0_1["/account<br/>✓ The form is ready, with the name typed<br/>✗ The half-typed name is still there"]
+  end
+  p0_0 -. "1 · Sign in and type half a name via /welcome, /start" .-> p0_1
 ```

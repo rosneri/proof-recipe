@@ -12,8 +12,8 @@ const proved: ProvenFlow = provenFlow({
   flow: "open-the-home-page",
   title: "a visitor opens the home page",
   project: "web",
-  passed: true,
-  error: undefined,
+  status: "passed",
+  expected: "passed",
   record: {
     shown: "visitor",
     actors: ["visitor"],
@@ -31,7 +31,8 @@ const failed: ProvenFlow = provenFlow({
   flow: "held-steps",
   title: "a step breaks",
   project: "selftest",
-  passed: false,
+  status: "failed",
+  expected: "passed",
   error: "expected 2, got 1",
   record: {
     shown: "visitor",
@@ -42,7 +43,6 @@ const failed: ProvenFlow = provenFlow({
       { at: 1.2, kind: "fail", text: "The count is two: expected 2" },
     ],
   },
-  video: undefined,
   extraVideos: [],
 });
 
@@ -81,8 +81,8 @@ describe("the player and summary", () => {
     expect(playerOf(run, [{ file: "a.webm", base64: "GkXfow==" }])).toContain('"base64":"GkXfow=="');
   });
   it("leads with how many flows were proved", () => {
-    expect(playerOf(run)).toContain("Proved 1 of 2 flows");
-    expect(summaryOf(run)).toContain("failed at 1.2 s: expected 2, got 1");
+    expect(playerOf(run)).toContain("<h1>1 proved, 1 failed</h1>");
+    expect(summaryOf(run)).toContain("✕ **a step breaks** (selftest): failed at 1.2 s. The count is two: expected 2");
   });
   it("carries its HTML captures inside, without closing its script early", () => {
     const html = playerOf(run, [], [{ file: "snaps/a-001.html", html: "<p>x</p></script><b>" }]);
@@ -98,7 +98,7 @@ describe("the player and summary", () => {
     const html = playerOf(run);
     expect(html).toContain("scenario.title || titleCase(scenario.name)");
     expect(html).toContain("scenario.groupDescription");
-    expect(html).toContain("About to check");
+    expect(html).toContain("What held");
     expect(html).toContain('lead.className = "lead"');
   });
   it("draws its own timeline with marks, instead of the browser's video controls", () => {
@@ -115,8 +115,8 @@ describe("rows the test adds", () => {
       flow: "pay",
       title: "a member pays",
       project: "web",
-      passed: true,
-      error: undefined,
+      status: "passed",
+      expected: "passed",
       record: {
         shown: "member",
         actors: ["member"],
@@ -124,7 +124,6 @@ describe("rows the test adds", () => {
         events: [{ at: 0.2, kind: "step", text: "Pay" }],
         lane: [{ at: "2026-01-01T10:00:01.000Z", step: 0, name: "payment_settled", source: "test" }],
       },
-      video: undefined,
       extraVideos: [],
     });
     expect(noted.trail.map((row) => row.name)).toEqual(["payment_settled"]);
@@ -210,8 +209,9 @@ describe("variations of one claim", () => {
       flow: "member-pays",
       title: `a member pays › ${name}`,
       project: "web",
-      passed,
-      error: passed ? undefined : "declined",
+      status: passed ? "passed" : "failed",
+      expected: "passed",
+      ...(!passed && { error: "declined" }),
       record: {
         shown: "member",
         actors: ["member"],
@@ -223,9 +223,8 @@ describe("variations of one claim", () => {
           description: name === "paypal" ? "The member pays with PayPal." : "The member pays with a card.",
           params: { method: name },
         },
-        events: steps.map((text, at) => ({ at, kind: "step" as const, text })),
+        events: [...steps.map((text, at) => ({ at, kind: "step" as const, text })), ...(passed ? [{ at: steps.length, kind: "check" as const, text: "It is paid" }] : [])],
       },
-      video: undefined,
       extraVideos: [],
     });
   }
@@ -274,8 +273,9 @@ describe("variations of one claim", () => {
   it("are summarised under their claim", () => {
     const text = summaryOf({ ...run, flows: withForks([card, paypal]) });
     expect(text).toContain("- **a member pays** (web): 1 of 2 variations proved, forking at step 3.");
-    expect(text).toContain("  - **Pay With a Visa Test Card: The member pays with a card.** (web): proved, 3 steps");
-    expect(text).toContain("  - **Pay With PayPal: The member pays with PayPal.** (web): failed");
+    expect(text).toContain("  - ✓ **Pay With a Visa Test Card: The member pays with a card.** (web): proved.");
+    expect(text).toContain("    - Held: It is paid");
+    expect(text).toContain("  - ✕ **Pay With PayPal: The member pays with PayPal.** (web): failed");
   });
 
   it("are kept apart when they come from different files", () => {
@@ -291,10 +291,9 @@ describe("the opening card's data", () => {
       title: "t",
       description: "What it shows.",
       project: "web",
-      passed: true,
-      error: undefined,
+      status: "passed",
+      expected: "passed",
       record: { shown: "a", actors: ["a"], traces: [], events: [], loadSeconds: 6.4 },
-      video: undefined,
       extraVideos: [],
     });
     expect(flow).toMatchObject({ description: "What it shows.", loadSeconds: 6.4 });

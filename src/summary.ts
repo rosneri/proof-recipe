@@ -1,6 +1,10 @@
 import { mermaidOf } from "./diagram.js";
+import { counted, headlineOf, saidOf, verdicts, withoutRetries } from "./result.js";
 import { shownOf, titleOf, type Shown } from "./scenarios.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
+
+/** Stands between what a person may write at the top of summary.md and what a run writes below it. */
+export const notesEnd = "<!-- Notes above this line are kept when the player is updated. -->";
 
 function laterOf(flow: ProvenFlow): string {
   const at = flow.recorded;
@@ -8,18 +12,31 @@ function laterOf(flow: ProvenFlow): string {
 }
 
 function lineOf(flow: ProvenFlow, title: string = flow.title): string {
+  const { sign, label } = saidOf(flow);
+  const where: string = flow.failedAt === undefined || !verdicts[flow.verdict]?.fails ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
+  const start = `${sign} **${title}** (${flow.project}): ${label.charAt(0).toLowerCase()}${label.slice(1)}${where}.`;
+  const again: string = flow.verdict === "proved" && flow.error ? ` ${flow.error}` : "";
+  return `- ${start}${flow.verdict === "proved" ? again : ` ${flow.error ?? "No reason given."}`}${laterOf(flow)}`;
+}
+
+/** What stands under a proof's line: what held, what it doesn't show, and what the app did wrong. */
+function detailsOf(flow: ProvenFlow, indent: string): string[] {
   const steps: number = flow.events.filter((event) => event.kind === "step").length;
+  const held: string[] = withoutRetries(flow.events).filter((event) => event.kind === "check").map((event) => event.text);
   const fromTest: number = flow.trail.filter((row) => row.source === "test").length;
-  const serverRows: number = flow.trail.length - fromTest;
-  const server: string =
-    (flow.trailRead ? `${serverRows} server actions` : "server not read") +
-    (fromTest > 0 ? `, ${fromTest} noted by the test` : "") +
-    (flow.untagged?.length ? `, matched by time for ${flow.untagged.join("; ")}` : "");
-  if (flow.verdict === "proved") {
-    return `- **${title}** (${flow.project}): proved, ${steps} steps, ${server}.${laterOf(flow)}`;
-  }
-  const where: string = flow.failedAt === undefined ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
-  return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.${laterOf(flow)}`;
+  const lane: string[] = [
+    flow.trailRead ? `${flow.trail.length - fromTest} server actions` : "server not read",
+    ...(fromTest > 0 ? [`${fromTest} noted by the test`] : []),
+    ...(flow.untagged?.length ? [`matched by time for ${flow.untagged.join("; ")}`] : []),
+  ];
+  if (flow.events.length === 0) return [];
+  const lines: string[] = [
+    ...(held.length > 0 ? [`Held: ${held.join("; ")}`] : []),
+    ...(flow.notCovered?.length ? [`Not covered: ${flow.notCovered.join("; ")}`] : []),
+    ...(flow.problems?.length ? [`The app meanwhile: ${flow.problems.map((each) => `${each.text}${each.times ? ` (${each.times} times)` : ""}`).join("; ")}`] : []),
+    `${steps} ${steps === 1 ? "step" : "steps"}, ${lane.join(", ")}`,
+  ];
+  return lines.map((line) => `${indent}- ${line}`);
 }
 
 /** The readable title, and the description when the test gave one: "Pay With PayPal: The member pays…". */
@@ -30,14 +47,14 @@ function variationTitle(flow: ProvenFlow): string {
 }
 
 function linesOf(shown: Shown): string[] {
-  if ("flow" in shown) return [lineOf(shown.flow)];
+  if ("flow" in shown) return [lineOf(shown.flow), ...detailsOf(shown.flow, "  ")];
   const proved: number = shown.flows.filter((flow) => flow.verdict === "proved").length;
   const first: ProvenFlow | undefined = shown.flows[0];
   const forksAt: number | undefined = first?.scenario?.forksAt;
   const fork: string = forksAt === undefined ? "" : `, forking at step ${forksAt + 1}`;
   return [
     `- **${shown.group}** (${first?.project ?? "unknown"}): ${proved} of ${shown.flows.length} variations proved${fork}.`,
-    ...shown.flows.map((flow) => `  ${lineOf(flow, variationTitle(flow))}`),
+    ...shown.flows.flatMap((flow) => [`  ${lineOf(flow, variationTitle(flow))}`, ...detailsOf(flow, "    ")]),
   ];
 }
 
@@ -50,16 +67,31 @@ function diagrams(flows: ProvenFlow[]): string[] {
   return ["## Diagrams", "", ...drawn.flatMap(({ flow, text }) => [`### ${flow.title}`, "", text, ""])];
 }
 
-/** The text an agent replies from: never from its memory of the run. */
+/** The text an agent replies from: never from its memory of the run. The result comes first, and what failed before what held. */
 export function summaryOf(run: ProofRun): string {
-  const proved: number = run.flows.filter((flow) => flow.verdict === "proved").length;
+  const flows: ProvenFlow[] = counted(run.flows);
+  const bad: ProvenFlow[] = flows.filter((flow) => verdicts[flow.verdict]?.fails ?? true);
+  const others: number = run.otherFailures ?? 0;
   return [
-    `# Proof run, ${run.startedAt}`,
+    `# ${headlineOf(run.flows)}`,
     "",
-    `Proved ${proved} of ${run.flows.length} flows against ${run.against} (${run.baseUrl}), commit ${run.commit}.`,
+    `Against ${run.against} (${run.baseUrl}), commit ${run.commit}, ${run.startedAt}.`,
+    ...(others > 0 ? ["", `${others} other ${others === 1 ? "test" : "tests"} that ${others === 1 ? "doesn't" : "don't"} use proof failed in the same run.`] : []),
     "",
-    ...shownOf(run.flows).flatMap(linesOf),
+    notesEnd,
     "",
-    ...diagrams(run.flows),
+    ...(bad.length > 0
+      ? ["## Not proved", "", ...bad.flatMap((flow) => [lineOf(flow), ...(flow.errorFull && flow.errorFull !== flow.error ? ["", ...fenced(flow.errorFull), ""] : [])]), ""]
+      : []),
+    "## Every proof",
+    "",
+    ...shownOf(flows).flatMap(linesOf),
+    "",
+    ...diagrams(flows),
   ].join("\n");
+}
+
+function fenced(text: string): string[] {
+  const fence: string = text.includes("```") ? "~~~~" : "```";
+  return [`  ${fence}`, ...text.split("\n").map((line) => `  ${line}`), `  ${fence}`];
 }

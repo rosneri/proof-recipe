@@ -21,6 +21,29 @@ function folderOf(flow: string): string | undefined {
   return readdirSync(flows).find((folder) => existsSync(`${flows}/${folder}/${file(flow)}`));
 }
 
+/** How many letters differ, so a mistyped name still finds its flow. */
+function apart(a: string, b: string): number {
+  let row: number[] = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i += 1) {
+    const next: number[] = [i];
+    for (let j = 1; j <= b.length; j += 1) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+/** What to say when a flow does not exist: the closest one, and all of them. */
+function unknown(asked: string): string {
+  const all: string[] = readdirSync(flows).flatMap((folder) =>
+    readdirSync(`${flows}/${folder}`).filter((name) => name.endsWith(".proof.ts")).map((name) => name.replace(/\.proof\.ts$/, "")),
+  );
+  const name: string = asked.replace(/\.proof\.ts$/, "").toLowerCase();
+  const near = all
+    .map((each) => ({ each, far: each.includes(name) || name.includes(each) ? 0 : apart(name, each) / Math.max(name.length, each.length) }))
+    .sort((a, b) => a.far - b.far)[0];
+  return `No flow is called "${asked}".${near && near.far < 0.5 ? ` Did you mean ${near.each}?` : ""}\nThere are: ${all.join(", ")}\n`;
+}
+
 async function answers(url: string): Promise<boolean> {
   try {
     return (await fetch(url, { redirect: "manual" })).status < 500;
@@ -41,6 +64,11 @@ async function main(): Promise<number> {
     },
   });
 
+  const missing: string[] = positionals.filter((flow) => folderOf(flow) === undefined);
+  if (missing.length > 0) {
+    process.stderr.write(missing.map(unknown).join(""));
+    return 2;
+  }
   const folders = new Set(positionals.map(folderOf));
   const [only] = [...folders];
   const project: string = values.project ?? (folders.size === 1 && only ? only : "web");

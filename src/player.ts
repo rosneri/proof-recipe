@@ -1,13 +1,18 @@
 import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
 import type { InlinedPage, InlinedVideo } from "./media.js";
+import { headlineOf, saidOf } from "./result.js";
 import type { ProofRun } from "./types.js";
 
 function inline(run: ProofRun): string {
   return JSON.stringify(run).replaceAll("<", "\\u003c");
 }
 
+function escaped(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+}
+
 const style: string = `
-:root{color-scheme:dark;--bg:#16191c;--panel:#1f2327;--row:#262b30;--ink:#eef1f3;--mute:#a3adb5;--line:#353b41;--now:#eef1f3;--on-now:#16191c;--ok:#4cd38a;--bad:#f0b429}
+:root{color-scheme:dark;--bg:#16191c;--panel:#1f2327;--row:#262b30;--ink:#eef1f3;--mute:#a3adb5;--line:#353b41;--now:#eef1f3;--on-now:#16191c;--ok:#4cd38a;--bad:#ff7a6e}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
 header,section{padding:16px max(4vw,16px)}
@@ -15,7 +20,15 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0 0 10px}
 .mute{color:var(--mute)}
 .verdicts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .verdicts a{color:var(--ink);text-decoration:none;background:var(--panel);border-radius:8px;padding:6px 10px}
-.proved{color:var(--ok)}.failed{color:var(--bad)}
+.good{color:var(--ok)}.bad{color:var(--bad)}.none{color:var(--mute)}
+.result{margin:0 0 12px;display:flex;flex-direction:column;gap:6px}
+.result p{margin:0;overflow-wrap:anywhere}
+.result .came{font-weight:600;font-size:16px}.result .came span{font-weight:400;color:var(--ink)}
+.result summary{cursor:pointer;color:var(--mute);font-size:13px}
+.result pre{margin:6px 0 0;padding:10px 12px;border-radius:8px;background:var(--panel);font:12.5px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow-y:auto}
+.result ul{margin:4px 0 0;padding-inline-start:20px;font-size:14px}
+.tries{display:flex;gap:8px;flex-wrap:wrap}.tries button{min-height:32px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.earlier{margin-top:16px;padding-top:12px;border-top:1px dashed var(--line)}
 .flow{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:16px;align-items:start}
 @media(max-width:720px){.flow{grid-template-columns:minmax(0,1fr)}}
 video{width:100%;border-radius:10px;background:#000;display:block}
@@ -65,7 +78,7 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .mk.fail::before{background:var(--bad);width:8px}
 .mk.sev-critical::before{height:26px;width:6px}.mk.sev-minor::before{height:14px}
 .mk.check.sev-critical::before{box-shadow:0 0 0 1px var(--bg)}
-.sevtag{margin-inline-start:6px;padding:0 5px;border-radius:4px;border:1px solid var(--line);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}.sevtag.critical{color:var(--bad);border-color:var(--bad)}
+.sevtag{margin-inline-start:6px;padding:0 5px;border-radius:4px;border:1px solid var(--line);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}.sevtag.critical{color:var(--ink);border-color:var(--ink)}
 .mk.picked::before{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
 .mk:focus-visible{outline:2px solid var(--ink);border-radius:3px}
 .scrub{position:absolute;left:0;right:0;bottom:0;width:100%;height:18px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
@@ -120,7 +133,7 @@ video{width:100%;border-radius:10px;background:#000;display:block}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .tab{display:flex;align-items:center;gap:6px;min-height:36px;max-width:100%;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--ink);font:500 13px system-ui,sans-serif;cursor:pointer;text-align:start}
 .tab.on{background:var(--now);color:var(--on-now);border-color:var(--now)}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}.dot.bad{background:var(--bad)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}.dot.bad{background:var(--bad)}.dot.none{background:var(--mute)}
 .compare{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;align-items:start}
 .col{display:flex;flex-direction:column;gap:5px;padding:10px;border:0;border-radius:10px;background:var(--panel);color:var(--ink);font:13px/1.4 system-ui,sans-serif;text-align:start;cursor:pointer}
 .col:hover{outline:1px solid var(--line)}
@@ -152,6 +165,8 @@ body.focus main>section:not(.current){display:none}
 const script: string = `
 const run = JSON.parse(document.getElementById("run").textContent);
 const diagrams = JSON.parse(document.getElementById("diagrams").textContent);
+const results = JSON.parse(document.getElementById("results").textContent);
+const came = new Map(run.flows.map((flow, index) => [flow, results[index]]));
 const pages = Object.fromEntries(JSON.parse(document.getElementById("pages").textContent).map((page) => [page.file, page.html]));
 const media = Object.fromEntries(JSON.parse(document.getElementById("media").textContent).map((video) => [video.file, video.base64]));
 function source(file) {
@@ -177,7 +192,14 @@ function flowSection(flow, number, inGroup, group) {
   if (inGroup) section.className = "variation";
   section.append(text(inGroup ? "h3" : "h2", inGroup ? variationName(flow.scenario) : flow.title));
   const later = flow.recorded ? " · recorded later: " + flow.recorded.against + " · " + flow.recorded.commit + " · " + flow.recorded.startedAt : "";
-  section.append(text("p", flow.project + later + (flow.error ? " · " + flow.error : ""), "mute"));
+  section.append(text("p", flow.project + later, "mute"));
+  section.append(resultOf(flow));
+  if (!flow.video && !flow.events.length) {
+    // Skipped, or never started: the reason is all there is.
+    section.stop = () => {};
+    section.start = () => {};
+    return section;
+  }
   const grid = document.createElement("div");
   grid.className = "flow";
   const left = document.createElement("div");
@@ -228,13 +250,20 @@ function flowSection(flow, number, inGroup, group) {
   if (flow.loadSeconds >= 5) lead.append(text("p", "The first page took " + flow.loadSeconds.toFixed(1) + " s to show. That wait is not in the video.", "detail"));
   const checks = flow.events.filter((event) => event.kind === "check" || event.kind === "fail");
   if (checks.length) {
-    lead.append(text("p", "About to check", "kicker"));
+    const failing = checks.filter((event) => event.kind === "fail").length;
+    lead.append(text("p", failing ? (checks.length === failing ? "What did not hold" : "What held, and what did not") : "What held", "kicker"));
     const list = document.createElement("ul");
     checks.forEach((event) => {
       const item = document.createElement("li");
-      item.append(text("span", "", "sq " + event.kind), document.createTextNode(event.text));
+      item.append(text("span", event.kind === "fail" ? "✕" : "✓", event.kind === "fail" ? "bad" : "good"), document.createTextNode(event.text));
       list.append(item);
     });
+    lead.append(list);
+  }
+  if ((flow.notCovered || []).length) {
+    lead.append(text("p", "Not covered", "kicker"));
+    const list = document.createElement("ul");
+    flow.notCovered.forEach((what) => list.append(text("li", what)));
     lead.append(list);
   }
   screen.append(video, page, lead, pagebar, clock);
@@ -358,6 +387,7 @@ function flowSection(flow, number, inGroup, group) {
         const node = text("div", "", "ev" + (event.kind === "fail" ? " fail" : ""));
         node.append(text("span", event.kind, "k"), document.createTextNode(event.text));
         if (hasSeverity && event.kind === "check") node.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
+        if (event.why && !event.outside) node.append(text("div", event.why.sentence));
         if (event.html) node.append(text("span", "HTML", "pg"));
         else if (event.missing) { const none = text("span", "HTML not kept", "pg"); none.title = event.missing.join("; "); node.append(none); }
         node.addEventListener("click", () => seek(event.at));
@@ -414,6 +444,12 @@ function flowSection(flow, number, inGroup, group) {
   grid.append(left, side);
   section.append(grid);
   section.stop = () => video.pause();
+  // A proof that failed opens where it failed. Any other opens on its first frame.
+  section.start = () => {
+    const failure = flow.failedAt === undefined ? undefined : flow.events.find((event) => event.kind === "fail" && event.at === flow.failedAt);
+    if (failure) seekTo(failure.at + 0.001, failure);
+    else seekTo(0);
+  };
   section.flow = flow;
   const drawn = diagrams[number] || {};
   const drawings = [["pages", "Pages"], ["sequence", "Sequence"]].filter(([kind]) => drawn[kind]);
@@ -722,7 +758,59 @@ function variationDetail(scenario) {
   return paramsText(scenario);
 }
 function dot(flow) {
-  return text("span", "", "dot" + (flow.verdict === "proved" ? "" : " bad"));
+  return text("span", "", "dot " + came.get(flow).tone);
+}
+/** What the flow came to, why, and what goes with it. */
+function resultOf(flow) {
+  const box = document.createElement("div");
+  box.className = "result";
+  const result = came.get(flow);
+  const line = text("p", result.sign + " " + result.label, "came " + result.tone);
+  if (flow.failedAt !== undefined) line.append(text("span", " at " + flow.failedAt.toFixed(1) + " s"));
+  if (flow.error) line.append(text("span", ". " + flow.error));
+  box.append(line);
+  // On a proof that opens on its card, the card lists these.
+  const held = result.tone === "good" ? [] : flow.events.filter((event) => event.kind === "check").map((event) => event.text);
+  if (held.length) box.append(text("p", "Held: " + held.join("; "), "mute"));
+  if ((flow.notCovered || []).length) box.append(text("p", "Not covered: " + flow.notCovered.join("; "), "mute"));
+  function folded(title, inside, open) {
+    const details = document.createElement("details");
+    details.open = open;
+    details.append(text("summary", title), inside);
+    box.append(details);
+  }
+  if (flow.errorFull && flow.errorFull !== flow.error) folded("The full error", text("pre", flow.errorFull), false);
+  const problems = flow.problems || [];
+  if (problems.length) {
+    const list = document.createElement("ul");
+    problems.forEach((problem) => list.append(text("li", problem.at.toFixed(1) + " s · " + problem.kind + ((flow.actors || []).length > 1 ? " · " + problem.actor : "") + " · " + problem.text + (problem.times ? " (" + problem.times + " times)" : ""))));
+    folded("The app itself reported " + problems.length + (problems.length === 1 ? " problem" : " problems"), list, result.tone === "bad");
+  }
+  const tries = earlier.get(flow) || [];
+  if (tries.length) {
+    const row = document.createElement("div");
+    row.className = "tries";
+    tries.forEach((number) => {
+      const before = run.flows[number];
+      const button = text("button", "Try " + before.tries + ": " + came.get(before).label);
+      button.type = "button";
+      let view = null;
+      button.setAttribute("aria-expanded", "false");
+      button.addEventListener("click", () => {
+        const holder = box.parentElement;
+        if (view) { view.stop(); view.remove(); view = null; }
+        else { view = flowSection(before, number, true); view.classList.add("earlier"); view.querySelector("h3").textContent = "Try " + before.tries; holder.append(view); view.start(); view.scrollIntoView(); }
+        button.setAttribute("aria-expanded", String(view !== null));
+      });
+      row.append(button);
+    });
+    box.append(row);
+  }
+  return box;
+}
+function toneOf(flows) {
+  const tones = flows.map((flow) => came.get(flow).tone);
+  return tones.includes("bad") ? "bad" : tones.includes("good") ? "good" : "none";
 }
 function column(flow, forksAt, pick) {
   // Each column pictures where its variation ended up.
@@ -812,7 +900,12 @@ function groupSection(item) {
 }
 const shown = [];
 const groups = new Map();
+/** Each proof's earlier tries, by their place in the run. They come right after it. */
+const earlier = new Map();
+let latest = null;
 run.flows.forEach((flow, number) => {
+  if (flow.triedAgain && latest) { earlier.set(latest, [...(earlier.get(latest) || []), number]); return; }
+  latest = flow;
   if (!flow.scenario) {
     shown.push({ flow, number });
     return;
@@ -832,23 +925,24 @@ let focusMode = false;
 const proofs = [];
 shown.forEach((item) => {
   if (item.flow) {
-    const link = text("a", item.flow.title + ": " + item.flow.verdict, item.flow.verdict);
+    const link = text("a", came.get(item.flow).sign + " " + item.flow.title + ": " + came.get(item.flow).label, came.get(item.flow).tone);
     link.href = "#flow-" + item.number;
     verdicts.append(link);
     const only = flowSection(item.flow, item.number, false);
     flows.append(only);
-    proofs.push({ section: only, view: only, title: item.flow.title, stop: only.stop });
+    proofs.push({ section: only, view: only, title: item.flow.title, flow: item.flow, stop: only.stop, start: only.start });
     return;
   }
   const proved = item.flows.filter((flow) => flow.verdict === "proved").length;
-  const link = text("a", item.group + ": " + proved + " of " + item.flows.length + " proved", proved === item.flows.length ? "proved" : "failed");
+  const link = text("a", item.group + ": " + proved + " of " + item.flows.length + " proved", toneOf(item.flows));
   link.href = "#group-" + item.numbers[0];
   verdicts.append(link);
   const grouped = groupSection(item);
   flows.append(grouped);
-  grouped.variations.forEach((view, at) => proofs.push({ section: grouped, view, title: item.group + " · " + variationName(item.flows[at].scenario), variation: at, stop: view.stop }));
+  grouped.variations.forEach((view, at) => proofs.push({ section: grouped, view, title: item.group + " · " + variationName(item.flows[at].scenario), variation: at, flow: item.flows[at], stop: view.stop, start: view.start }));
 });
-let at = 0;
+// A run with a failure opens on the proof that failed.
+let at = Math.max(0, proofs.findIndex((proof) => came.get(proof.flow).tone === "bad"));
 let toastTimer = 0;
 function toast(message) {
   const node = document.getElementById("toast");
@@ -872,8 +966,7 @@ function showProof(next) {
   const shownPlayer = [...proof.section.querySelectorAll(".player")].find((each) => each.offsetParent !== null);
   if (shownPlayer) {
     shownPlayer.focus({ preventScroll: true });
-    const start = shownPlayer.querySelector("video");
-    if (start) { start.currentTime = 0; start.dispatchEvent(new Event("seeked")); }
+    proof.start();
   }
 }
 function setFocus(on) {
@@ -905,6 +998,11 @@ document.addEventListener("keydown", (event) => {
 let startFocused = true;
 try { startFocused = localStorage.getItem("proof-player.focus") !== "0"; } catch {}
 if (startFocused) setFocus(true);
+else if (proofs[at] && came.get(proofs[at].flow).tone === "bad") {
+  const first = proofs[at];
+  if (first.variation !== undefined) first.section.pickVariation(first.variation);
+  first.start();
+}
 `;
 
 /** Each flow's diagrams as SVG. `shots` maps a screenshot path to a data: URI; others load by path. */
@@ -949,19 +1047,22 @@ export function readPlayer(html: string): PlayerData {
 }
 
 export function pageOf({ run, diagrams, pages, media }: PlayerData): string {
-  const proved: number = run.flows.filter((flow) => flow.verdict === "proved").length;
+  const headline: string = escaped(headlineOf(run.flows));
+  const others: number = run.otherFailures ?? 0;
 
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Proof run</title>
+<title>${headline}</title>
 <style>${style}</style></head><body>
-<header><h1>Proved ${proved} of ${run.flows.length} flows</h1>
-<p class="mute" id="where"></p><nav class="verdicts" id="verdicts"></nav>
+<header><h1>${headline}</h1>
+<p class="mute" id="where"></p>${others > 0 ? `
+<p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}<nav class="verdicts" id="verdicts"></nav>
 <button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
-<div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what" id="focuswhat"></span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
+<div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what"><span id="focuswhat"></span> <span class="mute">· ${headline}</span></span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
 <main id="flows"></main>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="run">${inline(run)}</script>
+<script type="application/json" id="results">${JSON.stringify(run.flows.map(saidOf)).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="diagrams">${JSON.stringify(diagrams).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="pages">${JSON.stringify(pages).replaceAll("<", "\\u003c")}</script>
 <script type="application/json" id="media">${JSON.stringify(media)}</script>

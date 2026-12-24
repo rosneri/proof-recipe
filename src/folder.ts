@@ -1,5 +1,7 @@
 import { basename } from "node:path";
-import type { ProofEvent, ProofRecord, ProvenFlow } from "./types.js";
+import { verdictOf, withoutRetries, type Ended } from "./result.js";
+import type { ProofEvent, ProofRecord, ProvenFlow, Verdict } from "./types.js";
+import { whyOf } from "./why.js";
 
 function two(value: number): string {
   return String(value).padStart(2, "0");
@@ -14,47 +16,78 @@ export function flowName(specFile: string): string {
   return basename(specFile).replace(/\.proof\.ts$/, "");
 }
 
-export interface Ending {
+export interface Ending extends Omit<Ended, "events"> {
   flow: string;
   title: string;
   description?: string;
   project: string;
-  passed: boolean;
-  error: string | undefined;
+  /** What Playwright says went wrong, when the recording doesn't. */
+  error?: string;
+  /** Why it was skipped or never started. */
+  reason?: string;
+  /** Which try this is, counted from 1. */
+  tries?: number;
+  /** It was tried again after this. */
+  triedAgain?: boolean;
   record: ProofRecord;
-  video: string | undefined;
+  video?: string;
   extraVideos: string[];
 }
 
-function failedAt(events: ProofEvent[]): number | undefined {
-  return events.find((event) => event.kind === "fail")?.at ?? events.at(-1)?.at;
+/** The whole error is worth a click only when it is more than the sentence. */
+function saysMore(full: string, sentence: string): boolean {
+  const words = (text: string): string => text.replace(/^Error: /, "").replace(/\W+/g, " ").trim().toLowerCase();
+  return !words(sentence).includes(words(full));
+}
+
+/** One plain sentence about why a proof is not proved, and the whole error behind it. */
+function reasonOf(ending: Ending, verdict: Verdict): Pick<ProvenFlow, "error" | "errorFull"> {
+  const failed: ProofEvent | undefined = withoutRetries(ending.record.events).find((event) => event.kind === "fail");
+  if (verdict === "skipped" || verdict === "unrun") return { error: ending.reason ?? (verdict === "skipped" ? "No reason given." : "It never started.") };
+  if (verdict === "unchecked") return { error: "The proof has no checks, so nothing was proved." };
+  if (verdict === "stopped") return { error: "The run was cut off before the proof ended." };
+  if (verdict === "failed" && ending.expected === "failed" && ending.status === "passed") {
+    return { error: "It is marked as a known failure, but every check held. Remove the mark (test.fail)." };
+  }
+  if (!failed) {
+    const why = whyOf(ending.error ?? "It failed without a message.");
+    return { error: why.sentence, ...(saysMore(why.full, why.sentence) && { errorFull: why.full }) };
+  }
+  const sentence: string = failed.why?.sentence ?? failed.text;
+  const said: string = failed.outside ? sentence : failed.why ? `“${failed.text}” did not hold. ${sentence}` : sentence;
+  return {
+    error: verdict === "failed" && ending.expected === "failed" ? `It is marked as a known failure, but it broke outside a check. ${said}` : said,
+    ...(failed.why && saysMore(failed.why.full, said) && { errorFull: failed.why.full }),
+  };
 }
 
 export function provenFlow(ending: Ending): ProvenFlow {
-  const flow: ProvenFlow = {
+  const { record } = ending;
+  const verdict: Verdict = verdictOf({ status: ending.status, expected: ending.expected, events: record.events, ...(ending.error !== undefined && { error: ending.error }) });
+  const failed: ProofEvent | undefined = withoutRetries(record.events).find((event) => event.kind === "fail");
+  const at: number | undefined = verdict === "proved" || verdict === "skipped" ? undefined : (failed?.at ?? record.events.at(-1)?.at);
+  return {
     flow: ending.flow,
     title: ending.title,
     ...(ending.description !== undefined && { description: ending.description }),
-    ...(ending.record.loadSeconds !== undefined && { loadSeconds: ending.record.loadSeconds }),
+    ...(record.loadSeconds !== undefined && { loadSeconds: record.loadSeconds }),
     project: ending.project,
-    verdict: ending.passed ? "proved" : "failed",
+    verdict,
+    ...(ending.tries !== undefined && ending.tries > 1 && { tries: ending.tries }),
+    ...(ending.triedAgain && { triedAgain: true as const, tries: ending.tries ?? 1 }),
+    ...(at !== undefined && { failedAt: at }),
+    ...(verdict !== "proved" && reasonOf(ending, verdict)),
     ...(ending.video !== undefined && { video: ending.video }),
     extraVideos: ending.extraVideos,
-    events: ending.record.events,
-    trail: [...(ending.record.lane ?? [])],
+    events: record.events,
+    trail: [...(record.lane ?? [])],
     trailRead: false,
-    actors: ending.record.actors,
-    shown: ending.record.shown,
-    visits: ending.record.visits ?? [],
-    ...(ending.record.untagged && { untagged: ending.record.untagged }),
-    ...(ending.record.scenario && { scenario: ending.record.scenario }),
-  };
-  if (ending.passed) return flow;
-
-  const at: number | undefined = failedAt(ending.record.events);
-  return {
-    ...flow,
-    ...(at !== undefined && { failedAt: at }),
-    error: ending.error ?? "the test failed without a message",
+    actors: record.actors,
+    shown: record.shown,
+    visits: record.visits ?? [],
+    ...(record.untagged && { untagged: record.untagged }),
+    ...(record.notCovered && { notCovered: record.notCovered }),
+    ...(record.problems && { problems: record.problems }),
+    ...(record.scenario && { scenario: record.scenario }),
   };
 }
