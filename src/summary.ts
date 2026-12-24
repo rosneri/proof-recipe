@@ -13,7 +13,8 @@ function lineOf(flow: ProvenFlow, title: string = flow.title): string {
   const serverRows: number = flow.trail.length - fromTest;
   const server: string =
     (flow.trailRead ? `${serverRows} server actions` : "server not read") +
-    (fromTest > 0 ? `, ${fromTest} noted by the test` : "");
+    (fromTest > 0 ? `, ${fromTest} noted by the test` : "") +
+    (flow.untagged?.length ? `, matched by time for ${flow.untagged.join("; ")}` : "");
   if (flow.verdict === "proved") {
     return `- **${title}** (${flow.project}): proved, ${steps} steps, ${server}.${laterOf(flow)}`;
   }

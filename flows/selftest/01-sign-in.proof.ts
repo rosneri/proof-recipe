@@ -34,6 +34,8 @@ test("ada signs in and lands on her account", { annotation: { type: "description
       result: (name) => ({ name }),
     });
     await proof.snapshot("The account page after signing in, as HTML (the avatar canvas comes back as a photo)");
+    await ada.reload();
+    await proof.check("Saving the page did not open its Sign out link", expect(ada.locator("#who")).toHaveText("Ada"));
   } finally {
     await harbor.close();
   }

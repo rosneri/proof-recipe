@@ -73,7 +73,8 @@ Everything the product repo would otherwise have to change goes here, in the pro
 - **Server lane** (optional): set `PROOF_TRAIL` to a module exporting
   `readTrail({ baseUrl, traceIds, from, until })`. Start with `examples/trail-fake.ts` to see it
   work; real rows come from an HTTP endpoint (`examples/trail-http.ts`) or from the team's
-  tracing tool queried by trace id (requests already carry `traceparent`). Do not add the
+  tracing tool queried by trace id (once `PROOF_TRAIL` is set, requests carry `traceparent`; list
+  an API on another address with `test.use({ stampAlso: ["https://api.example.com"] })`). Do not add the
   endpoint to the product repo; if it is needed, describe it to the user as a separate change.
 - **Test seams** for third parties (payments, email, push, camera): use the provider's test mode
   on a non-production deployment, or a stub in the proof folder. Parts that cannot be proved on

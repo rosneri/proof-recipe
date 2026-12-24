@@ -1,44 +1,69 @@
-import type { ElementHandle, Frame, Page } from "@playwright/test";
+import { randomBytes } from "node:crypto";
+import type { ElementHandle, Frame, JSHandle, Page } from "@playwright/test";
+import type { Loaded, LoadedFile } from "./loaded.js";
 
 /**
  * Captures the shown page as one HTML file that opens without the app: styles inlined, typed
- * values written into the markup, open shadow roots as declarative shadow DOM, every iframe
- * (cross-origin too) captured the same way into a sandboxed srcdoc, and scripts removed.
- * What HTML can't hold (a WebGL canvas, a video, an embed, an iframe that refuses) is
- * photographed where it sits and placed as an image marked `data-proof-photo`.
+ * values written into the markup, open shadow roots as declarative shadow DOM, and every iframe
+ * (cross-origin too) captured the same way into a sandboxed srcdoc. What HTML can't hold (a WebGL
+ * canvas, a video, an embed, an iframe that refuses) is photographed where it sits.
+ *
+ * It takes only what the page shows, and only from what the browser has already loaded: it sends
+ * no request, follows no link and changes nothing on the page. The file is a still: its links and
+ * forms do nothing, it runs no script and contacts no server.
  */
 
 export interface CaptureOptions {
   /** Selectors whose content is blanked before it is stored. */
   mask?: string[];
-  /** Fetched assets, shared between captures of one test so each is downloaded once. */
-  assets?: Map<string, string>;
+  /** What the page's context has loaded (see `rememberLoaded`). Without it, pictures are left out. */
+  loaded?: Loaded;
+  /** Filled with what the page showed and the capture could not keep, in words. */
+  missing?: string[];
 }
 
-/** What the in-page script answers for one frame. */
+/** What the in-page script answers for one frame, beside the elements it points at. */
 interface Serialized {
   html: string;
   photos: { id: number; why: string }[];
   frames: number[];
-  width: number;
-  height: number;
+  assets: { url: string; kind: "image" | "css" | "import" }[];
 }
 
+/** Nothing a capture holds may run, load or submit, wherever the file is opened. */
+const policy =
+  "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
+
 /** Runs inside each frame. Kept as a string so it needs no bundling and runs on any page. */
-const inPage = `(mask) => {
+const inPage = `({ mask, token, policy }) => {
   let n = 0;
   const photos = [];
   const frames = [];
+  const assets = [];
+  const elements = {};
   const masked = new Set();
   for (const selector of mask) { try { document.querySelectorAll(selector).forEach((el) => masked.add(el)); } catch {} }
-  const absolute = (url) => { try { return new URL(url, document.baseURI).href; } catch { return url; } };
   const escape = (value) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  const urls = (css, base) => css.replace(/url\\((['"]?)([^'")]+)\\1\\)/g, (all, quote, url) => url.startsWith("data:") ? all : 'url("' + new URL(url, base || document.baseURI).href + '")');
+  const asset = (url, kind) => { assets.push({ url, kind }); return token + (assets.length - 1) + "@"; };
+  const resolved = (url, base) => { try { return new URL(url, base || document.baseURI).href; } catch { return ""; } };
+  const place = (url, base, kind) => {
+    if (url.startsWith("#") || url.startsWith("data:")) return url;
+    const full = resolved(url, base);
+    return /^https?:/.test(full) ? asset(full, kind) : "data:,";
+  };
+  const urls = (css, base) => css.replace(/url\\(\\s*(?:"((?:[^"\\\\]|\\\\.)*)"|'((?:[^'\\\\]|\\\\.)*)'|([^)"'\\s]+))\\s*\\)/g, (all, a, b, c) => {
+    const url = a ?? b ?? c;
+    return url.startsWith("#") || url.startsWith("data:") ? all : 'url("' + place(url.replace(/\\\\(.)/g, "$1"), base, "css") + '")';
+  });
+  const within = (media, css) => media && media !== "all" ? "@media " + media + "{" + css + "}\\n" : css;
   function rules(list, base) {
     let out = "";
     for (const rule of list) {
-      if (rule instanceof CSSImportRule && rule.styleSheet) {
-        try { out += rules(rule.styleSheet.cssRules, rule.styleSheet.href || base); continue; } catch {}
+      if (rule instanceof CSSImportRule) {
+        let inner = "";
+        if (rule.styleSheet) { try { inner = rules(rule.styleSheet.cssRules, rule.styleSheet.href || base); } catch { inner = asset(rule.styleSheet.href, "import"); } }
+        out += within(rule.media.mediaText, inner);
+        continue;
       }
       out += urls(rule.cssText, base) + "\\n";
     }
@@ -46,192 +71,294 @@ const inPage = `(mask) => {
   }
   function sheets(root) {
     let out = "";
-    const owned = root === document ? [...document.styleSheets] : [];
-    for (const sheet of owned) {
-      try { out += rules(sheet.cssRules, sheet.href || document.baseURI); }
-      catch { if (sheet.href) out += '@import url("' + sheet.href + '");\\n'; }
+    for (const sheet of [...root.styleSheets, ...(root.adoptedStyleSheets || [])]) {
+      if (sheet.disabled) continue;
+      let css = "";
+      try { css = rules(sheet.cssRules, sheet.href || document.baseURI); }
+      catch { if (sheet.href) css = asset(sheet.href, "import"); }
+      out += within(sheet.media.mediaText, css);
     }
-    for (const sheet of root.adoptedStyleSheets || []) out += rules(sheet.cssRules, document.baseURI);
-    return out;
+    return out.replace(/<\\//g, "<\\\\/");
   }
+  const documentCss = sheets(document);
+  // An attribute that only the app's scripts or a screen reader would read is not on screen.
+  // One that a style rule looks at decides how the page looks, so it stays.
+  const styled = (name) => documentCss.includes("[" + name);
+  const kept = new Set(("class id style lang dir type rows cols width height colspan rowspan span align valign bgcolor border cellpadding cellspacing " +
+    "disabled readonly multiple size start reversed hidden label min max step low high optimum wrap open slot part").split(" "));
   function attributes(el, extra) {
     const all = {};
-    for (const attribute of el.attributes) {
-      if (/^on/i.test(attribute.name) || attribute.name === "nonce" || attribute.name === "integrity") continue;
-      all[attribute.name] = attribute.value;
+    const drawing = el.namespaceURI !== "http://www.w3.org/1999/xhtml";
+    for (const { name, value } of el.attributes) {
+      if (/^on/i.test(name) || /^(xlink:)?href$|^src$|^srcset$/i.test(name)) continue;
+      if (!kept.has(name) && !styled(name) && (!drawing || /^(data|aria)-/.test(name))) continue;
+      all[name] = name === "style" || /url\\(/.test(value) ? urls(value) : value;
     }
-    for (const key of ["src", "href", "poster", "action"]) if (all[key] && !/^(data|blob|javascript):/.test(all[key])) all[key] = absolute(all[key]);
-    if (all.href && all.href.startsWith("javascript:")) delete all.href;
-    if (all.srcset) delete all.srcset;
-    if (el.localName === "img" && el.currentSrc) all.src = el.currentSrc;
-    if (all.style) all.style = urls(all.style);
     Object.assign(all, extra);
     return Object.entries(all).filter(([, value]) => value !== undefined).map(([key, value]) => value === "" ? " " + key : " " + key + '="' + escape(value) + '"').join("");
   }
   function photo(el, why) {
     const id = ++n;
-    el.setAttribute("data-proof-mark", String(id));
-    const box = el.getBoundingClientRect();
+    elements[id] = el;
     const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
     photos.push({ id, why });
-    return '<img data-proof-photo="' + id + '" data-proof-why="' + escape(why) + '" alt="' + escape(why) + '" style="display:' + (style.display === "inline" ? "inline-block" : style.display) +
-      ";width:" + box.width + "px;height:" + box.height + "px;vertical-align:" + style.verticalAlign + ";margin:" + style.margin + ";float:" + style.float + ";position:" + style.position +
+    return "<img " + token + "photo" + id + '@ alt="' + escape(why) + '" style="display:' + (style.display === "inline" ? "inline-block" : style.display) +
+      ";box-sizing:border-box;padding:" + token + "pad" + id + "@;width:" + box.width + "px;height:" + box.height + "px;vertical-align:" + style.verticalAlign + ";margin:" + style.margin + ";float:" + style.float + ";position:" + style.position +
       ";top:" + style.top + ";left:" + style.left + ";right:" + style.right + ";bottom:" + style.bottom + ";z-index:" + style.zIndex + '">';
   }
+  /** The picture of an img: a loaded file, or its pixels when only this page can read it. */
+  function picture(el) {
+    const url = el.currentSrc || el.src;
+    if (!url || el.naturalWidth === 0) return undefined;
+    if (url.startsWith("data:")) return url;
+    if (/^https?:/.test(url)) return asset(url, "image");
+    try {
+      const copy = document.createElement("canvas");
+      copy.width = el.naturalWidth;
+      copy.height = el.naturalHeight;
+      copy.getContext("2d").drawImage(el, 0, 0);
+      return copy.toDataURL();
+    } catch { return undefined; }
+  }
+  /** A canvas's own pixels. A WebGL one often answers blank, and asking it for a context could break the app. */
+  function pixels(el) {
+    try {
+      const blank = document.createElement("canvas");
+      blank.width = el.width;
+      blank.height = el.height;
+      const data = el.toDataURL();
+      return data === blank.toDataURL() ? undefined : data;
+    } catch { return undefined; }
+  }
   const empty = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
-  function node(x) {
-    if (x.nodeType === 3) return x.parentNode && masked.has(x.parentNode) ? "" : escape(x.data).replace(/&quot;/g, '"');
+  const typed = /^(checkbox|radio|file|password|image)$/;
+  const blanked = (text) => text.replace(/\\S/g, "\\u00b7");
+  /** \`unseen\` is true inside something that takes up room but shows nothing. */
+  function node(x, unseen) {
+    if (x.nodeType === 3) {
+      if (x.parentNode && masked.has(x.parentNode)) return "";
+      return escape(unseen ? blanked(x.data) : x.data).replace(/&quot;/g, '"');
+    }
     if (x.nodeType !== 1) return "";
     const el = x;
     const tag = el.localName;
-    if (/^(script|noscript|template|style|base)$/.test(tag)) return "";
-    if (tag === "link" && !/icon/i.test(el.rel)) return "";
-    if (tag === "meta" && !/^(viewport|color-scheme)$/i.test(el.name || "") && !el.getAttribute("charset")) return "";
+    if (/^(script|noscript|template|style|base|link|source|track|param)$/.test(tag)) return "";
+    if (tag === "meta") return /^(viewport|color-scheme)$/i.test(el.name || "") ? '<meta name="' + escape(el.name) + '" content="' + escape(el.content) + '">' : "";
+    if (tag === "title") return "<title>" + escape(document.title) + "</title>";
     if (tag === "input" && el.type === "hidden") return "";
-    if (tag === "canvas") {
-      let flat = false;
-      try { flat = el.getContext("2d") !== null; } catch {}
-      if (flat) { try { return "<img" + attributes(el, { src: el.toDataURL(), width: String(el.width), height: String(el.height) }) + ">"; } catch {} }
-      return photo(el, "canvas drawn with WebGL");
-    }
-    if (tag === "video" || tag === "audio") return photo(el, tag);
-    if (tag === "embed" || tag === "object") return photo(el, "embedded " + tag);
-    if (tag === "iframe" || tag === "frame") {
-      const id = ++n;
-      el.setAttribute("data-proof-mark", String(id));
-      frames.push(id);
-      return "<iframe" + attributes(el, { src: undefined, srcdoc: "@@proof-frame-" + id + "@@", sandbox: "", loading: undefined }) + "></iframe>";
+    const root = tag === "html" || tag === "head" || tag === "body";
+    const style = getComputedStyle(el);
+    // Kept as an empty shell, so rules that count siblings still match.
+    if (!root && style.display === "none") return empty.test(tag) ? "" : "<" + tag + attributes(el, { style: "display:none", id: undefined }) + "></" + tag + ">";
+    const box = el.getBoundingClientRect();
+    const clipped = !root && box.width <= 1 && box.height <= 1 && style.overflow !== "visible" && style.display !== "contents";
+    unseen = unseen || Number(style.opacity) === 0 || clipped;
+    const blind = unseen || style.visibility !== "visible";
+
+    if (!blind) {
+      if (tag === "canvas") {
+        const src = pixels(el);
+        return src ? "<img" + attributes(el, { src, width: String(el.width), height: String(el.height) }) + ">" : photo(el, "canvas");
+      }
+      if (tag === "video" || tag === "audio") return photo(el, tag);
+      if (tag === "embed" || tag === "object") return photo(el, "embedded " + tag);
+      if (tag === "svg" && [...el.querySelectorAll("use")].some((use) => !(use.getAttribute("href") || use.getAttribute("xlink:href") || "#").startsWith("#"))) return photo(el, "icon drawn from another file");
+      if (tag === "iframe" || tag === "frame") {
+        const id = ++n;
+        elements[id] = el;
+        frames.push(id);
+        return "<iframe" + attributes(el, { srcdoc: token + "frame" + id + "@", sandbox: "" }) + "></iframe>";
+      }
     }
     const extra = {};
-    if (tag === "input") {
-      if (el.type === "checkbox" || el.type === "radio") extra.checked = el.checked ? "" : undefined;
-      else if (el.type === "password") extra.value = "•".repeat(el.value.length);
-      else if (el.type !== "file") extra.value = masked.has(el) ? "" : el.value;
+    if (tag === "img") {
+      extra.src = blind ? undefined : picture(el);
+      if (!extra.src && !blind) extra.alt = el.alt;
     }
+    if (tag === "image" && !blind) extra.href = place(el.getAttribute("href") || el.getAttribute("xlink:href") || "#", document.baseURI, "image");
+    else if (el.namespaceURI !== "http://www.w3.org/1999/xhtml" && tag !== "a") {
+      const own = el.getAttribute("href") || el.getAttribute("xlink:href");
+      if (own && own.startsWith("#")) extra.href = own;
+    }
+    // Still drawn as a link, but it leads nowhere.
+    if ((tag === "a" || tag === "area") && (el.hasAttribute("href") || el.hasAttribute("xlink:href"))) extra.href = "#proof-still";
+    // Still drawn as a form, but its fields and buttons belong to none, so nothing can send it.
+    if (tag === "form") extra.method = "dialog";
+    if (/^(button|input|select|textarea)$/.test(tag) && el.type !== "radio") extra.form = "proof-still";
+    if (tag === "input" && !blind) {
+      if (el.type === "checkbox" || el.type === "radio") extra.checked = el.checked ? "" : undefined;
+      if (el.type === "radio" && el.name) extra.name = el.name;
+      if (el.type === "password") extra.value = el.value ? "\\u2022".repeat(8) : undefined;
+      if (el.type === "image" && el.src) extra.src = place(el.src, document.baseURI, "image");
+      if (!typed.test(el.type)) extra.value = masked.has(el) ? "" : el.value;
+    }
+    if ((tag === "input" || tag === "textarea") && !blind && !el.value && el.placeholder) extra.placeholder = el.placeholder;
+    if (tag === "li" && el.hasAttribute("value")) extra.value = el.getAttribute("value");
+    if ((tag === "progress" || tag === "meter") && el.hasAttribute("value")) extra.value = String(el.value);
     if (tag === "option") extra.selected = el.selected ? "" : undefined;
-    if (tag === "details") extra.open = el.open ? "" : undefined;
-    if (tag === "dialog") extra.open = el.open ? "" : undefined;
+    if (tag === "select" && !el.multiple && el.size <= 1) extra.style = (el.getAttribute("style") ? el.getAttribute("style") + ";" : "") + "box-sizing:border-box;width:" + box.width + "px";
+    if (tag === "details" || tag === "dialog") extra.open = el.open ? "" : undefined;
     if (el.scrollTop > 0 || el.scrollLeft > 0) extra["data-proof-scroll"] = el.scrollLeft + "," + el.scrollTop;
     if (el === document.activeElement && el !== document.body) extra["data-proof-focus"] = "";
     let inner = "";
     if (el.shadowRoot) {
-      const style = sheets(el.shadowRoot) + [...el.shadowRoot.querySelectorAll("style")].map((s) => urls(s.textContent)).join("\\n");
-      inner += '<template shadowrootmode="open">' + (style ? "<style>" + style + "</style>" : "") + [...el.shadowRoot.childNodes].map(node).join("") + "</template>";
+      const css = sheets(el.shadowRoot);
+      inner += '<template shadowrootmode="open">' + (css ? "<style>" + css + "</style>" : "") + [...el.shadowRoot.childNodes].map((child) => node(child, unseen)).join("") + "</template>";
     }
-    if (tag === "textarea") inner += masked.has(el) ? "" : escape(el.value);
-    else if (!masked.has(el)) inner += [...el.childNodes].map(node).join("");
-    if (tag === "head") inner = '<meta charset="utf-8"><style>' + sheets(document) + "</style>" + inner;
+    let children = [...el.childNodes];
+    // Only the chosen option of a closed list is on screen, and only the summary of a closed details.
+    if (tag === "select" && !el.multiple && el.size <= 1) children = [...el.selectedOptions];
+    if (tag === "details" && !el.open) children = children.filter((child) => child === el.querySelector(":scope > summary"));
+    if (tag === "textarea") inner += masked.has(el) || blind ? "" : escape(el.value);
+    else if (!masked.has(el)) inner += children.map((child) => node(child, unseen || blind)).join("");
+    if (tag === "head") inner = '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '"><style>' + documentCss + "</style>" + inner;
     if (tag === "html") extra["data-proof-viewport"] = innerWidth + "x" + innerHeight;
     if (tag === "html" && (scrollX > 0 || scrollY > 0)) extra["data-proof-scroll"] = scrollX + "," + scrollY;
     const open = "<" + tag + attributes(el, extra) + ">";
     return empty.test(tag) ? open : open + inner + "</" + tag + ">";
   }
-  const html = "<!DOCTYPE html>" + node(document.documentElement);
-  return { html, photos, frames, width: innerWidth, height: innerHeight };
+  const html = "<!DOCTYPE html>" + node(document.documentElement, false);
+  return { answer: { html, photos, frames, assets }, elements };
 }`;
-
-const unmark = `() => document.querySelectorAll("[data-proof-mark]").forEach((el) => el.removeAttribute("data-proof-mark"))`;
 
 function attribute(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 }
 
-function pictured(png: Buffer | undefined, id: number, why: string): string {
-  const src: string = png ? `data:image/png;base64,${png.toString("base64")}` : "";
-  return `src="${src}" title="${attribute(`Photo: ${why} can't be kept as HTML`)}" data-proof-photo="${id}"`;
+/** Where the missing thing is, without the values in its address. */
+function named(url: string): string {
+  try {
+    return new URL(url).pathname.split("/").filter(Boolean).at(-1) ?? new URL(url).host;
+  } catch {
+    return "one without a name";
+  }
 }
 
-async function shot(element: ElementHandle | null): Promise<Buffer | undefined> {
-  if (!element) return undefined;
+interface Photo {
+  png: Buffer;
+  /** How much of the element was outside the window, in px. */
+  cut: { top: number; right: number; bottom: number; left: number };
+}
+
+/** Photographs the part of an element that is in the window. Never scrolls to it: that would change the page. */
+async function shot(page: Page, element: ElementHandle | null): Promise<Photo | undefined> {
   try {
-    return await element.screenshot({ timeout: 2_000, animations: "disabled", caret: "initial" });
+    const box = await element?.boundingBox();
+    const size = page.viewportSize() ?? (await page.evaluate(() => ({ width: innerWidth, height: innerHeight })));
+    if (!box) return undefined;
+    const x: number = Math.max(0, box.x);
+    const y: number = Math.max(0, box.y);
+    const right: number = Math.min(size.width, box.x + box.width);
+    const bottom: number = Math.min(size.height, box.y + box.height);
+    if (right - x < 1 || bottom - y < 1) return undefined;
+    const png: Buffer = await page.screenshot({ clip: { x, y, width: right - x, height: bottom - y }, timeout: 2_000, caret: "initial" });
+    return { png, cut: { top: y - box.y, right: box.x + box.width - right, bottom: box.y + box.height - bottom, left: x - box.x } };
   } catch {
     return undefined;
   }
 }
 
-async function frameOf(frame: Frame, mask: string[]): Promise<Serialized> {
-  return (await frame.evaluate(`(${inPage})(${JSON.stringify(mask)})`)) as Serialized;
+function pictured(photo: Photo | undefined, why: string): string {
+  const title = `title="${attribute(`Photo: ${why} can't be kept as HTML`)}" data-proof-photo="${attribute(why)}"`;
+  if (!photo) return `${title} data-proof-missing=""`;
+  return `src="data:image/png;base64,${photo.png.toString("base64")}" ${title}`;
 }
 
-async function captured(frame: Frame, mask: string[], depth: number): Promise<string> {
-  const page: Serialized = await frameOf(frame, mask);
-  let html: string = page.html;
-  try {
-    for (const { id, why } of page.photos) {
-      const png: Buffer | undefined = await shot(await frame.$(`[data-proof-mark="${id}"]`));
-      html = html.replace(`data-proof-photo="${id}"`, pictured(png, id, why));
+const cssUrl = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)"'\s]+))\s*\)/g;
+const cssImport = /@import\s+(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^)"'\s;]+))\s*\)?\s*([^;]*);/g;
+
+class Keeper {
+  constructor(
+    private readonly loaded: Loaded | undefined,
+    private readonly missing: Set<string>,
+  ) {}
+
+  /** The file as a data: address, or undefined when the browser never loaded it or let it go. */
+  async data(url: string, wanted: boolean): Promise<string | undefined> {
+    const file: LoadedFile | undefined = await this.loaded?.get(url);
+    if (file) return `data:${file.type};base64,${file.body.toString("base64")}`;
+    if (wanted || this.loaded?.has(url)) this.missing.add(`a picture or font (${named(url)})`);
+    return undefined;
+  }
+
+  /** A style sheet the page's own script may not read (from another site), with what it loads. */
+  async sheet(url: string, depth = 0): Promise<string> {
+    const file: LoadedFile | undefined = depth > 4 ? undefined : await this.loaded?.get(url);
+    if (!file) {
+      this.missing.add(`a style sheet (${named(url)})`);
+      return "";
     }
-    for (const id of page.frames) {
-      const element: ElementHandle | null = await frame.$(`[data-proof-mark="${id}"]`);
+    const css: string = file.body.toString("utf8");
+    const imported: string = await replaced(css, cssImport, async (match) => {
+      const inner: string = await this.sheet(new URL((match[1] ?? match[2] ?? match[3]) as string, url).href, depth + 1);
+      return match[4]?.trim() ? `@media ${match[4]}{${inner}}` : inner;
+    });
+    const whole: string = await replaced(imported, cssUrl, async (match) => {
+      const inner = (match[1] ?? match[2] ?? match[3]) as string;
+      if (/^(data:|#)/.test(inner)) return match[0];
+      return `url("${(await this.data(new URL(inner, url).href, false)) ?? "data:,"}")`;
+    });
+    return whole.replaceAll("</", "<\\/");
+  }
+}
+
+async function replaced(text: string, pattern: RegExp, by: (match: RegExpMatchArray) => Promise<string>): Promise<string> {
+  let out = "";
+  let from = 0;
+  for (const match of text.matchAll(pattern)) {
+    out += text.slice(from, match.index) + (await by(match));
+    from = (match.index ?? 0) + match[0].length;
+  }
+  return out + text.slice(from);
+}
+
+async function captured(page: Page, frame: Frame, mask: string[], keeper: Keeper, missing: Set<string>, depth: number): Promise<string> {
+  // Unguessable, so no text on the page can pass for one of the places to fill in.
+  const token = `@${randomBytes(9).toString("hex")}-`;
+  const answered: JSHandle = await frame.evaluateHandle(`(${inPage})(${JSON.stringify({ mask, token, policy })})`);
+  try {
+    const { html, photos, frames, assets } = (await answered.evaluate((all) => (all as { answer: unknown }).answer)) as Serialized;
+    const elementOf = async (id: number): Promise<ElementHandle | null> =>
+      (await answered.evaluateHandle((all, each) => (all as { elements: Record<number, Element> }).elements[each], id)).asElement() as ElementHandle | null;
+
+    const filled = new Map<string, string>();
+    for (const { id, why } of photos) {
+      const photo: Photo | undefined = await shot(page, await elementOf(id));
+      if (!photo) missing.add(`a picture of the ${why}, which was not in the window`);
+      const { top, right, bottom, left } = photo?.cut ?? { top: 0, right: 0, bottom: 0, left: 0 };
+      filled.set(`photo${id}`, pictured(photo, why));
+      filled.set(`pad${id}`, `${top}px ${right}px ${bottom}px ${left}px`);
+    }
+    for (const id of frames) {
+      const element: ElementHandle | null = await elementOf(id);
       let inner: string;
       try {
         const child: Frame | null = element ? await element.contentFrame() : null;
         if (!child || depth > 4) throw new Error("no frame");
-        inner = await captured(child, mask, depth + 1);
+        inner = await captured(page, child, mask, keeper, missing, depth + 1);
       } catch {
-        const png: Buffer | undefined = await shot(element);
-        inner = `<!DOCTYPE html><body style="margin:0"><img style="display:block;width:100%" ${pictured(png, id, "a frame that could not be read")}></body>`;
+        const photo: Photo | undefined = await shot(page, element);
+        if (!photo) missing.add("a frame inside the page");
+        inner = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${policy}"><body style="margin:0"><img style="display:block;width:100%" ${pictured(photo, "a frame that could not be read")}></body>`;
       }
-      html = html.replace(`@@proof-frame-${id}@@`, attribute(inner));
+      filled.set(`frame${id}`, attribute(inner));
     }
+    for (const [index, { url, kind }] of assets.entries()) {
+      if (kind === "import") filled.set(String(index), await keeper.sheet(url));
+      // A rule can name a picture for something that isn't on this page: the browser never asked for it.
+      else filled.set(String(index), (await keeper.data(url, kind === "image")) ?? "data:,");
+    }
+    return html.replace(new RegExp(`${token}(\\w+)@`, "g"), (_, key: string) => filled.get(key) ?? "");
   } finally {
-    await frame.evaluate(unmark).catch(() => undefined);
-  }
-  return html;
-}
-
-const remote = /(?:\b(?:src|poster|href)="|url\(")(https?:\/\/[^"]+)"/g;
-
-function decoded(url: string): string {
-  return url.replaceAll("&amp;", "&");
-}
-
-/** Replaces every image, font and stylesheet the snapshot still loads with a data: URI. */
-async function withAssets(page: Page, html: string, assets: Map<string, string>): Promise<string> {
-  const found = new Set<string>([...html.matchAll(remote)].map((match) => match[1] as string));
-  const imports: string[] = [...html.matchAll(/@import url\("(https?:\/\/[^"]+)"\);/g)].map((m) => m[1] as string);
-  let out: string = html;
-  for (const url of imports) {
-    const css: string | undefined = await fetched(page, decoded(url), assets, true);
-    if (css !== undefined) {
-      out = out.replace(`@import url("${url}");`, css);
-      for (const match of css.matchAll(/url\("?(https?:\/\/[^")]+)"?\)/g)) found.add(match[1] as string);
-    }
-  }
-  for (const url of found) {
-    if (/\.(html?|php|aspx?)(\?|$)/i.test(url)) continue;
-    const data: string | undefined = await fetched(page, decoded(url), assets, false);
-    if (data !== undefined) out = out.replaceAll(url, data);
-  }
-  return out;
-}
-
-async function fetched(
-  page: Page,
-  url: string,
-  assets: Map<string, string>,
-  asText: boolean,
-): Promise<string | undefined> {
-  const key = `${asText ? "text" : "data"}:${url}`;
-  if (assets.has(key)) return assets.get(key);
-  try {
-    const response = await page.request.get(url, { timeout: 5_000 });
-    if (!response.ok()) return undefined;
-    const type: string = (response.headers()["content-type"] ?? "application/octet-stream").split(";")[0] as string;
-    if (asText && !type.includes("css")) return undefined;
-    if (!asText && /html/.test(type)) return undefined;
-    const body: Buffer = await response.body();
-    const value: string = asText ? body.toString("utf8") : `data:${type};base64,${body.toString("base64")}`;
-    assets.set(key, value);
-    return value;
-  } catch {
-    return undefined;
+    await answered.dispose().catch(() => undefined);
   }
 }
 
 /** The page as one self-contained HTML file, at this moment. */
 export async function capturePage(page: Page, options: CaptureOptions = {}): Promise<string> {
-  const html: string = await captured(page.mainFrame(), options.mask ?? [], 0);
-  return withAssets(page, html, options.assets ?? new Map());
+  const missing = new Set<string>();
+  const html: string = await captured(page, page.mainFrame(), options.mask ?? [], new Keeper(options.loaded, missing), missing, 0);
+  options.missing?.push(...missing);
+  return html;
 }

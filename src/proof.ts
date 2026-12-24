@@ -11,7 +11,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { existsSync } from "node:fs";
-import { narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
+import { hasTrail, narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
 import { descriptionOf, paramsOf, titleFieldOf } from "./scenarios.js";
 import type { Scenario } from "./types.js";
 
@@ -75,8 +75,16 @@ export interface ProofOptions {
    * what happens during that load.
    */
   videoFrom: VideoFrom;
-  /** Stamp a W3C traceparent on every request to baseURL, one trace per step. */
-  stampTraces: boolean;
+  /**
+   * Tag the app's own requests with a W3C traceparent, one trace per step, so the server lane can
+   * match them. Left out, they are tagged only when the run has a trail to read.
+   */
+  stampTraces: boolean | undefined;
+  /**
+   * Other addresses to tag, such as an API on its own host: `["https://api.example.com"]`. Each
+   * must accept the `traceparent` header from your pages; one that doesn't is left alone.
+   */
+  stampAlso: string[];
   /** Also capture the page as HTML at these moments, besides proof.snapshot. Default: "fails". */
   htmlMoments: HtmlMoments;
   /** Selectors whose content is blanked in HTML captures. */
@@ -112,7 +120,7 @@ function sessionOf(
 ): Session {
   const opened: Opened[] = [];
   const origin: string | undefined =
-    options.stampTraces && contextOptions.baseURL
+    (options.stampTraces ?? process.env[hasTrail] === "1") && contextOptions.baseURL
       ? new URL(contextOptions.baseURL).origin
       : undefined;
   const scenario: Scenario | undefined = options.scenario && {
@@ -124,7 +132,7 @@ function sessionOf(
     ...(options.scenario.params && { params: options.scenario.params }),
   };
   const told: Narrator = narrator(testInfo, {
-    ...(origin && { origin }),
+    ...(origin && { origin, alsoTag: options.stampAlso }),
     ...(scenario && { scenario }),
     html: options.htmlMoments,
     mask: options.htmlMask,
@@ -198,7 +206,8 @@ export const test = base.extend<ProofOptions & Fixtures>({
   shown: [undefined, { option: true }],
   recordingSize: [undefined, { option: true }],
   signedIn: [{}, { option: true }],
-  stampTraces: [true, { option: true }],
+  stampTraces: [undefined, { option: true }],
+  stampAlso: [[], { option: true }],
   videoFrom: ["loaded", { option: true }],
   htmlMoments: ["fails", { option: true }],
   htmlMask: [[], { option: true }],
@@ -220,6 +229,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
       recordingSize,
       signedIn,
       stampTraces,
+      stampAlso,
       videoFrom,
       htmlMoments,
       htmlMask,
@@ -242,7 +252,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
     const session: Session = sessionOf(
       browser,
       contextOptions,
-      { shown, recordingSize, signedIn, stampTraces, videoFrom, htmlMoments, htmlMask, scenario },
+      { shown, recordingSize, signedIn, stampTraces, stampAlso, videoFrom, htmlMoments, htmlMask, scenario },
       testInfo,
     );
     await use(session);
