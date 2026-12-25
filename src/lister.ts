@@ -35,8 +35,8 @@ function byProxy({ proxy, launchOptions }: FullProject["use"]): boolean {
 
 export default class Lister implements Reporter {
   onBegin(config: FullConfig): void {
-    // A server that some project starts by itself is of a newer Playwright.
-    const starts = (each: object): boolean => ((each as { webServer?: unknown }).webServer ?? undefined) !== undefined;
+    // A server that some project starts by itself is of a newer Playwright, which has an empty list for none.
+    const starts = (each: object): boolean => [(each as { webServer?: unknown }).webServer ?? []].flat().length > 0;
     const listed: Listed = {
       startsApp: starts(config) || config.projects.some(starts) || startsSome(config),
       ...(config.globalSetup && { setsUp: true as const }),

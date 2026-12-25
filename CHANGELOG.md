@@ -3,6 +3,10 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 4.0.1
+
+- With Playwright 1.66, `prove` says again that the app doesn't answer, and ends with 5, instead of recording a run of failures.
+
 ## 4.0.0
 
 Easy to send, and compare.
