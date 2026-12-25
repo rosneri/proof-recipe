@@ -10,7 +10,7 @@ import { html, startSite } from "./site";
 for (const trace of ["off", "on"]) test(`every check's picture and mark show its own page at its own moment, with Playwright's trace ${trace}`, async ({ page }) => {
   test.setTimeout(120_000);
   const site = await startSite((_request, response, path) => html(response, clockPage(Number(path.split("/").at(-1)) || 0)));
-  const proven = await prove("moments", { baseURL: site.origin, env: { PROOF_MIN_HOLD: "700", PROOF_TAIL_HOLD: "300" }, use: `trace: "${trace}"` });
+  const proven = await prove("moments", { baseURL: site.origin, use: `trace: "${trace}"` });
   await site.close();
   const flow = proven.run!.flows[0]!;
   expect(flow.verdict, proven.said).toBe("proved");

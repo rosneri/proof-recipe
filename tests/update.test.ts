@@ -54,7 +54,7 @@ describe("updating chosen proofs of a player", () => {
     const update = updateProofs(target, { from: source });
     const after = readPlayer(readFileSync(update.index, "utf8"));
 
-    expect(update.replaced).toEqual(["pay claim › paypal (paypal)"]);
+    expect(update.replaced).toEqual(["pay claim › paypal"]);
     // The player speaks for the newest run, and what it kept says which run that was from.
     expect(after.run.commit).toBe("bbb");
     expect(after.run.flows.map((each) => each.events[0]?.text)).toEqual(["it works", "new check", "it works"]);
@@ -77,7 +77,7 @@ describe("updating chosen proofs of a player", () => {
     const update = updateProofs(target, { from: source, remove: ["refund"] });
     const after = readPlayer(readFileSync(update.index, "utf8"));
 
-    expect(update.added).toEqual(["menu claim › menu (menu)"]);
+    expect(update.added).toEqual(["menu claim › menu"]);
     expect(update.removed).toEqual(["refund claim"]);
     expect(after.run.flows.map((each) => each.flow)).toEqual(["pay", "pay", "menu"]);
     expect(shot(target, after.run, 2)).toBe("new");

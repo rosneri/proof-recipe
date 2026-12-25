@@ -8,7 +8,7 @@ import type {
   TestStep,
 } from "@playwright/test/reporter";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { flowName, provenFlow, runFolderName } from "./folder.js";
 import { gathered, safeName, type Gathered } from "./gather.js";
@@ -28,6 +28,9 @@ import { commandOf } from "./again.js";
 import { pageOf, playerDataOf, playerOf } from "./player.js";
 import { hasTrail } from "./narrator.js";
 import { partsFolder } from "./parts.js";
+import { Mistake, exits } from "./mistake.js";
+import { tell } from "./outcome.js";
+import { checkOptions, checkSettings, isOn, misspelt } from "./settings.js";
 import { counted, headlineOf, runFails, saidOf } from "./result.js";
 import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
@@ -37,11 +40,11 @@ import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail, RunStamp } from "./t
 import { notKnown, versionOf, type Version } from "./version.js";
 
 export interface ProofReporterOptions {
-  /** Where run folders go. Default: ./out */
+  /** Where run folders go. Default: `out` beside the config. */
   out?: string;
   /** A `ReadTrail`, or the path of a module exporting `readTrail`. Leave out for no server lane. */
   trail?: string | ReadTrail;
-  /** The label of where it ran (local, staging…). Default: PROOF_AGAINST or "local". */
+  /** The label of where it ran (local, staging…). Default: PROOF_AGAINST, or the app's host, or "local" for this machine. */
   against?: string;
   /** Put the recordings and HTML captures inside index.html so the file alone plays. Default: true. */
   inline?: boolean;
@@ -59,6 +62,13 @@ export interface ProofReporterOptions {
   /** An existing player (its folder or index.html) to put this run's proofs into. Default: PROOF_INTO. */
   into?: string;
 }
+
+const known: (keyof ProofReporterOptions)[] = ["out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into"];
+
+/** Set by the command: what was typed after it, as options. It wins over what the config says. */
+export const flagsGiven = "PROOF_FLAGS";
+/** Set by the command: the address that was asked for. */
+export const addressAsked = "PROOF_ASKED";
 
 interface Told {
   flow: ProvenFlow;
@@ -85,10 +95,20 @@ interface Trail {
 async function trailOf(path: string | ReadTrail | undefined): Promise<Trail | undefined> {
   if (typeof path === "function") return { read: path, standIn: false };
   if (!path) return undefined;
-  const file: string = isAbsolute(path) ? path : resolve(process.cwd(), path);
-  const loaded = (await import(pathToFileURL(file).href)) as { readTrail?: ReadTrail; standIn?: boolean };
+  const loaded = (await import(pathToFileURL(path).href)) as { readTrail?: ReadTrail; standIn?: boolean };
   if (typeof loaded.readTrail !== "function") throw new Error(`${path} does not export readTrail.`);
   return { read: loaded.readTrail, standIn: loaded.standIn === true };
+}
+
+function isSameAddress(a: string, b: string): boolean {
+  return URL.canParse(a) && URL.canParse(b) ? new URL(a).href === new URL(b).href : a === b;
+}
+
+/** What to call the place at an address: this machine is "local", another is its host. */
+function nameOfPlace(address: string | undefined): string {
+  if (address === undefined || !URL.canParse(address)) return "local";
+  const { hostname, host } = new URL(address);
+  return /^(localhost|.*\.localhost|127\..*|0\.0\.0\.0|\[::1\]|)$/.test(hostname) ? "local" : host;
 }
 
 /** An error in one line. */
@@ -103,6 +123,23 @@ function describedBy(test: TestCase): { description?: string } {
 
 function expectedOf(test: TestCase): "passed" | "failed" | "skipped" {
   return test.expectedStatus === "failed" || test.expectedStatus === "skipped" ? test.expectedStatus : "passed";
+}
+
+/** What to say when nothing could be recorded because there is no browser: that is nobody's failed proof. */
+function missingBrowser(told: Told[]): string | undefined {
+  const recorded: Told[] = told.filter(({ flow }) => flow.verdict !== "skipped" && flow.verdict !== "unrun");
+  const errors: string[] = recorded.map(({ flow }) => `${flow.error ?? ""}\n${flow.errorFull ?? ""}`);
+  if (errors.length === 0) return undefined;
+  if (errors.every((each) => /Executable doesn't exist|executable doesn't exist/.test(each))) {
+    const [, at] = /executable doesn't exist at (\S+)/i.exec(errors[0]!) ?? [];
+    return process.env.PROOF_CHROMIUM && at === process.env.PROOF_CHROMIUM
+      ? `There is no browser at ${at}, which PROOF_CHROMIUM names. Nothing was recorded.`
+      : "There is no browser to record with, so nothing was recorded. Install it with: npx playwright install chromium";
+  }
+  if (errors.every((each) => /Host system is missing dependencies/.test(each))) {
+    return "The browser can't start, because this machine lacks libraries it needs, so nothing was recorded. Install them with: npx playwright install --with-deps chromium";
+  }
+  return undefined;
 }
 
 /** What the terminal says: the count, then a line for each proof that is not proved. */
@@ -127,42 +164,46 @@ export default class ProofReporter implements Reporter {
   private suite: Suite | undefined;
   private maxFailures = 0;
   private configFile: string | undefined;
-  private readonly against: string;
-  private readonly root: string;
-  private readonly trail: string | ReadTrail | undefined;
-  private readonly inline: boolean;
-  private readonly video: boolean;
-  private readonly into: string | undefined;
+  /** What is wrong with its options. Thrown from the constructor it would come with Playwright's own lines around it. */
+  private readonly wrong: unknown;
+  private readonly options: ProofReporterOptions = {};
+  private against = "local";
+  private root = "";
+  private trail: string | ReadTrail | undefined;
+  private trailRead: Promise<Trail | undefined> = Promise.resolve(undefined);
+  private readonly inline: boolean = true;
+  private readonly video: boolean = false;
+  private into: string | undefined;
   private readonly commit: string | undefined;
-  private readonly app: string | undefined;
+  private app: string | undefined;
   /** Each address this run proved against, and which version it found there. */
   private readonly versions = new Map<string, Version>();
   /** Undefined when Playwright only lists the tests. */
   private folder: string | undefined;
-  private readonly harmless: string[];
+  private readonly harmless: string[] = [];
   /** Only this run's own processes have it. */
   private readonly key: string = newKey();
   private launch: LaunchOptions = {};
   private lookedAt = 0;
   private drafted = { at: 0, took: 0 };
 
-  constructor(options: ProofReporterOptions = {}) {
-    this.against = options.against ?? process.env.PROOF_AGAINST ?? "local";
-    this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
-    this.trail = options.trail ?? process.env.PROOF_TRAIL;
+  constructor(given: ProofReporterOptions = {}) {
+    try {
+      const typed = JSON.parse(process.env[flagsGiven] ?? "{}") as ProofReporterOptions;
+      checkOptions(given, known);
+      const options: ProofReporterOptions = { ...given, ...typed };
+      this.options = options;
+      this.trail = options.trail ?? (process.env.PROOF_TRAIL || undefined);
+      this.harmless = options.harmless ?? (process.env.PROOF_HARMLESS ?? "").split("\n").map((each) => each.trim()).filter((each) => each !== "");
+      this.inline = options.inline ?? isOn("PROOF_INLINE", true);
+      this.video = options.video ?? isOn("PROOF_VIDEO", false);
+      this.commit = options.commit ?? (process.env.PROOF_COMMIT || undefined);
+    } catch (error) {
+      this.wrong = error;
+    }
     // The workers inherit this. Tagging has no use without a lane to fill.
     process.env[hasTrail] = this.trail ? "1" : "0";
     process.env[sealingKey] = this.key;
-    this.harmless = options.harmless ?? (process.env.PROOF_HARMLESS ?? "").split("\n").map((each) => each.trim()).filter((each) => each !== "");
-    this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
-    this.video = options.video ?? process.env.PROOF_VIDEO === "1";
-    const app: string | undefined = options.app ?? process.env.PROOF_APP;
-    if (app && !existsSync(app)) throw new Error(`There is no folder at ${app}, which --app (or PROOF_APP) names as the app's.`);
-    this.commit = options.commit ?? (process.env.PROOF_COMMIT || undefined);
-    this.app = options.app ?? (process.env.PROOF_APP || undefined);
-    const into: string | undefined = options.into ?? (process.env.PROOF_INTO || undefined);
-    // Said before anything is recorded, not after.
-    this.into = into === undefined ? undefined : playerFolder(into);
   }
 
   onBegin(config: FullConfig, suite: Suite): void {
@@ -171,10 +212,57 @@ export default class ProofReporter implements Reporter {
     this.configFile = config.configFile;
     const like = config.projects[0]?.use;
     this.launch = { ...like?.launchOptions, ...(like?.channel && { channel: like.channel }) };
+    try {
+      if (this.wrong !== undefined) throw this.wrong;
+      this.settle(config, suite);
+    } catch (error) {
+      this.stop(error);
+    }
     if (process.argv.includes("--list")) return;
     this.folder = this.claimed();
     // The workers write straight into this run's own folder.
     process.env[partsFolder] = this.parts;
+    this.trailRead = trailOf(this.trail);
+    this.trailRead.catch((error: unknown) => this.stop(new Mistake(`The trail module ${String(this.trail)} does not load: ${lineOf(error)}`)));
+  }
+
+  /** Everything that can be wrong is said before anything is recorded, not after. */
+  private settle(config: FullConfig, suite: Suite): void {
+    const home: string = config.configFile ? dirname(config.configFile) : process.cwd();
+    /** A path in the config is meant from the config. An older one may be from where the command runs. */
+    const from = (path: string): string => [resolve(home, path), resolve(path)].find((each) => existsSync(each)) ?? resolve(home, path);
+    const { options } = this;
+    this.root = options.out !== undefined ? resolve(home, options.out) : process.env.PROOF_OUT ? resolve(process.env.PROOF_OUT) : join(home, "out");
+
+    const chosen = suite.suites.flatMap((each) => each.project() ?? []);
+    for (const { use } of chosen) checkSettings(use as Record<string, unknown>);
+    for (const line of misspelt()) process.stderr.write(`${line}\n`);
+
+    const asked: string | undefined = process.env[addressAsked];
+    const others = chosen.map(({ use }) => use.baseURL ?? "").filter((each) => asked !== undefined && !isSameAddress(each, asked));
+    if (asked !== undefined && chosen.length > 0 && others.length === chosen.length) {
+      throw new Mistake(`${config.configFile ? basename(config.configFile) : "The config"} has the address ${others[0] || "of no app"}, not ${asked}. Let it read the one you give: baseURL: process.env.PROOF_BASE_URL ?? "http://localhost:3000"`);
+    }
+    this.against = options.against ?? (process.env.PROOF_AGAINST || nameOfPlace(chosen[0]?.use.baseURL));
+
+    if (typeof this.trail === "string") {
+      const path: string = isAbsolute(this.trail) ? this.trail : options.trail === undefined ? resolve(this.trail) : from(this.trail);
+      if (!existsSync(path)) throw new Mistake(`There is no trail module at ${this.trail}.`);
+      this.trail = path;
+    }
+    const app: string | undefined = options.app !== undefined ? from(options.app) : process.env.PROOF_APP || undefined;
+    if (app !== undefined && !existsSync(app)) throw new Mistake(`There is no folder at ${options.app ?? app}, which --app (or PROOF_APP) names as the app's.`);
+    this.app = app;
+    const into: string | undefined = options.into !== undefined ? from(options.into) : process.env.PROOF_INTO || undefined;
+    this.into = into === undefined ? undefined : playerFolder(into);
+  }
+
+  /** Ends the run here, with one sentence. Playwright would only note that a reporter threw, and go on. */
+  private stop(error: unknown): never {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    if (this.folder) rmSync(this.folder, { recursive: true, force: true });
+    tell({ mistake: true });
+    process.exit(exits.mistake);
   }
 
   /** A new folder. Names are to the minute, and another run may be asking for the same one now. */
@@ -360,8 +448,11 @@ export default class ProofReporter implements Reporter {
     const { folder } = this;
     if (!folder) return undefined;
     const { told, otherFailures } = this.told(result?.status ?? "passed");
-    if (told.length === 0) {
+    const missing: string | undefined = missingBrowser(told);
+    if (told.length === 0 || missing !== undefined) {
       rmSync(folder, { recursive: true, force: true });
+      if (missing !== undefined) process.stderr.write(`\n${missing}\n`);
+      tell(missing !== undefined ? { noBrowser: true } : otherFailures > 0 ? { failed: true } : {});
       return undefined;
     }
 
@@ -386,8 +477,10 @@ export default class ProofReporter implements Reporter {
 
     process.stdout.write(`\n${endingOf(written)}\n${contentsText(written)}\nProof player: ${join(folder, "index.html")}\n`);
     const updated: boolean = this.into === undefined || this.updateInto(this.into, folder, result?.status === "interrupted");
+    const failed: boolean = runFails(run.flows) || !updated || otherFailures > 0;
+    tell({ ...(failed && { failed }), ...(isUnsafe(run) && { unsafe: true }) });
     // Playwright calls a run passed when nothing ran, or when a flow caught its own failed check.
-    return result?.status === "passed" && (runFails(run.flows) || isUnsafe(run) || !updated) ? { status: "failed" } : undefined;
+    return result?.status === "passed" && (failed || isUnsafe(run)) ? { status: "failed" } : undefined;
   }
 
   /** Writes the run's files, with as much as fits inside index.html. */
@@ -452,16 +545,8 @@ export default class ProofReporter implements Reporter {
   }
 
   private async withLanes(told: Told[]): Promise<ProvenFlow[]> {
-    let trail: Trail | undefined;
-    let failed: string | undefined;
-    try {
-      trail = await trailOf(this.trail);
-    } catch (error) {
-      failed = `The trail source did not load: ${lineOf(error)}`;
-      process.stderr.write(`${failed}\n`);
-    }
-    const { read, standIn } = trail ?? {};
-    if (!read) return told.map(({ flow }) => ({ ...flow, ...(failed !== undefined && flow.events.length > 0 && { trailFailed: failed }) }));
+    const { read, standIn } = (await this.trailRead) ?? {};
+    if (!read) return told.map(({ flow }) => flow);
 
     const offsets = new Map<string, Promise<number>>();
     return Promise.all(

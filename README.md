@@ -114,8 +114,8 @@ finished. If the run is killed, that is what you keep.
    (one test, or one test per variation with `variations()`). It
    narrates itself with three calls: `proof.step("…")`, `proof.hint("…")` and
    `proof.check("…", expect(…))` ([what counts as a check](#checks-and-results)).
-2. **Holds make the video readable.** Each call waits until the previous one has been on screen
-   500 ms (`PROOF_MIN_HOLD`), and the end holds 2 s. Clicks between calls run at full speed.
+2. **Recording doesn't wait for a reader.** The flow runs at full speed, and the player stands still where
+   there is something to read. The tool's own time is about a second for an ordinary proof.
 3. **Every page is filmed.** `actors.open("member")` opens its own browser context with everything your
    config's `use` says and that person's [sign-in](#signed-in-people). Each of its pages and windows has
    its own recording, and so has Playwright's own `page`. The video begins with the first actor
@@ -162,6 +162,11 @@ refreshing its lockfile:
 pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn the same way
 ```
 
+- `npx proof-recipe init` sets it up: a proof folder with a config and a first flow, and a `prove` script. It
+  lists the changes first and touches nothing else. Then `npm run prove`. `npx proof-recipe --help` lists the
+  commands (`init`, `prove`, `update`, `export`, `search`), and each has its own `--help`.
+- A command ends with 0 when all is proved, 1 when a proof failed, 2 when something is typed or set wrong, 3 when a
+  secret was found, 4 when there is no browser, and 5 when the app doesn't answer.
 - `import { test, expect } from "proof-recipe"` gives the `proof` and `actors` fixtures.
 - `capturePage(page, { mask })` gives the HTML capture on its own, for any Playwright page.
 - Have your own fixtures that open browser contexts (personas, signed-in users)? Use the core:
@@ -189,9 +194,8 @@ Then:
 1. **Sign-in.** Edit `flows/people.ts` for your sign-in page and roles ([how it works](#signed-in-people)).
    Credentials come from the environment
    (`PROOF_MEMBER_EMAIL`, `PROOF_MEMBER_PASSWORD`, …), never the repo. Use test accounts.
-2. **Deployments.** In `scripts/prove.ts`, `deployments` maps a name to an address (`local`
-   reads `PROOF_BASE_URL`/`PORT`, `staging` reads `PROOF_STAGING_URL`). Never prove against
-   production with real people's data.
+2. **Deployments.** `--against staging` proves the address in `PROOF_STAGING_URL`, and any other name works the
+   same way; `--base-url` takes an address as it is. Never prove against production with real people's data.
 3. **First flow.** Copy `flows/web/member-updates-their-name.proof.ts` and replace its routes,
    labels and texts. Prefer role and label locators so the steps read like the UI.
 4. **Run it:** `npm run prove -- member-updates-their-name --against staging`. It exits non-zero
@@ -603,9 +607,9 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/diagram.ts` | Each flow's sequence diagram and page map: data, Mermaid and SVG |
 | `src/scenarios.ts` | Groups the variations of a claim and finds where they fork |
 | `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
-| `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |
-| `scripts/export.ts` | `npm run export`: exports a run folder's flows as videos |
-| `scripts/search.ts` | `npm run search`: what a player you already have carries |
+| `src/cli.ts`, `src/cli/` | The `proof-recipe` command: `init`, `prove`, `update`, `export`, `search` |
+| `src/mistake.ts`, `src/settings.ts`, `src/named.ts` | What is typed or set wrong, said in one sentence, and which proof a name means |
+| `scripts/prove.ts` | `proof-recipe prove` in this repo, with an app for the self-test |
 | `scripts/check-player.ts`, `scripts/check-features.ts`, `scripts/planted.ts` | Use the self-test's player as a reader does, and check that those checks catch ten planted faults |
 | `scripts/stage.ts`, `scripts/try-package.ts` | What is published, and one proof made with it in an empty folder |
 | `flows/` | `people.ts` (who signs in, and how), `web` (your flows), `selftest` (Harbor, a small app it starts itself: no app of yours needed) |

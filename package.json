@@ -5,6 +5,9 @@
   "license": "MIT",
   "description": "Prove a user flow end to end: drive it with Playwright, record the video, and get a self-contained player with the test's steps (and optionally the server's work) beside the recording.",
   "type": "module",
+  "bin": {
+    "proof-recipe": "dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -36,9 +39,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prove": "tsx scripts/prove.ts",
-    "export": "tsx scripts/export.ts",
-    "update": "tsx scripts/update.ts",
-    "search": "tsx scripts/search.ts",
+    "export": "tsx src/cli.ts export",
+    "update": "tsx src/cli.ts update",
+    "search": "tsx src/cli.ts search",
     "selftest": "tsx scripts/prove.ts 01-sign-in 02-name-update 03-profile-page-kept 04-crew-sees-the-new-name 05-on-a-phone 06-not-yet --project selftest && tsx scripts/selftest-update.ts && tsx scripts/check-player.ts && tsx scripts/check-features.ts",
     "example": "tsx scripts/example.ts",
     "planted": "tsx scripts/planted.ts",

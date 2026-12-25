@@ -91,7 +91,7 @@ describe("the player and summary", () => {
   it("leads with how many flows were proved", () => {
     expect(playerOf(run)).toContain("<h1>1 proved, 1 failed</h1>");
     expect(playerOf(run)).toContain("<title>✕ 1 of 2 failed · local</title>");
-    expect(summaryOf(run)).toContain("✕ **a step breaks** (selftest): failed at 0:01. The count is two: expected 2");
+    expect(summaryOf(run)).toContain("✕ **a step breaks** (selftest): failed at 0:02. The count is two: expected 2");
   });
   it("carries its HTML captures inside, without closing its script early", () => {
     const html = playerOf(run, { pages: [{ file: "snaps/a-001.html", html: "<p>x</p></script><b>" }] });

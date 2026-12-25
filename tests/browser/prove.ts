@@ -48,7 +48,7 @@ export async function prove(flow: string, options: ProveOptions = {}): Promise<P
 };
 `,
   );
-  const env: NodeJS.ProcessEnv = { ...process.env, PROOF_MIN_HOLD: "50", PROOF_TAIL_HOLD: "50", ...options.env };
+  const env: NodeJS.ProcessEnv = { ...process.env, ...options.env };
   // This runs inside a Playwright worker, whose own settings are not for the run it starts.
   for (const name of Object.keys(env)) if (/^(PLAYWRIGHT_|PW_|TEST_|PROOF_HAS_|PROOF_PARTS|PROOF_KEY)/.test(name) && !/BROWSERS_PATH/.test(name)) delete env[name];
   const child = spawn("npx", ["playwright", "test", "--config", config, ...(options.args ?? [])], { cwd: root, env, detached: options.killAt !== undefined });

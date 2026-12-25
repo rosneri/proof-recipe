@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { basename, join } from "node:path";
 import { reelSource, reelStyle } from "./reel-view.js";
 import { clockOf, clockText } from "./clock.js";
+import { Mistake } from "./mistake.js";
+import { named, noneNamed } from "./named.js";
 import { saidOf, verdicts } from "./result.js";
 import { shortVersionText, whereText } from "./version.js";
 import { filmsOf, stillsOf, type InlinedVideo } from "./media.js";
@@ -536,12 +538,10 @@ export async function exportRun(
   options: ExportRunOptions = {},
 ): Promise<string[]> {
   const written: string[] = [];
-  const chosen: ProvenFlow[] = run.flows.filter(
-    (flow) =>
-      flow.triedAgain !== true &&
-      (!options.failed || (verdicts[flow.verdict] ?? verdicts.failed).fails) &&
-      (!options.only || flow.flow.includes(options.only) || flow.title.includes(options.only)),
-  );
+  const latest: ProvenFlow[] = run.flows.filter((flow) => flow.triedAgain !== true);
+  const meant: ProvenFlow[] = options.only ? named(latest, options.only) : latest;
+  if (options.only && meant.length === 0) throw new Mistake(noneNamed(latest, options.only));
+  const chosen: ProvenFlow[] = meant.filter((flow) => !options.failed || (verdicts[flow.verdict] ?? verdicts.failed).fails);
   for (const flow of chosen) {
     const name: string | undefined = exportNameOf(flow);
     const recordings = new Map<string, Uint8Array>();

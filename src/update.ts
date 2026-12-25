@@ -2,6 +2,8 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync,
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { contentsText, isUnsafe } from "./contents.js";
 import { madeWith } from "./made.js";
+import { Mistake } from "./mistake.js";
+import { nameOf, noneNamed, isNamed } from "./named.js";
 import { filmsOf, stillsOf, picturesOf, sizeOf, writeWhole } from "./media.js";
 import { broughtUp } from "./older.js";
 import { pageOf, readPlayer, type PlayerData } from "./player.js";
@@ -37,10 +39,6 @@ interface Proof {
   tries: Proof[];
 }
 
-function nameOf(flow: ProvenFlow): string {
-  return flow.scenario ? `${flow.title} (${flow.scenario.name})` : flow.title;
-}
-
 /** The files a proof points at, relative to its run folder. */
 function filesOf(flow: ProvenFlow): string[] {
   return [
@@ -59,18 +57,6 @@ function isSame(a: ProvenFlow, b: ProvenFlow): boolean {
   if (a.id !== undefined && b.id !== undefined) return a.id === b.id;
   const key = (flow: ProvenFlow): string => JSON.stringify([flow.flow, flow.project, flow.scenario?.group ?? flow.title, flow.scenario?.name ?? ""]);
   return key(a) === key(b);
-}
-
-/** Whether `asked` names this proof: its title, flow file, variation, or "flow/variation". */
-function isNamed(flow: ProvenFlow, asked: string): boolean {
-  const names: (string | undefined)[] = [
-    flow.title,
-    flow.flow,
-    flow.scenario?.name,
-    flow.scenario?.title,
-    flow.scenario && `${flow.flow}/${flow.scenario.name}`,
-  ];
-  return names.some((name) => name?.toLowerCase() === asked.trim().toLowerCase());
 }
 
 function proofsOf(player: PlayerData): Proof[] {
@@ -150,7 +136,7 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
   const dropped: ProvenFlow[] = [];
   for (const asked of remove) {
     const gone: Proof[] = proofs.filter((each) => isNamed(each.flow, asked));
-    if (gone.length === 0) throw new Error(`No proof is called "${asked}". There are: ${proofs.map((each) => nameOf(each.flow)).join("; ")}`);
+    if (gone.length === 0) throw new Mistake(noneNamed(proofs.map((each) => each.flow), asked));
     removed.push(...gone.map((each) => nameOf(each.flow)));
     dropped.push(...allFlows(gone));
     const names: string[] = gone.map((each) => `“${nameOf(each.flow)}”`);
@@ -286,7 +272,7 @@ export interface Update extends Pick<Merge, "replaced" | "added" | "removed" | "
 export function playerFolder(path: string): string {
   const full: string = resolve(path);
   const folder: string = existsSync(full) && statSync(full).isFile() ? dirname(full) : full;
-  if (!existsSync(join(folder, "index.html"))) throw new Error(`No proof player in ${folder}.`);
+  if (!existsSync(join(folder, "index.html"))) throw new Mistake(`No proof player in ${folder}.`);
   readFrom(folder);
   return folder;
 }
@@ -296,7 +282,7 @@ function readFrom(folder: string): PlayerData {
   const player: PlayerData = broughtUp(readPlayer(readFileSync(join(folder, "index.html"), "utf8")));
   for (const file of player.run.flows.flatMap(filesOf)) {
     if (typeof file !== "string" || file === "" || isAbsolute(file) || /^[a-z]+:/i.test(file) || normalize(file).split(/[\\/]/).includes("..")) {
-      throw new Error(`The player in ${folder} names a file outside its folder: ${file}`);
+      throw new Mistake(`The player in ${folder} names a file outside its folder: ${file}`);
     }
   }
   return player;
@@ -319,7 +305,7 @@ function alone<T>(folder: string, work: () => T): T {
     rmSync(lock, { force: true });
     held = claim();
   }
-  if (held === undefined) throw new Error(`Another update of ${folder} is running. Try again when it has ended.`);
+  if (held === undefined) throw new Mistake(`Another update of ${folder} is running. Try again when it has ended.`);
   try {
     writeSync(held, String(process.pid));
     return work();
@@ -393,8 +379,8 @@ function missingPictures(folder: string, flows: ProvenFlow[], inside: InlinedPic
 export function updateProofs(target: string, options: UpdateOptions): Update {
   const folder: string = playerFolder(target);
   const source: string | undefined = options.from === undefined ? undefined : playerFolder(options.from);
-  if (source === folder) throw new Error("The new run and the player to update are the same folder.");
-  if (source === undefined && !options.remove?.length) throw new Error("Give a run to take proofs from, or proofs to remove.");
+  if (source === folder) throw new Mistake("The new run and the player to update are the same folder.");
+  if (source === undefined && !options.remove?.length) throw new Mistake("Give a run to take proofs from, or proofs to remove.");
   return alone(folder, () => updated(folder, source, options.remove));
 }
 
@@ -403,7 +389,7 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
   const merge: Merge = mergeProofs(base, source === undefined ? undefined : readFrom(source), remove, (file) => existsSync(join(folder, file)));
   const { replaced, added, removed, ignored, older } = merge;
   let { run } = merge.player;
-  if (run.flows.length === 0) throw new Error("That would leave no proof in the player.");
+  if (run.flows.length === 0) throw new Mistake("That would leave no proof in the player.");
 
   const { now, kept } = headlinesOf(run);
   const headline: string = kept === undefined ? now : `${now} (kept from earlier runs: ${kept})`;
@@ -456,6 +442,11 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
     ? run.flows.filter((flow) => !flow.triedAgain && flow.video && !existsSync(join(folder, exportedName(flow.video)))).map(nameOf)
     : [];
   return { replaced, added, removed, ignored, older, index, headline, contents: contentsText(run), unsafe: isUnsafe(run), backup, unexported };
+}
+
+/** The run a player shows. */
+export function runIn(folder: string): ProofRun {
+  return readFrom(folder).run;
 }
 
 /** Searches a player someone has. Its run is over, so only the shapes of tokens can be looked for. */

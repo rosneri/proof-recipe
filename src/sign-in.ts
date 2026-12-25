@@ -35,7 +35,6 @@ function hashOf(text: string, salt: string): string {
   return scryptSync(text, salt, 32, { N: 4096 }).toString("hex");
 }
 
-const folder = ".auth";
 const hour = 60 * 60 * 1000;
 /** How long another worker may take to sign the same person in. */
 const longest = 90_000;
@@ -59,13 +58,13 @@ function hostOf(address: string | undefined): string {
 }
 
 /** The file of this person's sign-in on this address. */
-function fileOf(name: string, account: string, baseURL: string | undefined): string {
+function fileOf(folder: string, name: string, account: string, baseURL: string | undefined): string {
   const who: string = createHash("sha256").update(`${account}\n${baseURL ?? ""}`).digest("hex").slice(0, 10);
   const plain = (text: string): string => text.replace(/[^\w.-]+/g, "-").slice(0, 40);
   return join(folder, `${plain(hostOf(baseURL))}-${plain(name)}-${who}.json`);
 }
 
-function ownFolder(): void {
+function own(folder: string): void {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   if (!existsSync(join(folder, ".gitignore"))) writeFileSync(join(folder, ".gitignore"), "*\n");
 }
@@ -105,13 +104,20 @@ function fromFile(name: string, path: string, baseURL: string | undefined): Kept
 export class SignedIn {
   constructor(
     private readonly browser: Browser,
-    private readonly baseURL: string | undefined,
+    /** The app's address, and the folder sign-ins are kept in. */
+    { baseURL, folder }: { baseURL: string | undefined; folder: string },
     private readonly ways: Record<string, string | SignIn>,
     /** Called with the context of a sign-in before anything is typed, so the password is known as one. */
     private readonly guard: (context: BrowserContext) => Promise<void>,
     /** What was typed into the password fields of that context. */
     private readonly passwordsIn: (context: BrowserContext) => string[],
-  ) {}
+  ) {
+    this.baseURL = baseURL;
+    this.folder = folder;
+  }
+
+  private readonly baseURL: string | undefined;
+  private readonly folder: string;
 
   private readonly made = new Set<string>();
   /** What each person's browser started with. */
@@ -143,7 +149,7 @@ export class SignedIn {
   private async saved(name: string, how: SignIn, again: boolean): Promise<Kept> {
     if (typeof how.signIn !== "function") throw new Error(`signedIn.${name} needs signIn: async (page) => { … }, or the path of a saved sign-in.`);
     if (typeof how.account !== "string" || how.account.trim() === "") throw new Error(`signedIn.${name} has no account. If it comes from the environment, the variable is not set.`);
-    const path: string = fileOf(name, how.account, this.baseURL);
+    const path: string = fileOf(this.folder, name, how.account, this.baseURL);
     const asked: number = Date.now();
     const usable = (): Kept | undefined => {
       if (!existsSync(path)) return undefined;
@@ -155,7 +161,7 @@ export class SignedIn {
     };
     const kept: Kept | undefined = usable();
     if (kept) return kept;
-    ownFolder();
+    own(this.folder);
     return this.alone(`${path}.lock`, async () => usable() ?? (await this.make(name, how, path)));
   }
 

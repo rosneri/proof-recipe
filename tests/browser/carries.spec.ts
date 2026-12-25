@@ -133,14 +133,16 @@ const signIn = `signedIn: { ada: { account: process.env.ACCOUNT, signIn: async (
 
 test("a sign-in is saved for one address and one account, and made again when it has run out", async () => {
   guarded = true;
-  const saved = (): string[] => (existsSync(".auth") ? readdirSync(".auth").filter((name) => name.includes(new URL(site.origin).port)) : []);
+  // Beside the config, wherever the command is run.
+  const kept = "test-results/.auth";
+  const saved = (): string[] => (existsSync(kept) ? readdirSync(kept).filter((name) => name.includes(new URL(site.origin).port)) : []);
   const first: Proven = await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "ada@app.test" } });
   expect(first.said, first.said).toContain("Signed in: ada.");
   expect(first.status).toBe(0);
   expect(signIns).toBe(1);
   expect(saved()).toHaveLength(1);
-  expect(statSync(join(".auth", saved()[0]!)).mode & 0o077).toBe(0);
-  expect(readFileSync(".auth/.gitignore", "utf8")).toBe("*\n");
+  expect(statSync(join(kept, saved()[0]!)).mode & 0o077).toBe(0);
+  expect(readFileSync(`${kept}/.gitignore`, "utf8")).toBe("*\n");
 
   const again: Proven = await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "ada@app.test" } });
   expect(signIns, "it was used again").toBe(1);
@@ -160,7 +162,7 @@ test("a sign-in is saved for one address and one account, and made again when it
   expect(signIns).toBe(4);
   expect(renewed.run!.flows[0]!.visits!.map((visit) => new URL(visit.url).pathname)).toEqual(["/account"]);
   expect(everyText(renewed.folder!).some(({ text }) => text.includes(session) || text.includes("pa55-word-9"))).toBe(false);
-  for (const name of saved()) rmSync(join(".auth", name));
+  for (const name of saved()) rmSync(join(kept, name));
 });
 
 test("a sign-in from a file stops the proof when it is for another address or has run out", async () => {

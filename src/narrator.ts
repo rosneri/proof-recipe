@@ -11,7 +11,7 @@ import { addressRule } from "./address.js";
 import { everyText, Hidden, type Secret } from "./hidden.js";
 import { Masks, type Mask } from "./masking.js";
 import { Session } from "./session.js";
-import { isAct, listen, unheard } from "./looks.js";
+import { isAct, mayChange, listen, unheard } from "./looks.js";
 import { hearTouches, type Touch as Touched } from "./clicks.js";
 import { Parts } from "./parts.js";
 import { traceMark } from "./place.js";
@@ -21,6 +21,7 @@ import { htmlName, shotName, stillName } from "./shots.js";
 import { errorAt, placeOf, Spoken } from "./spoken.js";
 import { tagRequests, type Tagging } from "./tag.js";
 import { nothingChecked, withoutRetries } from "./result.js";
+import { almost, severities } from "./settings.js";
 import { emptyClaim, following, StepWatch, type Claim } from "./watch.js";
 import { plain, whyOf } from "./why.js";
 import type { Film, Size } from "./film.js";
@@ -121,6 +122,8 @@ export interface NarratorOptions {
   safeParams?: string[];
   /** The variation of a claim this test is, written into the record for the reporter. */
   scenario?: Scenario;
+  /** Who can be signed in, so that a name misspelt in a step is noticed. */
+  people?: string[];
 }
 
 /**
@@ -315,7 +318,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   function capturesHtml(kind: ProofEventKind): boolean {
-    if (kind === "snapshot" || kind === "fail") return moments !== false;
+    // Asked for by name, so it is saved whatever else is.
+    if (kind === "snapshot") return true;
+    if (kind === "fail") return moments !== false;
     if (kind === "check") return moments === "checks" || moments === "all";
     return moments === "all";
   }
@@ -472,10 +477,16 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     writeDown();
     // What was checked has to be on film before the flow changes it.
     if (kind !== "check" && kind !== "fail") return;
-    await sleep(Math.max(0, ms + behind * 1000 + 20 - Date.now()));
+    filmedBy = Math.max(filmedBy, ms + behind * 1000 + 20);
+    readings.push(sleep(Math.max(0, filmedBy - Date.now())).then(() => wasLate(spoken, about)));
+  }
+  /** When what was checked last is on film. */
+  let filmedBy = 0;
+
+  /** The page it looked at may not have been drawn for the recording, which then still shows the one before. */
+  function wasLate(spoken: (typeof spokenOf)[number], about: number | undefined): void {
     const drawn: number | undefined = about === undefined ? undefined : reel.film(about)?.drawnAt;
-    if (shot === undefined || about === undefined || drawn === undefined || drawn >= (wentAt.get(about) ?? Number.NEGATIVE_INFINITY) + lateFrame) return;
-    // The page it looked at has not been drawn for the recording, which still shows the one before.
+    if (spoken.event.shot === undefined || about === undefined || drawn === undefined || drawn >= (wentAt.get(about) ?? Number.NEGATIVE_INFINITY) + lateFrame) return;
     spoken.event.still = true;
     writeDown();
   }
@@ -641,7 +652,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       return undefined;
     }
     const index: number | undefined = reel.indexOf(call.page);
-    if (call.method === "close") return ready.get(call.page);
+    // Nothing changes before the last check is on film.
+    const first: Promise<unknown> | undefined = mayChange(call.method) && filmedBy > Date.now() ? sleep(filmedBy - Date.now()) : undefined;
+    const waiting = (): Promise<unknown> | undefined => (first && ready.has(call.page) ? Promise.all([first, ready.get(call.page)]) : (first ?? ready.get(call.page)));
+    if (call.method === "close") return waiting();
     const claim: Claim | undefined = steps.now();
     if (index === undefined) {
       if (claim) claim.strange = true;
@@ -649,10 +663,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     }
     if (claim && !claim.pages.includes(call.page)) claim.pages.push(call.page);
     reel.use(index, claim !== undefined || call.method === "expect" || isAct(call.method));
-    if (!isAct(call.method)) return undefined;
+    if (!isAct(call.method)) return first;
     callsMade += 1;
     lastCalls.set(call.page, /^(selectOption|fill|setInputFiles)$/.test(call.method) ? String(callsMade) : "");
-    return ready.get(call.page);
+    return waiting();
   }
   let callsMade = 0;
 
@@ -699,6 +713,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       const inside = steps.begin("assertion");
       const place: Error = placeOf(check);
       textOf("proof.check", text, place);
+      if (checkOptions.severity !== undefined && !severities.includes(checkOptions.severity)) {
+        throw errorAt(place, new Error(`A check's severity is "critical", "major" or "minor", not ${JSON.stringify(checkOptions.severity)}.`));
+      }
       return spoken(`proof.check(${JSON.stringify(text)})`, place, async () => {
         try {
           await checked(text, mine, place, assertion, checkOptions);
@@ -718,6 +735,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const work: (() => Promise<T> | T) | undefined = typeof first === "function" ? first : undefined;
     const actor: string | undefined = (typeof first === "function" ? second : first)?.actor;
     textOf("proof.step", text, placeOf(step));
+    const meant: string | undefined = actor === undefined ? undefined : almost(actor, [...actors, ...(options.people ?? [])]);
+    if (meant !== undefined) throw errorAt(placeOf(step), new Error(`Nobody in this proof is called "${actor}". Did you mean "${meant}"?`));
     return spoken(`proof.step(${JSON.stringify(text)})`, placeOf(step), async () => {
       await inTurn(async () => {
         if (actor !== undefined) named.set(stepCount, actor);
