@@ -20,9 +20,12 @@ export interface Asked {
   appFolder?: string;
 }
 
+/** A git hook, for one, says which repo git is in. The app's is asked for by its folder. */
+const { GIT_DIR: _, GIT_WORK_TREE: __, GIT_INDEX_FILE: ___, GIT_PREFIX: ____, ...elsewhere } = process.env;
+
 function run(command: string, args: string[]): string | undefined {
   try {
-    return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 }).trim();
+    return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, env: elsewhere }).trim();
   } catch {
     return undefined;
   }
@@ -31,7 +34,7 @@ function run(command: string, args: string[]): string | undefined {
 function commitIn(folder: string): { commit: string; changed: boolean } | undefined {
   const commit: string | undefined = run("git", ["-C", folder, "rev-parse", "--short", "HEAD"]);
   if (!commit) return undefined;
-  return { commit, changed: Boolean(run("git", ["-C", folder, "status", "--porcelain", "--untracked-files=no"])) };
+  return { commit, changed: Boolean(run("git", ["-C", folder, "status", "--porcelain"])) };
 }
 
 /** The port, when the address is this machine. */

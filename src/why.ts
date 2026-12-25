@@ -93,6 +93,7 @@ function actionOf(message: string): string | undefined {
   const target: string | undefined = /waiting for (get[A-Z]\w+\(.*\)|locator\(.*\)|frameLocator\(.*\)[^\n]*)(?: to be \w+)?$/m.exec(message)?.[1];
   const event: string | undefined = /while waiting for event "([^"]+)"/.exec(message)?.[1];
   if (event) return `Waited ${time(Number(limit))} for a ${event} that never came.`;
+  if (method === "waitForURL") return `Waited ${time(Number(limit))} for an address that never came.`;
   if (method === "goto") return `The page did not load in ${time(Number(limit))}.`;
   if (!target) return undefined;
   return `Could not ${acts[method] ?? method} ${thingOf(target)}: ${stuck(message, time(Number(limit)))}.`;
@@ -118,11 +119,36 @@ export function hiddenDifference(expected: string, seen: string): string | undef
   return `They look the same, but ${before ? `after “${before}”` : "at the start"} there should be ${name(a)} and there is ${name(b)}.`;
 }
 
+type Compared = Pick<Why, "sentence" | "expected" | "seen">;
+
+/** What could not even be looked for: too many elements fit, or the selector can't be read. */
+function unclearOf(message: string): Compared | undefined {
+  const many = /strict mode violation: (.+) resolved to (\d+) elements/.exec(message);
+  if (many) return { sentence: `${many[2]} elements on the page fit ${thingOf(many[1] ?? "")}, and the test has to mean one of them.` };
+  const unread = /while parsing (?:css )?selector "(.+?)"\./.exec(message);
+  if (unread) return { sentence: `The browser can't read the selector ${cut(unread[1] ?? "", 80)}.` };
+  return undefined;
+}
+
+/** What the test itself wrote to be said when this fails: `expect(total, "The total")`. */
+function ownWords(message: string): string {
+  const before: string = message.slice(0, Math.max(0, message.search(/expect(?:\.soft)?\(/))).replace(/^Error:\s*/, "").trim();
+  return before === "" ? "" : `${cut(before, 100).replace(/[.:]$/, "")}: `;
+}
+
+const plainly: Record<string, string> = {
+  toBeTruthy: "something true", toBeFalsy: "something false or empty", toBeNull: "null", toBeDefined: "something", toBeUndefined: "nothing", toBeNaN: "not a number",
+};
+
 /** What an assertion compared, in words. */
-function assertionOf(message: string): Pick<Why, "sentence" | "expected" | "seen"> | undefined {
+function assertionOf(message: string): Compared | undefined {
   const called = /expect(?:\.soft)?\((\w*)\)(\.(?:resolves|rejects))?(\.not)?\.(\w+)\(/.exec(message);
   if (!called) return undefined;
   const [, , , not = "", matcher = ""] = called;
+  if (matcher === "toBeOK") {
+    const [, status] = /←\s*(\d{3}[^\n]*)/.exec(message) ?? [];
+    if (status) return { sentence: `Expected the answer ${not ? "not " : ""}to be a success. It was ${cut(status, 80)}.`, expected: not ? "no success" : "a success (200 to 299)", seen: cut(status) };
+  }
   const target: string | undefined = line(message, "Locator");
   const thing: string = target ? thingOf(target) : "the value";
   const missing: boolean = /element\(s\) not found/.test(message);
@@ -144,6 +170,9 @@ function assertionOf(message: string): Pick<Why, "sentence" | "expected" | "seen
       seen: missing ? "not on the page" : (seen ?? "").replace(/^<|>$/g, ""),
     };
   }
+  if (plainly[matcher] !== undefined && seen !== undefined) {
+    return { sentence: `Expected ${thing} ${not ? "not " : ""}to be ${plainly[matcher]}. Saw ${cut(seen, 90)}.`, expected: `${not ? "not " : ""}${plainly[matcher]}`, seen: cut(seen) };
+  }
   if (expected === undefined) {
     if (/toPass/.test(matcher)) return { sentence: "It never held." };
     // A comparison printed line by line: the first line that differs says the most.
@@ -158,6 +187,8 @@ function assertionOf(message: string): Pick<Why, "sentence" | "expected" | "seen
   }
   const about: Record<string, string> = {
     toHaveText: "say", toContainText: "contain", toHaveValue: "hold", toHaveCount: "appear this many times:", toHaveURL: "be", toHaveTitle: "be",
+    toContain: "contain", toContainEqual: "contain", toHaveLength: "have the length", toHaveAttribute: "have the attribute as", toHaveClass: "have the class", toHaveCSS: "have the style as", toHaveId: "have the id",
+    toHaveProperty: "have the property",
   };
   const subject: string = matcher === "toHaveURL" ? "the address" : matcher === "toHaveTitle" ? "the title" : thing;
   const verb: string = about[matcher] ?? (target ? "match" : "be");
@@ -176,6 +207,8 @@ function firstLine(text: string): string {
 export function whyOf(error: unknown): Why {
   const raw: string = error instanceof Error ? error.message : typeof error === "object" && error !== null && "message" in error ? String((error as { message: unknown }).message) : String(error);
   const full: string = plain(raw).trim();
+  // The tool's own first line says it already.
+  if (/^(Error: )?Signing in "/.test(full)) return { sentence: firstLine(full).replace(/^Error: /, ""), full };
   const network = /net::(ERR_\w+)(?: at (\S+))?/.exec(full);
   const networks: Record<string, string> = {
     ERR_CONNECTION_REFUSED: "nothing answers there", ERR_NAME_NOT_RESOLVED: "there is no such address", ERR_INTERNET_DISCONNECTED: "there is no network",
@@ -183,14 +216,17 @@ export function whyOf(error: unknown): Why {
   };
   if (network) return { sentence: `The page did not open: ${networks[network[1] as string] ?? network[1]}.`, full };
   const timeout = /^(?:Error: )?Test timeout of (\d+)ms exceeded\.?/.exec(full);
-  const action: string | undefined = actionOf(full);
+  const action: string | undefined = actionOf(full) ?? unclearOf(full)?.sentence;
   if (timeout && !action) return { sentence: `The proof ran out of time (${time(Number(timeout[1]))}).`, full };
   if (action) return { sentence: action, full };
   if (/Target (page|crashed|closed)|Page crashed|has been closed/i.test(firstLine(full))) {
     return { sentence: /crash/i.test(firstLine(full)) ? "The page crashed." : "The page or the browser closed before it was done.", full };
   }
-  const asserted = assertionOf(full);
+  const unclear: Compared | undefined = unclearOf(full);
+  const asserted: Compared | undefined = unclear ?? assertionOf(full);
+  if (asserted && !unclear) asserted.sentence = `${ownWords(full)}${asserted.sentence}`;
   if (asserted) return { ...Object.fromEntries(Object.entries(asserted).filter(([, value]) => value !== undefined)), full } as Why;
   const first: string = firstLine(full).replace(/^Error: /, "");
-  return { sentence: capital(cut(first, 200)), full };
+  // A name from the code keeps its own letters.
+  return { sentence: /^[\w$]+\./.test(first) ? cut(first, 200) : capital(cut(first, 200)), full };
 }

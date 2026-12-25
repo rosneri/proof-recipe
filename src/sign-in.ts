@@ -1,9 +1,10 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { looksRandom } from "./address.js";
+import { whyOf } from "./why.js";
 
 /**
  * Signed-in people. A saved sign-in belongs to one address and one account, so proving another
@@ -26,6 +27,20 @@ const folder = ".auth";
 const hour = 60 * 60 * 1000;
 /** How long another worker may take to sign the same person in. */
 const longest = 90_000;
+
+/** How long one act of a sign-in may take. Loading a page may take twice as long. */
+const patience = 10_000;
+
+/** Whether the run that held this lock is gone. */
+function isLeft(lock: string): boolean {
+  try {
+    const pid = Number(readFileSync(lock, "utf8"));
+    if (pid > 0) process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
 
 function hostOf(address: string | undefined): string {
   return address !== undefined && URL.canParse(address) ? new URL(address).host : "nowhere";
@@ -66,6 +81,11 @@ function fromFile(name: string, path: string, baseURL: string | undefined): Stat
   if (baseURL !== undefined && madeOn.length > 0 && cookiesFor({ cookies, origins }, host).length === 0 && !origins.some((each) => hostOf(each.origin) === host)) {
     throw new Error(`The saved sign-in for "${name}" at ${path} was made on ${madeOn.join(", ")}, and this proof is of ${host}. Run the setup project against ${host}. ${howInstead}`);
   }
+  // Cookies don't say their port. What the browser stored does.
+  const elsewhere: string | undefined = origins.map((each) => hostOf(each.origin)).find((each) => each !== host && each.split(":")[0] === host.split(":")[0]);
+  if (elsewhere !== undefined && !origins.some((each) => hostOf(each.origin) === host)) {
+    throw new Error(`The saved sign-in for "${name}" at ${path} was made on ${elsewhere}, and this proof is of ${host}. Run the setup project against ${host}. ${howInstead}`);
+  }
   if (isPast({ cookies, origins }, host)) throw new Error(`The saved sign-in for "${name}" at ${path} has run out. Run the setup project again. ${howInstead}`);
   return { cookies, origins };
 }
@@ -78,6 +98,13 @@ export class SignedIn {
     /** Called with the context of a sign-in before anything is typed, so the password is known as one. */
     private readonly guard: (context: BrowserContext) => Promise<void>,
   ) {}
+
+  private readonly made = new Set<string>();
+
+  /** Whether this person started with a sign-in kept from before, so nobody typed their password now. */
+  wasKept(name: string): boolean {
+    return this.ways[name] !== undefined && !this.made.has(name);
+  }
 
   /** What this person's browser starts with; undefined for someone who isn't signed in. */
   async stateOf(name: string): Promise<State | undefined> {
@@ -110,11 +137,13 @@ export class SignedIn {
     const until: number = Date.now() + longest;
     for (;;) {
       try {
-        closeSync(openSync(lock, "wx"));
+        const file: number = openSync(lock, "wx");
+        writeSync(file, String(process.pid));
+        closeSync(file);
         break;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        if (Date.now() > until || (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > longest)) rmSync(lock, { force: true });
+        if (Date.now() > until || isLeft(lock) || (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > longest)) rmSync(lock, { force: true });
         await sleep(200);
       }
     }
@@ -127,13 +156,18 @@ export class SignedIn {
 
   private async make(name: string, how: SignIn, path: string): Promise<State> {
     const context: BrowserContext = await this.browser.newContext();
+    context.setDefaultTimeout(patience);
+    context.setDefaultNavigationTimeout(2 * patience);
+    this.made.add(name);
     try {
       await this.guard(context);
       const page: Page = await context.newPage();
       try {
         await how.signIn(page);
       } catch (error) {
-        throw new Error(`Signing in "${name}" did not work: ${error instanceof Error ? error.message : String(error)}`);
+        const { sentence, full } = whyOf(error);
+        const left: string = /^https?:/.test(page.url()) ? ` It was left on ${pathOf(page.url())}.` : "";
+        throw new Error(`Signing in "${name}" did not work. ${sentence}${left}\n${full}`);
       }
       const state: State = await context.storageState();
       if (state.cookies.length === 0 && state.origins.length === 0) {

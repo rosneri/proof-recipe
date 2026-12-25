@@ -1,5 +1,6 @@
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Frame, Page } from "@playwright/test";
 import { hideable, type Secret } from "./hidden.js";
+import { unheard } from "./looks.js";
 
 /**
  * Hides what must not be seen on the live page, so it is in no recording, picture or saved page.
@@ -52,14 +53,19 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
   const secretFields = new Set();
   const plainText = "input:not([type]), input:is([type=''], [type=text i], [type=password i], [type=email i], [type=number i], [type=search i], [type=tel i], [type=url i], [type=date i], [type=time i], [type=datetime-local i], [type=month i], [type=week i], [type=button i], [type=submit i], [type=reset i])";
   const drawn = "img, picture, svg, canvas, video, audio, iframe, frame, object, embed, progress, meter, math, map, input:not(" + plainText + ")";
-  const box = "--proof-masked: 1 !important; background: " + covered + " !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; text-decoration-color: transparent !important; text-emphasis-color: transparent !important; caret-color: transparent !important; border-image: none !important;";
+  const box = "--proof-masked: 1 !important; background: " + covered + " !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; text-decoration-color: transparent !important; text-emphasis-color: transparent !important; caret-color: transparent !important; border-image: none !important; forced-color-adjust: none !important;";
+  const selected = "{ color: transparent !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke-color: transparent !important; background-color: " + covered + " !important; text-shadow: none !important; text-decoration-color: transparent !important }\\n";
   const rulesFor = (selector) =>
     ":is(" + selector + ") {" + box + "}\\n" +
     ":is(" + selector + "):is(" + drawn + ") { opacity: 0 !important }\\n" +
     ":is(" + selector + ")::marker { color: transparent !important; content: '' !important }\\n" +
-    ":is(" + selector + ")::placeholder { -webkit-text-fill-color: transparent !important; color: transparent !important }\\n";
+    ":is(" + selector + ")::placeholder { -webkit-text-fill-color: transparent !important; color: transparent !important }\\n" +
+    ":is(" + selector + ")::selection, :is(" + selector + ") *::selection " + selected;
+  /** An element with a hidden value in its text: what the highlight on that value can't reach. */
+  const aroundText = (path, inPicture) =>
+    path + " { text-shadow: none !important; forced-color-adjust: none !important;" + (inPicture ? " fill: transparent !important; stroke: transparent !important;" : "") + " }\\n" + path + "::selection " + selected;
   // The property is inherited, also into closed shadow roots, where the selector can't look.
-  const within = "@container style(--proof-masked: 1) { *, *::before, *::after { opacity: 0 !important } }\\n";
+  const within = "@container style(--proof-masked: 1) { *, *::before, *::after { opacity: 0 !important } *::selection " + selected + "}\\n";
   const inText = "::highlight(proof-masked) { color: transparent; -webkit-text-fill-color: transparent; background-color: " + covered + "; text-shadow: none; text-decoration-color: transparent }\\n";
 
   /** The browser's own functions, before any mask was put on. */
@@ -70,23 +76,48 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
   };
   const sheets = new Set();
   const roots = new Set();
+  /** The lists of style sheets the page has asked for, without the masks. */
+  const lists = new WeakMap();
   let active = false;
   let sheet;
   let fieldSheet;
   let highlight;
 
-  const setSheets = (root, all) => {
-    own.sheets[root instanceof Document ? 0 : 1][1].set.call(root, [...all].filter((each) => !sheets.has(each)).concat([...sheets]));
-  };
+  const native = (root) => own.sheets[root instanceof Document ? 0 : 1][1];
+  const setSheets = (root, all) => native(root).set.call(root, [...all].filter((each) => each && !sheets.has(each)).concat([...sheets]));
+  /** The page's own style sheets, in a list it can change, as if the masks were not there. */
+  function sheetsOf(root) {
+    const real = [...native(root).get.call(root)].filter((each) => !sheets.has(each));
+    let kept = lists.get(root);
+    if (!kept) {
+      const list = [];
+      const change = (done) => { if (!kept.filling) setSheets(root, list); return done; };
+      kept = { list, shown: new Proxy(list, { set: (to, name, value) => change(Reflect.set(to, name, value)), deleteProperty: (to, name) => Reflect.deleteProperty(to, name) }) };
+      lists.set(root, kept);
+    }
+    kept.filling = true;
+    kept.list.splice(0, kept.list.length, ...real);
+    kept.filling = false;
+    return kept.shown;
+  }
   function dress(root) {
-    const on = [...root.adoptedStyleSheets];
+    const on = [...native(root).get.call(root)];
     if (![...sheets].every((each) => on.includes(each))) setSheets(root, on);
+  }
+  /** Shadow roots that were moved into another document are that one's to cover. */
+  function letGo() {
+    for (const root of [...roots]) {
+      if (root === document || root.ownerDocument === document) continue;
+      roots.delete(root);
+      try { root.ownerDocument.defaultView[Symbol.for(key)].join(root); } catch {}
+    }
   }
   function join(root) {
     if (roots.has(root)) return;
     roots.add(root);
     dress(root);
     watcher.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
+    if (active && root !== document) for (const child of root.children) joinWithin(child);
   }
   /** Open shadow roots that the page's HTML brought along, or that were there before the masks. */
   function joinWithin(node) {
@@ -104,7 +135,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     sheets.add(sheet).add(fieldSheet);
     highlight = new Highlight();
     highlight.priority = 1e9;
-    for (const [proto, before] of own.sheets) Object.defineProperty(proto, "adoptedStyleSheets", { ...before, set(all) { setSheets(this, all); } });
+    for (const [proto, before] of own.sheets) Object.defineProperty(proto, "adoptedStyleSheets", { ...before, get() { return sheetsOf(this); }, set(all) { setSheets(this, all); } });
     Element.prototype.attachShadow = function (...given) {
       const root = own.attachShadow.apply(this, given);
       join(root);
@@ -114,6 +145,8 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     join(document);
     if (document.documentElement) joinWithin(document.documentElement);
     everyFrame();
+    // The page that opened this window looks after it: when it writes this one anew, nothing here runs on.
+    try { opener[Symbol.for(key)].lookAfter(window); } catch {}
   }
   function style() {
     sheet.replaceSync(selectors.map(({ selector }) => rulesFor(selector)).join("") + within + inText);
@@ -132,16 +165,40 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     }
     return { nodes, whole };
   }
+  const unseen = /[\\u00ad\\u200b-\\u200d\\u2060\\ufeff]+|\\s*\\n\\s*/g;
+  /** The same text without what nobody sees in it, and where each place of it was. */
+  function tightly(whole) {
+    const cuts = [];
+    let gone = 0;
+    const text = whole.replace(unseen, (cut, at) => { gone += cut.length; cuts.push([at + cut.length - gone, gone]); return ""; });
+    const back = (at) => {
+      let low = 0, high = cuts.length;
+      while (low < high) { const mid = (low + high) >> 1; if (cuts[mid][0] <= at) low = mid + 1; else high = mid; }
+      return at + (low ? cuts[low - 1][1] : 0);
+    };
+    return { text, back };
+  }
+  /** Where a value stands in a text, also with a soft hyphen or a line break inside it. */
+  function standsIn(whole, tight, value) {
+    const places = [];
+    for (let at = whole.indexOf(value); at !== -1; at = whole.indexOf(value, at + value.length)) places.push([at, at + value.length]);
+    const bare = value.replace(unseen, "");
+    if (bare.length >= 6) for (let at = tight.text.indexOf(bare); at !== -1; at = tight.text.indexOf(bare, at + bare.length)) {
+      const from = tight.back(at), to = tight.back(at + bare.length - 1) + 1;
+      if (!places.some((each) => each[0] <= from && each[1] >= to)) places.push([from, to]);
+    }
+    return places;
+  }
   /** Where the values stand: for each text node, the parts of it to hide. */
   function placesIn(root) {
     const found = new Map();
     const wanted = used();
     if (wanted.length === 0) return found;
     const { nodes, whole } = textsOf(root);
+    const tight = tightly(whole);
     for (const { value, name } of wanted) {
-      for (let at = whole.indexOf(value); at !== -1; at = whole.indexOf(value, at + value.length)) {
+      for (const [at, end] of standsIn(whole, tight, value)) {
         say({ matched: name });
-        const end = at + value.length;
         let low = 0, high = nodes.length - 1;
         while (low < high) { const mid = (low + high + 1) >> 1; if (nodes[mid].from <= at) low = mid; else high = mid - 1; }
         for (let i = low; i < nodes.length && nodes[i].from < end; i += 1) {
@@ -153,18 +210,35 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     }
     return found;
   }
+  const around = new Set();
   function cover() {
     highlight.clear();
-    for (const root of roots) for (const [node, parts] of placesIn(root)) for (const [from, to] of parts) {
-      const range = new Range();
-      range.setStart(node, from);
-      range.setEnd(node, to);
-      highlight.add(range);
+    around.clear();
+    for (const root of roots) for (const [node, parts] of placesIn(root)) {
+      if (node.parentElement) around.add(node.parentElement);
+      for (const [from, to] of parts) {
+        const range = new Range();
+        range.setStart(node, from);
+        range.setEnd(node, to);
+        highlight.add(range);
+      }
     }
     if (CSS.highlights.get("proof-masked") !== highlight) CSS.highlights.set("proof-masked", highlight);
   }
 
-  const readOf = (el) => el.localName === "select" ? [...el.selectedOptions].map((each) => each.textContent).join(" ") : el.value || el.placeholder || "";
+  const readOf = (el) => {
+    if (el.localName === "img") return el.naturalWidth === 0 ? el.alt : "";
+    if (el.localName === "iframe") return el.srcdoc;
+    // A list that stands open shows every option.
+    if (el.localName === "select") return [...(el.size > 1 || el.multiple ? el.options : el.selectedOptions)].map((each) => each.textContent).join("\\n");
+    return el.value || el.placeholder || "";
+  };
+  /** A frame that runs no script can't cover anything itself, so what its HTML holds is covered from here. */
+  const holdsMasked = (el) => {
+    if (el.localName !== "iframe" || !el.srcdoc || !el.hasAttribute("sandbox") || el.sandbox.contains("allow-scripts") || selectors.length === 0) return undefined;
+    const inside = new DOMParser().parseFromString(el.srcdoc, "text/html");
+    return selectors.find(({ selector }) => inside.querySelector(selector));
+  };
   const holds = (text) => used().find(({ value }) => text.includes(value));
   /** Where an element stands, in words the style sheet understands, without marking the element. */
   function pathOf(el) {
@@ -179,17 +253,51 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     return parts.join(" > ");
   }
   /** A password field shows dots by itself. */
-  const hidesField = (el) => el.type !== "password" && (secretFields.has(el) || Boolean(holds(readOf(el))));
+  const hidesField = (el) => el.type !== "password" && (secretFields.has(el) || Boolean(holds(readOf(el))) || (el.localName === "input" && values.some((each) => each.typed && each.value === el.value)));
+  /** A code typed one letter to a box. */
+  function cellsOf(root) {
+    const cells = [...root.querySelectorAll("input[maxlength='1']")];
+    const whole = cells.map((el) => el.value || " ").join("");
+    return new Set(used().flatMap(({ value, name }) => {
+      const at = whole.indexOf(value);
+      if (at === -1) return [];
+      say({ matched: name });
+      return cells.slice(at, at + value.length);
+    }));
+  }
+  /** Elements that draw one of their own attributes, as a tooltip often does. */
+  function tipsOf(root) {
+    const wanted = used();
+    if (wanted.length === 0) return [];
+    const found = [];
+    const all = root.querySelectorAll("*");
+    for (const el of all) for (const attribute of el.attributes) {
+      const held = attribute.value.length > 3 && wanted.find(({ value }) => attribute.value.includes(value));
+      if (!held) continue;
+      for (const part of ["::before", "::after"]) if (getComputedStyle(el, part).content.includes(held.value.replace(/["\\\\]/g, "\\\\$&"))) found.push([el, part, held.name]);
+    }
+    return found;
+  }
   let fieldRules = "";
+  let tips = [];
   function coverFields() {
     let rules = "";
-    for (const root of roots) for (const el of root.querySelectorAll("input, textarea, select")) {
-      if (!hidesField(el)) continue;
-      const held = holds(readOf(el));
+    for (const root of roots) {
+     const cells = cellsOf(root);
+     for (const el of root.querySelectorAll("input, textarea, select, img[alt], iframe[srcdoc]")) {
+      const framed = holdsMasked(el);
+      if (!hidesField(el) && !cells.has(el) && !framed) continue;
+      const held = holds(readOf(el)) || framed;
       if (held) say({ matched: held.name });
       const path = pathOf(el);
       if (path) rules += rulesFor(path);
+     }
     }
+    for (const el of around) {
+      const path = el.isConnected && pathOf(el);
+      if (path) rules += aroundText(path, el instanceof SVGElement);
+    }
+    for (const [path, part] of tips) rules += path + part + " { opacity: 0 !important }\\n";
     if (rules !== fieldRules) { fieldRules = rules; fieldSheet.replaceSync(rules); }
   }
 
@@ -223,24 +331,31 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     const name = named(el) ? 'password field "' + named(el) + '"' : "password field";
     say({ typed: el.value, name, field: location.href + " " + ids.get(el) });
     const own = values.find((each) => each.field === el);
+    const typed = true;
     if (own && el.value.startsWith(own.value)) own.value = el.value;
-    else if (!values.some((each) => each.value === el.value)) values.push({ value: el.value, name, field: el });
+    else if (!values.some((each) => each.value === el.value)) values.push({ value: el.value, name, field: el, typed });
     activate();
   }
   /** A password that is a common word would cover that word all over the page. One you name is covered as it is. */
-  function used() { return values.filter((each) => !each.field || hideable(each.value)); }
+  function used() { return values.filter((each) => !each.typed || hideable(each.value)); }
 
   function look() {
     if (!active) return;
+    letGo();
     for (const root of roots) dress(root);
     cover();
+    tips = [...roots].flatMap((root) => tipsOf(root).flatMap(([el, part, name]) => { say({ matched: name }); const path = pathOf(el); return path ? [[path, part]] : []; }));
     coverFields();
     read();
   }
   /** A field can be filled by a script without a word, so fields are looked at before every frame. */
   function everyFrame() {
+    beats += 1;
     for (const el of secretFields) if (el.isConnected && el.type === "password") password(el);
+    // A page that writes itself anew goes on in the same document, without what watched it.
+    if (document.documentElement !== top) begin();
     dress(document);
+    if (CSS.highlights.get("proof-masked") !== highlight) CSS.highlights.set("proof-masked", highlight);
     coverFields();
     own.nextFrame(everyFrame);
   }
@@ -258,10 +373,34 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     }
     if (changed || active) look();
   });
+  const opened = new Set();
+  let last;
+  let beats = 0;
+  let beaten = -1;
+  // A page behind another draws no frames, but its timers run.
+  const every = window.setInterval.bind(window);
+  const lookAfter = () => {
+    for (const one of opened) try {
+      if (one.closed) opened.delete(one);
+      else one[Symbol.for(key)].anew();
+    } catch { opened.delete(one); }
+  };
+  let top = document.documentElement;
+  const begin = () => {
+    top = document.documentElement;
+    if (active) roots.delete(document);
+    watcher.observe(document, { childList: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true, subtree: true });
+    listen();
+    if (!active) return;
+    join(document);
+    if (top) joinWithin(top);
+    look();
+  };
   watcher.observe(document, { childList: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true, subtree: true });
   const typed = (event) => {
     const el = event.composedPath()[0];
-    if (el && el.localName === "input" && (el.type === "password" || secretFields.has(el))) password(el);
+    // A text field can be drawn as dots too.
+    if (el && el.localName === "input" && (el.type === "password" || secretFields.has(el) || !/^(none)?$/.test(getComputedStyle(el).webkitTextSecurity || ""))) password(el);
     if (active) { coverFields(); read(); }
   };
   /** A page written anew (\`document.open\`) loses its listeners, so they are put on again. */
@@ -274,6 +413,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     let fresh = false;
     for (const each of next.selectors) if (!selectors.some((one) => one.selector === each.selector)) { selectors.push(each); fresh = true; }
     for (const each of next.values) if (!values.some((one) => one.value === each.value)) { values.push(each); fresh = true; }
+    if (document.documentElement !== top) begin();
     if (!fresh) return;
     if (active) style();
     activate();
@@ -287,10 +427,21 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
       tell,
       own,
       more,
+      lookAfter(one) { if (opened.size === 0) every(lookAfter, 25); opened.add(one); },
+      /** Called by the page that opened this window: when it writes this one, what watched it here is gone. */
+      anew() {
+        const now = document.getElementsByTagName("*").length + " " + (document.documentElement ? document.documentElement.textContent.length : 0);
+        if (now === last && top === document.documentElement) return;
+        last = now;
+        begin();
+        if (active && beats === beaten) everyFrame();
+        beaten = beats;
+      },
+      join(root) { if (active) { join(root); look(); } },
       look,
       /** For the capture: whether an element is hidden, which parts of a text are, and which sheets aren't the page's. */
       hides(el) {
-        if (/^(input|textarea|select)$/.test(el.localName) && hidesField(el)) return true;
+        if (/^(input|textarea|select|img|iframe)$/.test(el.localName) && (hidesField(el) || holdsMasked(el) || cellsOf(el.getRootNode()).has(el))) return true;
         return selectors.some(({ selector }) => el.matches(selector));
       },
       places: placesIn,
@@ -365,8 +516,9 @@ export class Masks {
   readonly typedIn = new Set<BrowserContext>();
 
   constructor(masks: Mask[] = []) {
-    if (!Array.isArray(masks)) throw new Error('mask takes a list, such as mask: [".recovery-code"].');
-    this.rules = masks.map(ruleOf);
+    // Playwright takes a list whose second entry is an object for a value and its options, and hands on the first.
+    if (!Array.isArray(masks)) throw new Error('mask takes a list, such as mask: [".recovery-code"]. If you gave one, Playwright read it as something else: import test from proof-recipe, or write the list inside another one, mask: [[…]].');
+    this.rules = (masks as unknown[]).flat().map(ruleOf);
   }
 
   get names(): string[] {
@@ -402,17 +554,28 @@ export class Masks {
     const wrong: string | undefined = browser ? await wrongSelector(browser, selectors) : undefined;
     if (wrong !== undefined) throw new Error(`The mask ${JSON.stringify(wrong)} is not a CSS selector the browser can read, so nothing would be hidden. Nothing was recorded.`);
     await context.exposeBinding(teller, ({ context: from }, told: Told) => {
-      if (told.ask) return [...this.typed.values()].filter((each) => hideable(each.value));
+      if (told.ask) return [...this.typed.values()].map((each) => ({ ...each, typed: true }));
       if (told.typed !== undefined) this.typedIn.add(from);
       this.heard(told);
       return undefined;
     });
     await context.addInitScript({ content: this.script });
     for (const page of context.pages()) await this.now(page);
+    // Some documents never run that script: a frame that may run none, a window another page writes.
+    const follow = (page: Page): void => {
+      void this.now(page);
+      page.on("framenavigated", (frame) => void this.inside(frame));
+    };
+    for (const page of context.pages()) follow(page);
+    context.on("page", follow);
+  }
+
+  private async inside(frame: Frame): Promise<void> {
+    await unheard(() => frame.evaluate(this.script)).catch(() => undefined);
   }
 
   /** On a page that was open before the masks were known. */
   async now(page: Page): Promise<void> {
-    await Promise.all(page.frames().map((frame) => frame.evaluate(this.script).catch(() => undefined)));
+    await Promise.all(page.frames().map((frame) => this.inside(frame)));
   }
 }

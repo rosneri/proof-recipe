@@ -90,9 +90,15 @@ describe("updating chosen proofs of a player", () => {
     expect(() => updateProofs(folder(old(), "old"), { remove: ["nothing"] })).toThrow(/refund claim/);
   });
 
-  it("does not replace a proof with a run that recorded nothing", () => {
-    const skipped: ProvenFlow = { ...flow("refund", undefined, "refund-web-1"), verdict: "failed", events: [] };
-    delete skipped.video;
+  it("shows a proof as failed when it broke before anything was recorded", () => {
+    const broken: ProvenFlow = { ...flow("refund", undefined, "x"), verdict: "failed", events: [], error: "beforeAll threw" };
+    delete broken.video;
+    const merge = mergeProofs(readPlayer(playerOf(old())), readPlayer(playerOf(run([broken], "bbb"))));
+    expect(merge.player.run.flows.map((each) => each.verdict)).toEqual(["proved", "proved", "failed"]);
+  });
+
+  it("does not replace a proof with one that was skipped, even when that opened a page", () => {
+    const skipped: ProvenFlow = { ...flow("refund", undefined, "refund-web-1"), verdict: "skipped", events: [] };
     const base = readPlayer(playerOf(old()));
     const merge = mergeProofs(base, readPlayer(playerOf(run([skipped], "bbb"))));
 

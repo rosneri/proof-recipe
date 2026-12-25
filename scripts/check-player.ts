@@ -41,7 +41,7 @@ try {
   await after.goto(`file://${copy}/index.html`);
   await after.locator("#exitfocus").click();
   expectThat((await after.locator("h1").innerText()) === "1 proved", "update: the headline is about the proof just recorded");
-  expectThat((await after.locator("header").innerText()).includes("Kept from earlier runs: 6 proved, 1 skipped, 1 failed as expected"), "update: the kept proofs are counted apart");
+  expectThat((await after.locator(".filenote").innerText()).includes("Kept from earlier runs: 6 proved, 1 skipped, 1 failed as expected"), "update: the kept proofs are counted apart");
   // The three variations share a heading, and one of them is the new one.
   expectThat((await after.locator("#flows section p.mute", { hasText: ", recorded 20" }).count()) === 8, "update: each kept proof says when it was recorded");
   expectThat(existsSync(`${copy}.replaced/.gitignore`) && !existsSync(`${copy}/replaced`), "update: the previous player is kept outside the folder that is shared");

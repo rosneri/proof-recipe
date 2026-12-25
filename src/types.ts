@@ -41,6 +41,8 @@ export interface ProofEvent {
   page?: number;
   /** A check on plain values: no page was looked at, so the one used last is shown. */
   valuesOnly?: true;
+  /** The check looked at a page the flow opened by itself, so there is no recording of it. */
+  notFilmed?: true;
   /** The other pages a check looked at, each with its own picture. */
   also?: { page: number; shot?: string }[];
   /** Said before the recording began, so it isn't on it. */
@@ -126,6 +128,8 @@ export interface PlacedScenario extends Scenario {
 export interface Carries {
   /** Who was signed in, by the name the flow gives them. */
   signedIn: string[];
+  /** Those of them who started with a sign-in kept from an earlier run, whose password nobody typed this time. */
+  keptSignIns?: string[];
   /** The masks that were set, and the ones that hid something. */
   masks: string[];
   matched: string[];
@@ -141,6 +145,8 @@ export interface Carries {
 export interface Found {
   name: string;
   where: string[];
+  /** Whoever ran this proof says it is harmless. */
+  harmless?: true;
 }
 
 /** What the proof fixture writes about one test (attached as proof.json, read by the reporter). */
@@ -282,8 +288,6 @@ export interface ProofRun {
   madeWith?: string;
   /** How big the player is. */
   bytes?: number;
-  /** Names of secrets that whoever ran it says are harmless. */
-  harmless?: string[];
 }
 
 export interface TrailAsk {

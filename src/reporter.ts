@@ -154,6 +154,8 @@ export default class ProofReporter implements Reporter {
     this.harmless = options.harmless ?? (process.env.PROOF_HARMLESS ?? "").split("\n").map((each) => each.trim()).filter((each) => each !== "");
     this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
     this.video = options.video ?? process.env.PROOF_VIDEO === "1";
+    const app: string | undefined = options.app ?? process.env.PROOF_APP;
+    if (app && !existsSync(app)) throw new Error(`There is no folder at ${app}, which --app (or PROOF_APP) names as the app's.`);
     this.commit = options.commit ?? (process.env.PROOF_COMMIT || undefined);
     this.app = options.app ?? (process.env.PROOF_APP || undefined);
     const into: string | undefined = options.into ?? (process.env.PROOF_INTO || undefined);
@@ -239,7 +241,8 @@ export default class ProofReporter implements Reporter {
       const { told } = this.told("passed", true);
       if (told.length === 0) return;
       const run: ProofRun = {
-        ...this.clean(this.runOf(told.map((each) => each.flow))),
+        // Searching takes until the end, so a run that is cut off has not been.
+        ...this.clean(this.runOf(told.map(({ flow: { searched: _, ...flow } }) => flow))),
         unfinished: { done: this.tries.size, of: this.suite?.allTests().length ?? this.tries.size },
       };
       writeWhole(join(this.folder, "index.html"), playerOf(run));
@@ -272,13 +275,18 @@ export default class ProofReporter implements Reporter {
     };
   }
 
+  /** Where the run was: the first address something was recorded at, or else the one it was meant for. */
+  private get address(): string {
+    return [...this.versions.keys()].find((each) => each !== "") ?? (this.suite?.allTests() ?? []).map((test) => this.baseUrlOf(test)).find((each) => each !== "") ?? "";
+  }
+
   /** The run around these proofs. A proof against another address than the first one says so itself. */
   private runOf(flows: ProvenFlow[]): ProofRun {
-    const [baseUrl, version] = [...this.versions][0] ?? ["", undefined];
+    const baseUrl: string = this.address;
     return {
       against: this.against,
       baseUrl,
-      ...(version ?? this.versionAt("")),
+      ...this.versionAt(baseUrl),
       startedAt: this.startedAt.toISOString(),
       madeWith,
       flows: withForks(flows),
@@ -298,7 +306,8 @@ export default class ProofReporter implements Reporter {
         if (test.outcome() === "unexpected" && test.results.some((result) => result.status !== "skipped")) otherFailures += 1;
         continue;
       }
-      const tries: Try[] = this.tries.get(test) ?? [];
+      // In a serial group, one that passed is run once more when another is tried again.
+      const tries: Try[] = (this.tries.get(test) ?? []).filter((each, index, all) => index === all.length - 1 || (each.result.status !== "skipped" && each.result.status !== test.expectedStatus));
       if (soFar && tries.length === 0) continue;
       const reason: string | undefined = reasonOf(test, around);
       const last: Try | undefined = tries.at(-1);
@@ -318,11 +327,11 @@ export default class ProofReporter implements Reporter {
     const within: string[] = test.titlePath().slice(3, -1).filter((title) => title !== "");
     const baseUrl: string = this.baseUrlOf(test);
     const elsewhere: RunStamp | undefined =
-      this.versions.has(baseUrl) && [...this.versions.keys()][0] !== baseUrl
+      this.versions.has(baseUrl) && this.address !== baseUrl
         ? { against: this.against, baseUrl, ...this.versionAt(baseUrl), startedAt: this.startedAt.toISOString() }
         : undefined;
     const flow: ProvenFlow = provenFlow({
-      id: test.titlePath().slice(1).filter((title) => title !== "").join(" › "),
+      id: [...test.titlePath().slice(1).filter((title) => title !== ""), ...(test.repeatEachIndex > 0 ? [`time ${test.repeatEachIndex + 1}`] : [])].join(" › "),
       ...(elsewhere && { recorded: elsewhere }),
       flow: flowName(specFileOf(test)),
       title: record.scenario ? `${record.scenario.group} › ${record.scenario.name}` : claim ? `${claim} › ${test.title}` : twin ? [...within, test.title].join(" › ") : test.title,
@@ -357,9 +366,9 @@ export default class ProofReporter implements Reporter {
       {
         ...this.clean(this.runOf(await this.withLanes(told))),
         ...(otherFailures > 0 && { otherFailures }),
-        ...(this.harmless.length > 0 && { harmless: this.harmless }),
       },
       this.known,
+      this.harmless,
     );
     const browser: Browser | undefined = this.video || this.inline ? await this.ownBrowser() : undefined;
     let written: ProofRun;
@@ -454,7 +463,7 @@ export default class ProofReporter implements Reporter {
     return Promise.all(
       told.map(async ({ flow, record }) => {
         if (record.zeroAt === undefined || record.endedAt === undefined) return flow;
-        const baseUrl: string = flow.recorded?.baseUrl ?? [...this.versions.keys()][0] ?? "";
+        const baseUrl: string = flow.recorded?.baseUrl ?? this.address;
         if (!offsets.has(baseUrl)) offsets.set(baseUrl, clockOffset(baseUrl));
         const offset: number = await offsets.get(baseUrl)!;
         const from: number = Math.min(record.openedAt ?? record.zeroAt, record.zeroAt) + offset - margin;

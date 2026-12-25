@@ -24,7 +24,17 @@ export function looksRandom(word: string): boolean {
 
 const uuid = /^([0-9a-f]{4})[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function pathPart(part: string): string {
+/** Words before a part that lets someone in: /reset/Kd82nVb5XqZt. */
+const lettingIn = /^(reset|password|verify|verification|confirm|confirmation|activate|activation|invite|invites|invitation|invitations|magic|token|tokens|unsubscribe|join|share|shared|login|signin|sign-in|callback|session|sessions)$/i;
+
+/** Whether this part of a path lets someone in, by itself or by the word before it. */
+function isToken(part: string, before: string | undefined): boolean {
+  if (looksRandom(part)) return true;
+  if (/^[A-Za-z0-9_-]{10,}$/.test(part) && kinds(part) === 3 && changes(part) >= 4) return true;
+  return before !== undefined && lettingIn.test(before) && part.length >= 6 && /\d/.test(part) && !/^\d{4}$/.test(part);
+}
+
+function pathPart(part: string, at = 0, all: string[] = []): string {
   let plain: string = part;
   try {
     plain = decodeURIComponent(part);
@@ -34,7 +44,7 @@ function pathPart(part: string): string {
   // An id: its beginning tells two pages apart and opens nothing.
   const id: string | undefined = uuid.exec(plain)?.[1];
   if (id !== undefined) return `${id}${gone}`;
-  return looksRandom(plain) ? gone : part;
+  return isToken(plain, all[at - 1]) ? gone : part;
 }
 
 function parameters(query: string, shown: ReadonlySet<string>): string {
@@ -49,7 +59,15 @@ function parameters(query: string, shown: ReadonlySet<string>): string {
 
 /** Changes an address and leaves the full stop or colon of the sentence it stands in. */
 function inSentence(address: string, change: (address: string) => string): string {
-  const end: string = /[.,:;!]*$/.exec(address)?.[0] ?? "";
+  let end: string = /[.,:;!]*$/.exec(address)?.[0] ?? "";
+  // A bracket that was opened before the address closes after it.
+  for (let last = address.at(-1 - end.length); last && ")]}".includes(last); last = address.at(-1 - end.length)) {
+    const inside: string = address.slice(0, address.length - end.length);
+    const opens: string = "([{"[")]}".indexOf(last)]!;
+    if (inside.split(opens).length > inside.split(last).length - 1) break;
+    end = `${last}${end}`;
+    end = `${/[.,:;!]*$/.exec(address.slice(0, address.length - end.length))?.[0] ?? ""}${end}`;
+  }
   return `${change(address.slice(0, address.length - end.length))}${end}`;
 }
 
@@ -72,11 +90,11 @@ export function addressRule(shown: Iterable<string> = []): Addresses {
   return (text) =>
     text
       // A whole address: https://ada:pw@host/path?name=value#part
-      .replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#"'<>@]*@)?([^\s/?#"'<>()[\]{}]*)([^\s"'<>()[\]{}]*)/gi, (_, scheme: string, host: string, more: string) =>
+      .replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#"'<>@]*@)?([^\s/?#"'<>()[\]{}]*)([^\s"'<>]*)/gi, (_, scheme: string, host: string, more: string) =>
         more === "" ? `${scheme}${host}` : `${scheme}${host}${inSentence(more, rest)}`,
       )
       // One without its host: /path?name=value#part
-      .replace(/(?<![\w:/.<…])\/[^\s"'<>()[\]{}]*/g, (all) => inSentence(all, rest));
+      .replace(/(?<![\w:/.<…])\/[^\s"'<>]*/g, (all) => inSentence(all, rest));
 }
 
 /** The values an address carries: what `addressRule` leaves out, with what it is. */
@@ -93,7 +111,7 @@ export function carriedBy(url: string, shown: Iterable<string> = []): { value: s
     ...(parsed.password ? [{ value: decodeURIComponent(parsed.password), name: "the password in an address" }] : []),
     ...read(parsed.search),
     ...(parsed.hash.includes("=") ? read(parsed.hash.replace(/^#\/?/, "").replace(/^[^?]*\?/, "")) : []),
-    ...parsed.pathname.split("/").filter((part) => looksRandom(part)).map((value) => ({ value, name: "a part of an address" })),
+    ...parsed.pathname.split("/").filter((part, at, all) => isToken(part, all[at - 1])).map((value) => ({ value, name: "a part of an address" })),
   ].filter(({ value }) => looksRandom(value) || value.length >= 8 && /\d/.test(value) && /[a-z]/i.test(value));
 }
 

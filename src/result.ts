@@ -74,10 +74,10 @@ export function runFails(flows: ProvenFlow[]): boolean {
   return counted(flows).some((flow) => !flow.old && (verdicts[flow.verdict] ?? verdicts.failed).fails);
 }
 
-/** A check that failed and then held under the same name was being retried: the last answer is the one. */
+/** A check that failed and then held, by the same name and on the same page, was being retried: the last answer is the one. */
 export function withoutRetries(events: ProofEvent[]): ProofEvent[] {
   return events.filter(
-    (event, index) => event.kind !== "fail" || !events.slice(index + 1).some((later) => later.kind === "check" && later.text === event.text),
+    (event, index) => event.kind !== "fail" || !events.slice(index + 1).some((later) => later.kind === "check" && later.text === event.text && later.page === event.page),
   );
 }
 
@@ -101,6 +101,6 @@ export function verdictOf({ status, expected, events, error }: Ended): Verdict {
   if (status === "interrupted") return "stopped";
   if (expected === "failed") return status === "failed" && checkFailed ? "known" : "failed";
   if (status === "failed" && error?.includes(nothingChecked) && !events.some((event) => event.kind === "fail")) return "unchecked";
-  if (status !== "passed" || events.some((event) => event.kind === "fail")) return "failed";
+  if (status !== "passed" || withoutRetries(events).some((event) => event.kind === "fail")) return "failed";
   return events.some((event) => event.kind === "check") ? "proved" : "unchecked";
 }

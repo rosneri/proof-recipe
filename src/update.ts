@@ -134,9 +134,9 @@ function reforked(flows: ProvenFlow[]): ProvenFlow[] {
 
 const didNotRun = "From an earlier run. It did not run this time.";
 
-/** A proof that did not run, or was skipped, has nothing to put in the place of a recording. */
-function hasRecording(flow: ProvenFlow): boolean {
-  return filmsOf([flow]).length > 0 || flow.events.length > 0;
+/** A proof that did not run, or was skipped on its way, says nothing about the one that is there. */
+function ran(flow: ProvenFlow): boolean {
+  return flow.verdict !== "skipped" && flow.verdict !== "unrun";
 }
 
 function without<K extends keyof ProvenFlow>(flow: ProvenFlow, key: K): ProvenFlow {
@@ -158,7 +158,11 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
     if (gone.length === 0) throw new Error(`No proof is called "${asked}". There are: ${proofs.map((each) => nameOf(each.flow)).join("; ")}`);
     removed.push(...gone.map((each) => nameOf(each.flow)));
     dropped.push(...allFlows(gone));
-    proofs = proofs.filter((each) => !gone.includes(each));
+    const names: string[] = gone.map((each) => `“${nameOf(each.flow)}”`);
+    // A guess about a proof that is gone has been settled.
+    proofs = proofs
+      .filter((each) => !gone.includes(each))
+      .map((each) => (names.some((name) => each.flow.note?.includes(name)) ? { ...each, flow: without(each.flow, "note") } : each));
   }
 
   const baseStamp: RunStamp = stampOf(base.run);
@@ -190,7 +194,7 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
     const fresh: Proof = renamedProof(each, renamed, newStamp ?? baseStamp);
     const at: number = proofs.findIndex((old) => isSame(old.flow, each.flow));
     const before: Proof | undefined = proofs[at];
-    if (before && !hasRecording(each.flow) && hasRecording(before.flow)) {
+    if (before && !ran(each.flow) && ran(before.flow)) {
       ignored.push(nameOf(each.flow));
       proofs[at] = { ...before, flow: { ...before.flow, note: didNotRun } };
     } else if (before && Date.parse((before.flow.recorded ?? baseStamp).startedAt) > Date.parse((each.flow.recorded ?? newStamp ?? baseStamp).startedAt)) {
@@ -242,12 +246,11 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
     for (const each of fromNew) byFile.set(renamed.get(each.file) ?? each.file, { ...each, file: renamed.get(each.file) ?? each.file });
     return [...byFile.values()].filter((each) => wanted.has(each.file));
   };
-  const harmless: string[] = [...new Set([...(base.run.harmless ?? []), ...(incoming?.run.harmless ?? [])])];
   const others: number | undefined = (incomingIsNewer ? incoming : base)?.run.otherFailures;
 
   return {
     player: {
-      run: { ...header, madeWith, ...(others !== undefined && { otherFailures: others }), ...(harmless.length > 0 && { harmless }), flows },
+      run: { ...header, madeWith, ...(others !== undefined && { otherFailures: others }), flows },
       diagrams: placed.map((each) => each.diagram),
       pages: pick(base.pages, incoming?.pages ?? []),
       media: pick(base.media, incoming?.media ?? []),
@@ -360,7 +363,8 @@ function notesOf(summary: string): string {
   const marked: number = lines.indexOf(notesEnd);
   if (marked !== -1) {
     const about: number = lines.findIndex((line) => line.startsWith("Against "));
-    return lines.slice(about + 1, marked).join("\n").trim();
+    // What the tool itself says there is about the run before, and is said anew.
+    return lines.slice(about + 1, marked).filter((line) => !/^Kept from earlier runs: |^\d+ other tests? that (doesn't|don't) use proof failed/.test(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   }
   const start: number = lines.findIndex((line) => line.startsWith("Proved "));
   const end: number = lines.findIndex((line, at) => at > start && /^- \*\*.*(proved|failed)/.test(line));
@@ -468,8 +472,9 @@ export function lookedOver(path: string): ProofRun {
   const flows: ProvenFlow[] = run.flows.map((flow) => {
     const saved = flow.events.flatMap((event) => (event.html === undefined ? [] : [{ text: readable(htmlOf.get(event.html) ?? textAt(join(folder, event.html))), where: `the page saved at ${event.at.toFixed(1)} s` }]));
     const lookLike: Found[] = findShaped([...placesOf(flow), ...saved]);
-    const { lookLike: _, ...rest } = flow;
-    return { ...rest, ...(lookLike.length > 0 && { lookLike }) };
+    const { lookLike: before = [], ...rest } = flow;
+    const called = lookLike.map((each) => (before.some((one) => one.name === each.name && one.harmless) ? { ...each, harmless: true as const } : each));
+    return { ...rest, searched: flow.searched ?? ("shapes" as const), ...(called.length > 0 && { lookLike: called }) };
   });
   return { ...run, bytes: run.bytes ?? statSync(join(folder, "index.html")).size, flows };
 }

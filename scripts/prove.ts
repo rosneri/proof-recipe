@@ -19,8 +19,18 @@ function file(flow: string): string {
   return `${flow.replace(/\.proof\.ts$/, "")}.proof.ts`;
 }
 
+/** The folders under flows/ that hold flows. */
+function projects(): string[] {
+  return readdirSync(flows, { withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => each.name);
+}
+
+/** Exactly this file, as Playwright takes it: a pattern. */
+function patternOf(flow: string): string {
+  return `[\\\\/]${file(flow).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
+}
+
 function folderOf(flow: string): string | undefined {
-  return readdirSync(flows).find((folder) => existsSync(`${flows}/${folder}/${file(flow)}`));
+  return projects().find((folder) => existsSync(`${flows}/${folder}/${file(flow)}`));
 }
 
 /** How many letters differ, so a mistyped name still finds its flow. */
@@ -36,7 +46,7 @@ function apart(a: string, b: string): number {
 
 /** What to say when a flow does not exist: the closest one, and all of them. */
 function unknown(asked: string): string {
-  const all: string[] = readdirSync(flows).flatMap((folder) =>
+  const all: string[] = projects().flatMap((folder) =>
     readdirSync(`${flows}/${folder}`).filter((name) => name.endsWith(".proof.ts")).map((name) => name.replace(/\.proof\.ts$/, "")),
   );
   const name: string = asked.replace(/\.proof\.ts$/, "").toLowerCase();
@@ -109,7 +119,7 @@ async function main(): Promise<number> {
 
   const run = spawnSync(
     "npx",
-    ["playwright", "test", "--config", "proof.config.ts", `--project=${project}`, ...positionals.map(file), ...(values.grep ? ["--grep", values.grep] : [])],
+    ["playwright", "test", "--config", "proof.config.ts", `--project=${project}`, ...positionals.map(patternOf), ...(values.grep ? ["--grep", values.grep] : [])],
     {
       cwd: root,
       stdio: "inherit",

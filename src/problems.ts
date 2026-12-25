@@ -23,6 +23,11 @@ function short(text: string, rule: Addresses): string {
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
+/** The browser stops the masks of a frame that may run no scripts, and says so as an error of the page. */
+function isOurs(text: string): boolean {
+  return /^Blocked script execution in 'about:(srcdoc|blank)'/.test(text);
+}
+
 export class Problems {
   readonly list: AppProblem[] = [];
   /** A page is gone, so whatever the flow did next failed because of it. */
@@ -48,7 +53,7 @@ export class Problems {
     });
     page.on("console", (message) => {
       // The browser repeats each failed request here, without saying which.
-      if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) this.add(actor, "console error", short(message.text(), this.rule));
+      if (message.type() === "error" && !message.text().startsWith("Failed to load resource") && !isOurs(message.text())) this.add(actor, "console error", short(message.text(), this.rule));
     });
     page.on("requestfailed", (request) => {
       const why: string = request.failure()?.errorText ?? "failed";

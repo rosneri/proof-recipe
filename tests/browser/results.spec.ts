@@ -13,7 +13,7 @@ test("a check is green only when it tested something and all of it held", async 
   test.setTimeout(120_000);
   const proven = await prove("what-counts", { env: { PROOF_MIN_HOLD: "1", PROOF_TAIL_HOLD: "1" } });
   const flows = proven.run?.flows ?? [];
-  expect(flows.length, proven.said).toBe(20);
+  expect(flows.length, proven.said).toBe(33);
   for (const flow of flows) expect.soft(flow.verdict, `${flow.title}: ${flow.error}`).toBe(flow.title.split(":")[0]);
   expect(proven.status).toBe(1);
   const said = Object.fromEntries(flows.map((flow) => [flow.title.replace(/^\w+: /, ""), flow]));
@@ -22,6 +22,15 @@ test("a check is green only when it tested something and all of it held", async 
   expect.soft(said["a value nobody compares"]?.error).toContain('given "Free"');
   expect.soft(said["a soft assertion, and the flow goes on"]?.events.map((event) => event.kind)).toEqual(["step", "fail", "check"]);
   expect.soft(said["a check without an await"]?.error).toContain('proof.check("The plan is free")');
+  expect.soft(said["an element compared itself"]?.error).toContain("compared the element itself");
+  // A value keeps the check's name, and is told in words.
+  for (const title of ["a value that is wrong", "a value that is wrong, caught"]) {
+    expect.soft(said[title]?.events.at(-1), title).toMatchObject({ kind: "fail", text: "The total is 42", why: { sentence: "Expected the value to be 42. Saw 41." } });
+  }
+  expect.soft(said["the same words about another person's page"]?.error).toContain('Saw "Hello Ada"');
+  const help = said["a page the flow opened by itself"]?.events.at(-1);
+  expect.soft(help).toMatchObject({ text: "Help is there", notFilmed: true });
+  expect.soft(help?.valuesOnly).toBeUndefined();
   // The line to fix is the flow's own.
   expect.soft(proven.said).toMatch(/what-counts\.proof\.ts:\d+:\d+/);
 });
@@ -143,4 +152,9 @@ test("a proof with no checks fails, and says what to write", async () => {
   expect(proven.status).toBe(1);
   expect(proven.run?.flows[0]?.verdict).toBe("unchecked");
   expect(proven.said).toContain("This proof checks nothing");
+});
+
+test("each repeat of a proof is a proof of its own", async () => {
+  const { run, said } = await prove("only-steps", { args: ["--repeat-each", "2"] });
+  expect(new Set(run!.flows.map((flow) => flow.id)).size, said).toBe(run!.flows.length);
 });

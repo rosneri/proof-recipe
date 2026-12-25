@@ -115,11 +115,17 @@ export function readable(html: string): string {
   return `${html.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<(?:"[^"]*"|'[^']*'|[^>"'])*>/g, " ")} ${frames.join(" ")} ${fields.join(" ")}`.replace(/data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+/g, " ");
 }
 
+/** The words of a page as they stand beside each other, for a value that is split over elements. */
+function joined(html: string): string {
+  return html.replace(/<(style|script)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/<(?:"[^"]*"|'[^']*'|[^>"'])*>/g, "");
+}
+
 /**
  * Searches a whole run: its texts, and its saved pages in `folder`. The pages are cleaned of the
  * hidden values first, as the texts have been.
  */
-export function searched(folder: string, run: ProofRun, known: Known[]): ProofRun {
+export function searched(folder: string, run: ProofRun, known: Known[], harmless: string[] = []): ProofRun {
+  const called = (each: Found): Found => (harmless.includes(each.name) ? { ...each, harmless: true } : each);
   const hidden = new Hidden(known.filter((each) => each.kind === "hidden"));
   const about: string = textIn([run.against, run.baseUrl, run.commitNote]);
   return {
@@ -138,9 +144,9 @@ export function searched(folder: string, run: ProofRun, known: Known[]): ProofRu
         }
       });
       const texts: Place[] = [...placesOf(flow), ...(index === 0 ? [{ text: about, where: "the top of the player" }] : [])];
-      const found: Found[] = findKnown([...texts, ...pages], known);
+      const found: Found[] = findKnown([...texts, ...pages.map((page) => ({ ...page, text: `${page.text}\n${joined(page.text)}` }))], known);
       const lookLike: Found[] = findShaped([...texts, ...pages.map((page) => ({ ...page, text: readable(page.text) }))]);
-      return { ...flow, ...(found.length > 0 && { found }), ...(lookLike.length > 0 && { lookLike }) };
+      return { ...flow, ...(found.length > 0 && { found: found.map(called) }), ...(lookLike.length > 0 && { lookLike: lookLike.map(called) }) };
     }),
   };
 }

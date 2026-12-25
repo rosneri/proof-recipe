@@ -201,7 +201,7 @@ function fillCaption(current) {
   const cap = $("cap");
   cap.className = "cap" + (current && current.kind === "fail" ? " fail" : "");
   cap.replaceChildren();
-  if (current) cap.append(el("span", "sq " + current.kind), el("b", "", current.kind + (hasSeverity && current.kind === "check" ? " · " + severityOf(current) : "")), el("span", "say", current.text + (current.valuesOnly && video.clips.length ? " (compares values)" : "")));
+  if (current) cap.append(el("span", "sq " + current.kind), el("b", "", current.kind + (hasSeverity && current.kind === "check" ? " · " + severityOf(current) : "")), el("span", "say", current.text + (current.notFilmed ? " (on a page that was not filmed)" : current.valuesOnly && video.clips.length ? " (compares values)" : "")));
 }
 
 function layMarks() {

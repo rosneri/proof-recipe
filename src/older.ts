@@ -15,13 +15,17 @@ function escaped(text: string): string {
 
 /** A saved page as a still: no script, no hidden field, no comment, and links that hold nothing and lead nowhere. */
 export function stillPage(html: string): string {
+  // An attribute only scripts read can hold anything. One the page's styles go by stays.
+  const styled = new Set([...html.matchAll(/[[(]\s*(data-[\w-]+)/g)].map((each) => each[1]!.toLowerCase()));
   const clean: string = html
+    .replace(/url\(\s*(?:"|'|&quot;)?https?:[^)]*\)/gi, "none")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<(script|noscript)\b[\s\S]*?<\/\1\s*>/gi, "")
     // A tag can hold ">" inside its quotes: a frame's whole page is one attribute.
     .replace(/<[a-z](?:"[^"]*"|'[^']*'|[^>"'])*>/gi, (tag) => {
       if (/^<(script|base|meta\s+http-equiv)\b/i.test(tag) || /^<input\b[^]*\stype="?hidden\b/i.test(tag)) return "";
       return tag
+        .replace(/\s(data-[\w-]+)(?:=("[^"]*"|'[^']*'|[^\s>]+))?/gi, (all, name: string) => (styled.has(name.toLowerCase()) || name.startsWith("data-proof") ? all : ""))
         .replace(/\s(on\w+|ping|action|formaction|target)=("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
         .replace(/(<(?:a|area)\b[^>]*?)\s(?:xlink:)?href=("[^"]*"|'[^']*'|[^\s>]+)/gi, '$1 href="#proof-still"')
         .replace(/\ssrcdoc="([^"]*)"/gi, (_, inner: string) => ` srcdoc="${escaped(stillPage(unescaped(inner)))}"`);

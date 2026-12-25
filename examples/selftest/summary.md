@@ -1,6 +1,6 @@
 # 7 proved, 1 skipped, 1 failed as expected
 
-Against local (http://127.0.0.1:4178), commit 589ecc4 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T02:52:26.934Z.
+Against local (http://127.0.0.1:4178), commit 326d8a1 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T04:05:50.892Z.
 
 <!-- Notes above this line are kept when the player is updated. -->
 
@@ -49,10 +49,10 @@ sequenceDiagram
   Note over p0,p2: 1 · Open her account while signed out (0.0 s)
   p0->>p1: opens /sign-in via /account
   Note right of p0: ✓ She is sent to the sign-in page
-  Note over p0,p2: 2 · Try a wrong password (1.2 s)
+  Note over p0,p2: 2 · Try a wrong password (1.1 s)
   p0-xp1: session.create · write
   Note right of p0: ✓ Harbor says the details do not match
-  Note over p0,p2: 3 · Sign in with the right password (2.0 s)
+  Note over p0,p2: 3 · Sign in with the right password (1.9 s)
   p2-->>p2: sign_in · write
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
@@ -61,7 +61,7 @@ sequenceDiagram
   Note right of p0: ✓ She lands on her profile
   Note right of p0: ✓ The header greets her by name
   p2-->>p2: new_sign_in_email_sent · write
-  Note over p0,p2: 4 · Read her profile back (2.9 s)
+  Note over p0,p2: 4 · Read her profile back (2.8 s)
   p2-->>p2: read_profile · read
   p0->>p1: profile.read
   p0->>p1: opens /account
@@ -123,7 +123,7 @@ sequenceDiagram
   p0->>p1: opens /account via /welcome
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Ada Lovelace#quot; and save (0.8 s)
+  Note over p0,p2: 2 · Type the name #quot;Ada Lovelace#quot; and save (0.9 s)
   p2-->>p2: save_profile · write
   p0->>p1: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
@@ -154,7 +154,7 @@ sequenceDiagram
   p0->>p1: opens /account via /welcome
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Augusta Ada King, Countess of Lovelace#quot; and save (0.9 s)
+  Note over p0,p2: 2 · Type the name #quot;Augusta Ada King, Countess of Lovelace#quot; and save (1.0 s)
   p2-->>p2: save_profile · write
   p0-xp1: profile.update · write
   Note right of p0: ✓ Harbor explains the limit
@@ -183,7 +183,7 @@ sequenceDiagram
   p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
   Note right of p0: ✓ The profile form shows
-  Note over p0,p1: 2 · Fill in the form (0.8 s)
+  Note over p0,p1: 2 · Fill in the form (0.9 s)
   Note right of p0: ✓ The name is typed
   Note right of p0: ✓ The advanced details are open
 ```
@@ -212,7 +212,7 @@ sequenceDiagram
   p0->>p2: profile.read
   p0->>p2: opens /account via /welcome
   Note right of p0: ✓ Ada's profile shows
-  Note over p0,p3: 2 · Ada renames herself (0.8 s)
+  Note over p0,p3: 2 · Ada renames herself (0.9 s)
   p0->>p2: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
   p3-->>p3: profile_changed_audit · write
@@ -224,7 +224,7 @@ sequenceDiagram
   p1->>p2: opens /admin/crew via /welcome
   Note right of p1: ✓ Grace lands on the crew list
   Note right of p1: ✓ The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name
-  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (2.6 s)
+  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (2.8 s)
   p1->>p2: opens /admin/billing
   Note right of p1: ✓ The billing tab shows without a reload
   p3-xp3: look_up_invoice · read
@@ -288,7 +288,7 @@ sequenceDiagram
   p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
   Note right of p0: ✓ The form is ready, with the name typed
-  Note over p0,p1: 2 · Reload the page (0.8 s)
+  Note over p0,p1: 2 · Reload the page (0.9 s)
   p0->>p1: profile.read
   p0->>p1: opens /account
   Note right of p0: ✗ The half-typed name is still there

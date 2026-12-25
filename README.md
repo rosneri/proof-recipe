@@ -356,7 +356,8 @@ What is typed into a password field is always hidden. The mask is on before the 
 kept, and changes only how the page looks: a hidden field can still be filled. A selector that is written
 wrong stops the proof, one that matched nothing is reported, and a value too short or too common to
 hide in texts is listed by name. The words drawn inside a picture, a video or a canvas can't be hidden by
-value: mask that element.
+value, nor can text that a style sheet writes by itself or that is in a closed shadow root of the page's HTML:
+mask the element around it.
 
 **Addresses.** Tokens and the values of parameters are left out of every address the tool writes. To keep
 some, name them: `test.use({ safeParams: ["id", "tab"] })`.
@@ -366,7 +367,12 @@ cookies, tokens and masked values, as they are and encoded. When one is found th
 "Not safe to send" with the place, and the command fails, also when every check held. Things that only look like
 a secret are listed as a warning. If a found one is harmless, say so by the name it was given:
 `npm run prove -- <flow> --harmless 'cookie "theme"'` (or `PROOF_HARMLESS`). The player then says that you did.
+That word is about the proofs of that run only.
 To look at a player you already have: `npm run search -- path/to/player`.
+
+Passwords and keys in the environment (`MEMBER_PASSWORD`, `API_KEY`) are searched for too, also when a kept
+sign-in was used and nobody typed them. Without one, the player says whose password it could not search for.
+A run that was cut off says that it was not searched.
 
 Pictures and recordings can't be searched, only masked. Playwright's own output (its reports, traces and
 `test-results/`) isn't touched by any of this: don't send those.
@@ -387,7 +393,8 @@ signedIn: {
 `actors.open("member")` then starts signed in. Signing in happens on a page that isn't filmed, and what it
 leaves in the browser is kept in `.auth/` for an hour (`freshFor`), per address and account, so another
 deployment or another account never gets the wrong one. When the app sends a person to its sign-in page
-anyway, the tool signs in once more. `.auth/` is readable only by you and has its own `.gitignore`. A path to a
+anyway, the tool signs in once more. Each act of a sign-in may take 10 seconds, and one that fails is given as the
+reason, with the page it was left on. `.auth/` is readable only by you and has its own `.gitignore`. A path to a
 storage state you saved yourself works too; the proof stops with the reason when it is for another
 address or has run out.
 

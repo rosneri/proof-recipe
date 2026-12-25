@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addressRule, carriedBy, looksRandom, namesSecret } from "../src/address.js";
-import { everyText, Hidden, hideable } from "../src/hidden.js";
+import { everyText, fromEnvironment, Hidden, hideable } from "../src/hidden.js";
 
 describe("addresses", () => {
   const clean = addressRule();
@@ -15,6 +15,11 @@ describe("addresses", () => {
     ["/reset#token=abc", "/reset"],
     ["wss://a.test/live?key=1", "wss://a.test/live?key=…"],
     ["/search?q=", "/search?q="],
+    ["https://app.test/a[1]?token=abc", "https://app.test/a[1]?token=…"],
+    ["(see https://app.test/x?token=abc)", "(see https://app.test/x?token=…)"],
+    ["Went to /cb?token=a(b)c.", "Went to /cb?token=…."],
+    ["/reset/Kd82nVb5XqZt", "/reset/…"],
+    ["/invite/a8f3k2", "/invite/…"],
   ])("%s", (from, to) => {
     expect(clean(from)).toBe(to);
     expect(clean(to)).toBe(to);
@@ -22,7 +27,7 @@ describe("addresses", () => {
 
   it.each([
     "/blog/my-first-post-of-2024", "/iphone-15-vs-iphone-16-review", "and/or, 3/4 of it", "/account/settings", "a / b", "https://app.test/crew/ada", "Ada </b> x", "./src/a.ts", "/ProfileSettingsPage/edit",
-    "/releases/v1.63.0", "/2024/12/24/notes", "/api/v2/InvoiceLineItems",
+    "/releases/v1.63.0", "/2024/12/24/notes", "/api/v2/InvoiceLineItems", "/reset/password", "/share/2024", "/invoices/7",
   ])("leaves %s", (text) => expect(clean(text)).toBe(text));
 
   it("shows a parameter the flow calls safe", () => {
@@ -47,6 +52,17 @@ describe("addresses", () => {
 });
 
 describe("hidden values", () => {
+  it("takes out a value that a message cut short", () => {
+    const hidden = new Hidden([{ value: "Wq8xYt3LmN5pRs7v", name: "recovery code" }]);
+    expect(hidden.text('Expected "Wq8xYt3LmN…". Saw "nothing…"')).not.toContain("Wq8x");
+    expect(hidden.text("nothing of it here…")).toBe("nothing of it here…");
+  });
+
+  it("knows the passwords flows take from the environment", () => {
+    const env = { APP_PASSWORD: "correct-horse-9", HOME: "/root", ADA_EMAIL: "ada@app.test", TOKEN_FILE: "/run/token", API_KEY: "k-93jd82hd71", PROOF_KEY: "k-000000000" };
+    expect(fromEnvironment(namesSecret, env).map((each) => each.name).sort()).toEqual(["API_KEY", "APP_PASSWORD"]);
+  });
+
   it("takes a value out of every text, the longest first", () => {
     const hidden = new Hidden([{ value: "7391-2048", name: "recovery code" }, { value: "7391-2048-99", name: "long code" }]);
     expect(everyText({ a: ["is 7391-2048."], b: { c: "7391-2048-99" }, n: 1, u: undefined }, (text) => hidden.text(text))).toEqual({ a: ["is [hidden: recovery code]."], b: { c: "[hidden: long code]" }, n: 1, u: undefined });

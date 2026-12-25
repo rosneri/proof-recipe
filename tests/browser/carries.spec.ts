@@ -109,8 +109,11 @@ test("a sign-in is saved for one address and one account, and made again when it
   expect(statSync(join(".auth", saved()[0]!)).mode & 0o077).toBe(0);
   expect(readFileSync(".auth/.gitignore", "utf8")).toBe("*\n");
 
-  await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "ada@app.test" } });
+  const again: Proven = await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "ada@app.test" } });
   expect(signIns, "it was used again").toBe(1);
+  expect(again.said).toContain("this password was not known, and not searched for: ada.");
+  const told: Proven = await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "ada@app.test", ADA_PASSWORD: "pa55-word-9" } });
+  expect(told.said, "the environment told it").not.toContain("not searched for: ada.");
   await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "eve@app.test" } });
   expect(signIns, "another account signs in by itself").toBe(2);
   await prove("sign-ins", { baseURL: site.origin.replace("127.0.0.1", "localhost"), use: signIn, env: { ACCOUNT: "ada@app.test" } });
@@ -133,10 +136,30 @@ test("a sign-in from a file stops the proof when it is for another address or ha
   const use = `signedIn: { ada: ${JSON.stringify(path)} }`;
   cookie("staging.app.test", -1);
   expect((await prove("sign-ins", { baseURL: site.origin, use })).said).toContain(`was made on staging.app.test, and this proof is of ${new URL(site.origin).host}`);
+  const { port } = new URL(site.origin);
+  writeFileSync(path, JSON.stringify({ cookies: [], origins: [{ origin: "http://127.0.0.1:1", localStorage: [{ name: "a", value: "b" }] }] }));
+  expect((await prove("sign-ins", { baseURL: site.origin, use })).said).toContain(`was made on 127.0.0.1:1, and this proof is of 127.0.0.1:${port}`);
   cookie("127.0.0.1", 1_700_000_000);
   expect((await prove("sign-ins", { baseURL: site.origin, use })).said).toContain("has run out. Run the setup project again.");
   cookie("127.0.0.1", -1);
   expect((await prove("sign-ins", { baseURL: site.origin, use })).said).toContain("has run out: /account led to the sign-in page /sign-in.");
   const nobody: Proven = await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "" } });
   expect(nobody.said).toContain("signedIn.ada has no account. If it comes from the environment, the variable is not set.");
+});
+
+test("a sign-in that never ends stops soon, and says where it was left", async () => {
+  const use = `signedIn: { ada: { account: "ada@app.test", signIn: async (page) => { await page.goto("/sign-in"); await page.getByRole("button", { name: "Log on" }).click({ timeout: 500 }); } } }`;
+  const proven: Proven = await prove("sign-ins", { baseURL: site.origin, use });
+  expect(proven.run!.flows[0]).toMatchObject({ verdict: "failed" });
+  expect(proven.run!.flows[0]!.error).toMatch(/^Signing in "ada" did not work\. .*Log on.* It was left on \/sign-in\.$/);
+});
+
+test("a list of masks holds every one of them, however it is written", async () => {
+  const proven: Proven = await prove("mask-lists", { baseURL: site.origin, use: `mask: [{ selector: ".code", name: "code" }, { value: "${secret.key}", name: "key" }]` });
+  expect(proven.run!.flows.map((flow) => [flow.title, flow.carries?.masks]), proven.said).toEqual([
+    ["first in the list", ["code", "key"]],
+    ["one of a file", ["code", "key"]],
+    ["one of the config", ["code", "key"]],
+  ]);
+  for (const { file, text } of everyText(proven.folder!)) for (const value of [secret.code, secret.key]) expect(text.includes(value), `${value} in ${file}`).toBe(false);
 });

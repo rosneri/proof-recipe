@@ -22,6 +22,9 @@ Some proofs that passed will fail now. Each message says what to write.
 - A mask that is written wrong.
 - `shown` naming someone the flow never opens, a flow name or an `--into` path that doesn't exist, and a text
   given to `proof.step` or `proof.check` that isn't one.
+- A check that compares an element or a promise itself (`expect(page.locator("h1")).toBeTruthy()`), and an assertion
+  that is written in a check but belongs to nothing that was waited for.
+- An `--app` folder that doesn't exist.
 - A click, a fill or a wait that can't be done gives up after 10 seconds. Give a long one its `timeout`, or set
   `actionTimeout` in your config.
 
@@ -54,6 +57,10 @@ Some proofs that passed will fail now. Each message says what to write.
 - Recordings are made by the tool for every page and window. In `run.json` a proof has `clips` (whose
   page, from when) and `cuts` (which one is on screen from when). `video` and `extraVideos` are still there.
 - In `run.json`, `step` in `trail` and `visits` is -1 for what came before the first step. It used to be 0.
+- A new file in the app's folder counts as a change not committed yet.
+- `--repeat-each` gives each repeat a proof of its own.
+- An update keeps the earlier proof when the new one was skipped, and replaces it when the new one failed, also when that
+  recorded nothing.
 - The commit is the app's own. It used to be the commit of the folder the proofs are in. When the app's
   can't be found it is "not known": pass `--commit`, or `--app` with the app's folder.
 - `--base-url` is shown as the place a run was against. It used to say "local".

@@ -21,8 +21,9 @@ for (const trace of ["off", "on"]) test(`every check's picture and mark show its
   const measured: Record<string, number> = {};
   for (const [index, check] of checks.entries()) {
     const id: number = [1, 2, 1, 3][index]!;
-    // The last one is checked while its window is still opening, before there is anything to film.
-    const allowed: number = index === 3 ? 250 : 100;
+    // The last one is checked while its window is still opening. The film then starts with its first frame,
+    // which comes up to half a second later when Playwright's trace is on as well.
+    const onFilm: number = index === 3 ? 500 : 100;
     const moment: number = Date.parse(check.takenAt!);
     await page.evaluate((data) => {
       const image = Object.assign(document.createElement("img"), { id: "shot", src: data });
@@ -32,14 +33,14 @@ for (const trace of ["off", "on"]) test(`every check's picture and mark show its
     }, `data:image/png;base64,${readFileSync(join(proven.folder!, check.shot!)).toString("base64")}`);
     const picture = readClock(await bitsOf(page, "#shot"), moment);
     expect.soft(picture.id, `${check.text}: whose picture`).toBe(id);
-    expect.soft(Math.abs(picture.off), `${check.text}: the picture is ${picture.off} ms from its moment`).toBeLessThanOrEqual(allowed);
+    expect.soft(Math.abs(picture.off), `${check.text}: the picture is ${picture.off} ms from its moment`).toBeLessThanOrEqual(100);
 
     await page.locator(".mk.check").nth(index).click();
     await page.evaluate(() => (document.querySelector(".reel") as unknown as { settled: Promise<void> }).settled);
     await page.waitForTimeout(100);
     const film = readClock(await bitsOf(page, ".reel > video"), moment);
     expect.soft(film.id, `${check.text}: whose recording`).toBe(id);
-    expect.soft(Math.abs(film.off), `${check.text}: the mark is ${film.off} ms from its moment`).toBeLessThanOrEqual(allowed);
+    expect.soft(Math.abs(film.off), `${check.text}: the mark is ${film.off} ms from its moment`).toBeLessThanOrEqual(onFilm);
     measured[check.text] = picture.off;
     measured[`${check.text}, on film`] = film.off;
   }

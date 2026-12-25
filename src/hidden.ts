@@ -19,6 +19,18 @@ export function hideable(value: string): boolean {
   return text.length >= 6 || /[^\p{L}\p{N}\s]/u.test(text);
 }
 
+/**
+ * Passwords and keys in the environment, where flows take them from. They are known also when nobody
+ * types them this time, because a kept sign-in was used.
+ */
+export function fromEnvironment(names: (name: string) => boolean, env: Record<string, string | undefined> = process.env): Secret[] {
+  return Object.entries(env).flatMap(([name, value]) => {
+    const about: string = name.split("_").slice(-2).join("_");
+    if (value === undefined || !names(about) || name === "PROOF_KEY" || /^\/|^[A-Za-z]:\\|:\/\//.test(value) || !hideable(value)) return [];
+    return [{ value, name }];
+  });
+}
+
 export function hiddenAs(name: string): string {
   return `[hidden: ${name}]`;
 }
@@ -62,7 +74,21 @@ export class Hidden {
     if (this.names.size === 0) return text;
     // The longest first, so a value that holds another one goes as a whole.
     this.pattern ??= new RegExp([...this.names.keys()].sort((a, b) => b.length - a.length).map((each) => each.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("|"), "g");
-    return text.replace(this.pattern, (found) => hiddenAs(this.names.get(found) ?? "value"));
+    return this.withoutBeginnings(text.replace(this.pattern, (found) => hiddenAs(this.names.get(found) ?? "value")));
+  }
+
+  /** A text cut short can end in the beginning of a value: "Expected "eyJhbGciOi…". */
+  private withoutBeginnings(text: string): string {
+    if (!/…|\.\.\./.test(text)) return text;
+    const parts: string[] = text.split(/(…|\.\.\.)/);
+    for (let at = 0; at < parts.length - 1; at += 2) {
+      for (const [value, name] of this.names) {
+        const part: string = parts[at]!;
+        const from: number = part.lastIndexOf(value.slice(0, 6));
+        if (from !== -1 && value.length > part.length - from && value.startsWith(part.slice(from))) parts[at] = part.slice(0, from) + hiddenAs(name);
+      }
+    }
+    return parts.join("");
   }
 }
 

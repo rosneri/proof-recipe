@@ -89,6 +89,67 @@ test("a masked value is hidden in any text and field, also when it is split or c
   expect(saved).not.toContain("91-20");
 });
 
+const places: Record<string, string> = {
+  "selected text": `<p class=v>${secret}</p><script>getSelection().selectAllChildren(document.querySelector("p"))</script>`,
+  "a selected field": `<input class=v value="${secret}" style="border:0;outline:0"><script>document.querySelector("input").select()</script>`,
+  "a shadow of the text": `<p class=v style="text-shadow:0 20px red">${secret}</p>`,
+  "text in an SVG": `<svg width=200 height=40><text class=v y=20 fill=red>${secret}</text></svg>`,
+  "a list that stands open": `<select size=3 style="border:0;border-radius:0"><option>one</option><option class=v>${secret}</option></select>`,
+  "a tooltip drawn from an attribute": `<style>[data-tip]::after{content:attr(data-tip);color:red}</style><p data-tip="${secret}"></p>`,
+  "the words of a broken picture": `<img src="/none.png" alt="${secret}" width=200 height=40 style="color:red">`,
+  "a soft hyphen and a line break": `<p>73&shy;91-20&shy;48</p><p style="color:red">7391-2\n  048</p><style>p{color:red}</style><p>73<br>91-2048</p>`,
+  "one letter to a box": `<style>input{width:12px;border:0;outline:0;color:red}</style>${[...secret].map((each) => `<input maxlength=1 value="${each}">`).join("")}`,
+  "a frame that runs no script": `<iframe sandbox srcdoc="<p class=v style='color:red'>${secret}</p>" style="border:0"></iframe>`,
+  "a page that clears its highlights": `<p style="color:red">${secret}</p><script>setInterval(() => CSS.highlights.clear(), 5)</script>`,
+  "an element moved into a frame": `<div id=x></div><iframe style="border:0"></iframe><p id=y style="color:red"></p><script>const x = document.getElementById("x"); x.attachShadow({mode:"open"}).innerHTML = "<b style='color:red'>${secret}</b>"; setTimeout(() => { document.querySelector("iframe").contentDocument.body.append(x); document.getElementById("y").textContent = "${secret}" }, 50)</script>`,
+};
+for (const [place, html] of Object.entries(places)) {
+  test(`a masked value is covered in ${place}`, async ({ context }) => {
+    const { page: one, masks } = await opened(context, `<!doctype html><style>*{caret-color:transparent}</style>${html}`, [{ value: secret, name: "code" }]);
+    await one.waitForTimeout(150);
+    await expect.poll(() => colours(one)).toBe(0);
+    expect([...masks.matched]).toEqual(["code"]);
+    expect((await capturePage(one)).replace(/<[^>]*>|\s|\u00ad/g, "")).not.toContain(secret);
+  });
+}
+
+test("a masked value is covered in a window the page writes itself, and with forced colours", async ({ context }) => {
+  const { page: one } = await opened(context, `<button>Print</button><script>document.querySelector("button").onclick = () => { const w = open(""); w.document.write("<p style='color:red'>${secret}</p>"); w.document.close(); }</script>`, [{ value: secret, name: "code" }]);
+  const [print] = await Promise.all([context.waitForEvent("page"), one.click("button")]);
+  await print.emulateMedia({ forcedColors: "active" });
+  await expect.poll(() => colours(print)).toBe(0);
+});
+
+test("a common password is covered in its field, also when the page makes a new one to show it", async ({ context }) => {
+  const { page: one, masks } = await opened(context, `<style>*{border:0 !important;outline:0;caret-color:transparent;color:red}</style><input type=password><p style="color:transparent">sunshine</p>`, []);
+  await one.locator("input").pressSequentially("sunshine");
+  await one.evaluate(() => {
+    const field = document.querySelector("input")!;
+    const shown = document.createElement("input");
+    shown.value = field.value;
+    field.replaceWith(shown);
+  });
+  await expect.poll(() => colours(one)).toBe(0);
+  expect(masks.secrets.map((each) => each.value)).toEqual(["sunshine"]);
+});
+
+test("the page's own list of style sheets works as if there were no masks", async ({ context }) => {
+  const { page: one } = await opened(context, `<p class=s>${secret}</p><i>x</i>`, [".s"]);
+  const seen = await one.evaluate(() => {
+    const before: number = document.adoptedStyleSheets.length;
+    const mine = new CSSStyleSheet();
+    mine.replaceSync("i { width: 77px; display: block }");
+    document.adoptedStyleSheets.push(mine);
+    const after: number = document.adoptedStyleSheets.length;
+    const width: number = document.querySelector("i")!.offsetWidth;
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((each) => each !== mine);
+    return { before, after, width, last: document.adoptedStyleSheets.length, same: document.adoptedStyleSheets === document.adoptedStyleSheets };
+  });
+  expect(seen).toEqual({ before: 0, after: 1, width: 77, last: 0, same: true });
+  await one.evaluate(() => document.querySelector("i")!.remove());
+  expect(await colours(one)).toBe(0);
+});
+
 test("a typed password stays hidden when it is shown, and on the next page", async ({ context }) => {
   const form = `<style>*{color:red}</style><label style="color:white">Password<input id=p type=password style="border:0;outline:0;caret-color:transparent"></label><p id=echo></p>`;
   const { page: one, masks } = await opened(context, form, []);
@@ -130,5 +191,6 @@ test("a mask that is written wrong is refused, in words", async ({ context }) =>
   await expect(new Masks(["[data-secret"]).onto(context)).rejects.toThrow('The mask "[data-secret" is not a CSS selector the browser can read');
   expect(() => new Masks([{ value: undefined as unknown as string, name: "API key" }])).toThrow('The mask "API key" has no value to hide. If it comes from the environment, the variable is not set.');
   expect(() => new Masks([{} as Mask])).toThrow("A mask is a CSS selector");
+  expect(() => new Masks(".s" as unknown as Mask[])).toThrow('mask takes a list, such as mask: [".recovery-code"].');
 });
 

@@ -1,5 +1,5 @@
 import { plain } from "./why.js";
-import type { Claim, StepWatch, Tested } from "./watch.js";
+import { answerFor, type Claim, type StepWatch, type Tested } from "./watch.js";
 
 /** Decides whether a check tested something and all of it held. */
 
@@ -51,19 +51,35 @@ function firstLine(error: unknown): string {
 /** Thrown for a check that was written wrong, not for one that did not hold. */
 export class UnclearCheck extends Error {}
 
+/** Something that was compared, and is always there. */
+function hollowOf(claim: Claim): Tested | undefined {
+  return claim.own.find((each) => each.nothing !== undefined);
+}
+
 /**
  * Waits for what a check was given. Returns when it held; throws when it did not, or when nothing
  * was tested. `soft` is the failure of a soft assertion: the check failed and the flow goes on.
  */
-export async function judged(watch: StepWatch, claim: Claim, given: unknown): Promise<{ soft?: unknown; tested: string[] }> {
+export async function judged(watch: StepWatch, claim: Claim, given: unknown): Promise<{ soft?: unknown[]; tested: string[] }> {
   const isPromise: boolean = typeof given === "object" && given !== null && typeof (given as { then?: unknown }).then === "function";
-  const earlier: Tested[] = isPromise ? watch.alreadyRunning(claim) : [];
-  const waitBefore: Tested | undefined = isPromise ? watch.waitBefore(claim) : undefined;
+  const known: Tested | undefined = answerFor(given);
+  if (known && !claim.own.includes(known)) claim.own.push(known);
+  // A promise nobody knows, begun before this check: a helper's, or several together. When the check began
+  // something itself, such as a click, that is what it was given.
+  const unknown: boolean = isPromise && claim.own.length === 0 && !claim.acted;
+  const earlier: Tested[] = unknown ? watch.alreadyRunning(claim) : [];
+  const waitBefore: Tested | undefined = unknown ? watch.waitBefore(claim) : undefined;
   if (isLocator(given)) {
     throw new UnclearCheck(`This check was given an element, which tests nothing by itself.\n${forms}`);
   }
 
-  const value: unknown = typeof given === "function" ? await watch.within(claim, () => (given as () => unknown)()) : await given;
+  let value: unknown;
+  try {
+    value = typeof given === "function" ? await watch.within(claim, () => (given as () => unknown)()) : await given;
+  } catch (error) {
+    // What broke after an assertion had already failed is only its consequence.
+    throw claim.own.find((each) => each.handed)?.error ?? error;
+  }
   if (isLocator(value)) {
     throw new UnclearCheck(`This check was given an element, which tests nothing by itself.\n${forms}`);
   }
@@ -74,10 +90,14 @@ export async function judged(watch: StepWatch, claim: Claim, given: unknown): Pr
       `${unfinished === 1 ? "An assertion" : `${unfinished} assertions`} inside this check had not finished when the check did. Is an "await" missing before ${unfinished === 1 ? "it" : "them"}?`,
     );
   }
-  const broken: Tested | undefined = claim.own.find((each) => each.error !== undefined);
-  // It threw nothing here, so it is a soft one, or the flow caught the error.
+  const broken: Tested[] = claim.own.filter((each) => each.error !== undefined);
+  const handed: Tested | undefined = broken.find((each) => each.handed);
+  if (handed) throw handed.error;
+  // The others threw nothing here, so they are soft ones, or the flow caught the error.
   const tested: string[] = [...new Set([...claim.own, ...earlier.filter((each) => each.done)].flatMap((each) => (each.what ? [each.what] : [])))];
-  if (broken) return { soft: broken.error, tested };
+  if (broken.length > 0) return { soft: broken.map((each) => each.error), tested };
+  const hollow: Tested | undefined = hollowOf(claim);
+  if (hollow) throw new UnclearCheck(`This check compared ${hollow.nothing}, so it can never fail.\n${forms}`);
 
   const answer: Answer = answerOf(value);
   if (answer === "other") {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { contentsOf, isUnsafe } from "../src/contents";
-import { findKnown, findShaped } from "../src/search";
+import { findKnown, findShaped, searched } from "../src/search";
 import { newKey, seal, unseal } from "../src/sealed";
 import type { ProofRun } from "../src/types";
 
@@ -59,8 +62,42 @@ describe("what a file carries", () => {
   });
 
   it("takes the word of whoever ran it, and says so", () => {
-    const calm = run({ harmless: ['cookie "sid"'] });
+    const calm = run();
+    calm.flows[0]!.found![0]!.harmless = true;
     expect(isUnsafe(calm)).toBe(false);
     expect(contentsOf(calm).facts).toContain('Called harmless by whoever ran it: cookie "sid".');
+    // The word is about one proof. Another that carries the same is still not safe.
+    const both: ProofRun = { ...calm, flows: [...calm.flows, ...run().flows] };
+    expect(isUnsafe(both)).toBe(true);
+  });
+
+  it("says that a run which was cut off has not been searched", () => {
+    const draft = run({ unfinished: { done: 1, of: 3 } });
+    delete draft.flows[0]!.searched;
+    delete draft.flows[0]!.found;
+    const { facts, warnings, bad } = contentsOf(draft);
+    expect([...facts, ...warnings, ...bad]).toContain("Not searched for secrets, because the run had not finished.");
+  });
+
+  it("does not say that nobody was signed in to a player that never told", () => {
+    const older = run();
+    delete older.flows[0]!.carries;
+    expect(contentsOf(older).facts).toContain("Who was signed in is not known.");
+  });
+
+  it("says whose password could not be searched for", () => {
+    const kept = run();
+    kept.flows[0]!.carries!.keptSignIns = ["ada"];
+    const { facts, warnings } = contentsOf(kept);
+    expect([...facts, ...warnings].join(" ")).toContain("this password was not known, and not searched for: ada.");
+  });
+
+  it("finds a value that a page splits over elements", () => {
+    const folder = mkdtempSync(join(tmpdir(), "proof-"));
+    writeFileSync(join(folder, "a.html"), "<p>Your code: <b>K9x2</b><b>mP4q</b><i title='>'>R7tZ</i></p>");
+    const one = run();
+    one.flows[0]!.events = [{ at: 1, kind: "check", text: "ok", html: "a.html" }];
+    const after = searched(folder, one, [{ value: "K9x2mP4qR7tZ", name: "recovery code", kind: "session" }]);
+    expect(after.flows[0]!.found?.map((each) => each.name)).toEqual(["recovery code"]);
   });
 });

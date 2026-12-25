@@ -18,6 +18,16 @@ export interface Tested {
   done: boolean;
   /** What it threw, or what a soft assertion kept to itself. */
   error?: unknown;
+  /** Its error was handed to the check instead of thrown: see `refused`. */
+  handed?: true;
+  /** It compared something that is always there: an element itself, or a promise. */
+  nothing?: string;
+  /** The page it looks at, when it says so itself. */
+  page?: Page;
+  /** Someone holds its promise as `following` gave it, so a check that is handed it knows. */
+  followed?: true;
+  /** That promise was waited for outside a check, perhaps as part of another one. */
+  waited?: true;
 }
 
 /** What belongs to one check. */
@@ -28,6 +38,69 @@ export interface Claim {
   acted: boolean;
   /** The pages it looked at, in order. */
   pages: Page[];
+  /** It looked at a page this tool doesn't follow. */
+  strange?: true;
+  /** Its arguments are being worked out: the check itself has not been called yet. */
+  open?: true;
+}
+
+/** Each promise `following` gave out, and what it answers for. */
+const answers = new WeakMap<object, Tested>();
+/** What begins while something is being called, for `following`. */
+let beginning: Tested[] | undefined;
+/** The claims of the test that is running, for what is called without knowing which one that is. */
+let current: AsyncLocalStorage<Claim | undefined> | undefined;
+
+/** The assertion or wait this promise is of, if it is one. */
+export function answerFor(promise: unknown): Tested | undefined {
+  return typeof promise === "object" && promise !== null ? answers.get(promise) : undefined;
+}
+
+/** Calls an assertion or a wait, and remembers which one the promise it gives is of. */
+export function following<T>(work: () => T, about: { page?: unknown; nothing?: string } = {}): T {
+  const before = beginning;
+  const mine: Tested[] = [];
+  beginning = mine;
+  let given: T;
+  try {
+    given = work();
+  } finally {
+    beginning = before;
+    if (mine[0] && about.nothing) mine[0].nothing = about.nothing;
+    if (mine[0] && about.page) mine[0].page = about.page as Page;
+  }
+  const [tested] = mine;
+  if (!tested || !(given instanceof Promise)) return given;
+  tested.followed = true;
+  const followed: T & object = new Proxy(given, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      if (key !== "then" && key !== "catch" && key !== "finally") return value.bind(target);
+      return (...args: unknown[]): unknown => {
+        const claim: Claim | undefined = current?.getStore();
+        if (!claim) tested.waited = true;
+        else if (!claim.own.includes(tested)) claim.own.push(tested);
+        return Reflect.apply(value, target, args);
+      };
+    },
+  });
+  answers.set(followed, tested);
+  return followed;
+}
+
+/**
+ * An assertion that failed at once. While a check's argument is being worked out its error goes to the
+ * check, as a promise that breaks; anywhere else it is thrown as usual.
+ */
+export function refused(error: unknown): Promise<never> {
+  const claim: Claim | undefined = current?.getStore();
+  if (!claim?.open) throw error;
+  const tested: Tested | undefined = claim.own.filter((each) => each.error !== undefined).at(-1);
+  if (tested) tested.handed = true;
+  const broken: Promise<never> = Promise.reject(error);
+  broken.catch(() => undefined);
+  return broken;
 }
 
 /** One of Playwright's own steps, as far as this looks. */
@@ -51,6 +124,7 @@ interface Running {
   tested?: Tested;
   /** Inside an assertion (a try of `toPass` or `expect.poll`): that one answers for it. */
   within: boolean;
+  claim: Claim | undefined;
 }
 
 /** Waiting for a page to load, or for time to pass, tests nothing. */
@@ -75,6 +149,8 @@ function shortly(value: unknown): string {
 /** `Expect "toHaveText"` on `locator('#plan')` → `“#plan” to have text "Pro"`. */
 function wordsOf({ category, title, params }: StepData): string {
   // Older versions of Playwright write the locator behind the matcher's name.
+  // A message of the test's own takes the place of the matcher's name.
+  if (category === "expect" && !/^Expect "/.test(title)) return title;
   const locator: unknown = params?.locator ?? /^Expect "[^"]+" (.+)$/.exec(title)?.[1];
   const target: string | undefined = typeof locator === "string" ? thingOf(locator) : undefined;
   if (category !== "expect") return `${title.charAt(0).toLowerCase()}${title.slice(1)}${target ? ` ${target}` : ""}`;
@@ -93,9 +169,11 @@ export class StepWatch {
   private readonly running = new Set<Running>();
   private readonly begun = new Set<Tested>();
   private lastWait: Tested | undefined;
+  private readonly opened: Claim[] = [];
 
   /** `softFailure` is told of a soft assertion that failed outside every check. */
   constructor(testInfo: TestInfo, private readonly softFailure: (error: unknown) => void = () => undefined) {
+    current = this.claims;
     const info = testInfo as unknown as Inside;
     const add = info._addStep;
     this.sees = typeof add === "function";
@@ -109,12 +187,13 @@ export class StepWatch {
 
   private stepBegan(data: StepData, step: Running["step"]): void {
     const around: Running | undefined = [...this.running].find((each) => each.step.steps?.includes(step));
-    const within: boolean = around !== undefined && (around.within || around.tested?.kind === "assertion");
     const claim: Claim | undefined = this.claims.getStore();
+    // A check inside a retried function answers for what it tests itself.
+    const within: boolean = around !== undefined && around.claim === claim && (around.within || around.tested?.kind === "assertion");
     const kind: Tested["kind"] | undefined = data.category === "expect" ? "assertion" : isNamedWait(data.title) ? "wait" : undefined;
     const tested: Tested | undefined = kind && !within ? this.begin(kind, wordsOf(data)) : undefined;
     if (!kind && data.category === "pw:api" && claim) claim.acted = true;
-    const each: Running = { step, data, within, ...(tested && { tested }) };
+    const each: Running = { step, data, within, claim, ...(tested && { tested }) };
     this.running.add(each);
 
     const complete = step.complete;
@@ -122,7 +201,7 @@ export class StepWatch {
       this.running.delete(each);
       const error: unknown = result?.error ?? result?.softError;
       if (tested) this.end(tested, error);
-      if (tested && !claim && error && /^Expect "(poll )?soft /.test(data.title)) this.softFailure(error);
+      if (tested && !claim && error && result?.softError) this.softFailure(error);
       complete.call(step, result);
     };
   }
@@ -132,6 +211,7 @@ export class StepWatch {
     const tested: Tested = { kind, done: false, ...(what !== undefined && { what }) };
     this.claims.getStore()?.own.push(tested);
     this.begun.add(tested);
+    beginning?.push(tested);
     return tested;
   }
 
@@ -161,9 +241,16 @@ export class StepWatch {
    */
   open(): { claim: Claim; close: () => void } {
     const before: Claim | undefined = this.claims.getStore();
-    const claim: Claim = emptyClaim();
+    const claim: Claim = { ...emptyClaim(), open: true };
+    this.opened.push(claim);
     this.claims.enterWith(claim);
-    return { claim, close: () => this.claims.enterWith(before) };
+    return {
+      claim,
+      close: () => {
+        delete claim.open;
+        this.claims.enterWith(before);
+      },
+    };
   }
 
   /** The check that is being written or run where this is called from. */
@@ -171,13 +258,21 @@ export class StepWatch {
     return this.claims.getStore();
   }
 
+  /** What broke while a check's arguments were worked out, so the check itself was never called. */
+  neverCalled(): unknown {
+    return this.opened.filter((claim) => claim.open).flatMap((claim) => claim.own.flatMap((each) => each.error ?? []))[0];
+  }
+
   within<T>(claim: Claim, work: () => T): T {
     return this.claims.run(claim, work);
   }
 
-  /** What was already running when a check was handed its promise: possibly that promise. */
+  /**
+   * What was already running when a check was handed a promise nobody knows: possibly that promise, or
+   * part of it. One whose own promise is known, and was never waited for, can't be.
+   */
   alreadyRunning(claim: Claim): Tested[] {
-    return [...this.begun].filter((each) => !claim.own.includes(each));
+    return [...this.begun].filter((each) => !claim.own.includes(each) && (!each.followed || each.waited));
   }
 
   /** What the test was in the middle of, in words: "click the button “Save”". */

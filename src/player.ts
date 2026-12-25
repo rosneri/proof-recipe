@@ -33,6 +33,7 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0 0 10px}
 .result ul{margin:4px 0 0;padding-inline-start:20px;font-size:14px}
 .tries{display:flex;gap:8px;flex-wrap:wrap}.tries button{min-height:32px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
 .unsafe{font-weight:600;margin:6px 0}
+.filenote{padding:0 max(4vw,16px)}.filenote p{margin:8px 0 0}
 .carries{margin-top:8px;font-size:13px;color:var(--mute)}.carries summary{cursor:pointer}.carries ul{margin:6px 0 0;padding-inline-start:20px}.carries li{overflow-wrap:anywhere}.carries .bad{color:var(--bad)}.carries .warn{color:var(--ink)}
 .earlier{margin-top:16px;padding-top:12px;border-top:1px dashed var(--line)}
 .flow{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:16px;align-items:start}
@@ -426,9 +427,9 @@ function flowSection(flow, number, inGroup, group) {
         node.append(text("span", event.kind, "k"), document.createTextNode(event.text));
         if (hasSeverity && event.kind === "check") node.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
         if (event.why && !event.outside) node.append(text("div", event.why.sentence));
-        if ((event.tested || []).length) node.append(text("div", "Tested: " + event.tested.join("; ") + (event.valuesOnly ? ". Values only, no page was looked at" : ""), "tested"));
+        if ((event.tested || []).length) node.append(text("div", "Tested: " + event.tested.join("; ") + (event.notFilmed ? ". It looked at a page the flow opened by itself, which was not filmed. Open it with actors.open(…) and it will be" : event.valuesOnly ? ". Values only, no page was looked at" : ""), "tested"));
         const where = labelOf(flow, event.page);
-        if (where && isCheck(event) && !event.valuesOnly) node.append(text("span", [where, ...(event.also || []).map((other) => labelOf(flow, other.page))].join(" and "), "pg"));
+        if (where && isCheck(event) && !event.valuesOnly && !event.notFilmed) node.append(text("span", [where, ...(event.also || []).map((other) => labelOf(flow, other.page))].join(" and "), "pg"));
         if (event.before) node.append(text("span", "before the recording", "pg"));
         if (event.html) node.append(text("span", "HTML", "pg"));
         else if (event.missing) { const none = text("span", event.missing.join() === "a picture of this moment" ? "No picture" : "HTML not kept", "pg"); none.title = event.missing.join("; "); node.append(none); }
@@ -537,7 +538,7 @@ function flowSection(flow, number, inGroup, group) {
     overlay.hidden = !options.overlay;
     overlay.classList.toggle("empty", opening || !current);
     overlay.replaceChildren();
-    if (current && !opening) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text + (current.valuesOnly && video.clips.length ? " (compares values, so the page used last is shown)" : ""), "say"));
+    if (current && !opening) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text + (current.notFilmed ? " (it looked at a page that was not filmed: open it with actors.open)" : current.valuesOnly && video.clips.length ? " (compares values, so the page used last is shown)" : ""), "say"));
     // The other pages this check looked at, as they were at that moment.
     const others = !opening && video.paused && current && current.also && time - current.at < 1.5 / 25 ? current : null;
     if (alsoOf !== others) {
@@ -1150,16 +1151,16 @@ export function pageOf({ run, diagrams, pages, media, pictures }: PlayerData): s
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${headline}</title>
 <style>${style}</style></head><body>
-<header><h1>${headline}</h1>${kept === undefined ? "" : `
-<p>Kept from earlier runs: ${escaped(kept)}</p>`}${run.unfinished ? `
-<p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}
+<header><h1>${headline}</h1>
 <p class="mute">${escaped(`${run.against} · ${run.baseUrl ? `${run.baseUrl} · ` : ""}${versionText(run)} · ${run.startedAt}`)}</p>${versions.length > 1 ? `
 <p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}${others > 0 ? `
-<p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}${unsafe ? `
-<p class="bad unsafe">Not safe to send: a secret of the run is in this file.</p>` : ""}
-<details class="carries"${unsafe ? " open" : ""}><summary>What this file carries: ${escaped(contents.size)}${contents.warnings.length > 0 ? ` · ${contents.warnings.length} to look at` : ""}</summary><ul>${list(contents.bad, "bad")}${list(contents.warnings, "warn")}${list(contents.facts, "")}</ul></details><nav class="verdicts" id="verdicts"></nav>
+<p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}
+<nav class="verdicts" id="verdicts"></nav>
 <button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
 <div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what"><span id="focuswhat"></span> <span class="mute">· ${headline}</span>${unsafe ? ` <b class="bad">Not safe to send</b>` : ""}</span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
+<div class="filenote">${run.unfinished ? `<p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}${kept === undefined ? "" : `<p>Kept from earlier runs: ${escaped(kept)}</p>`}${unsafe ? `
+<p class="bad unsafe">Not safe to send: a secret of the run is in this file.</p>` : ""}
+<details class="carries"${unsafe ? " open" : ""}><summary>What this file carries: ${escaped(contents.size)}${contents.warnings.length > 0 ? ` · ${contents.warnings.length} to look at` : ""}</summary><ul>${list(contents.bad, "bad")}${list(contents.warnings, "warn")}${list(contents.facts, "")}</ul></details></div>
 <main id="flows"></main>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="run">${inline(run)}</script>

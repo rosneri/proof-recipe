@@ -11,12 +11,14 @@ import {
 } from "@playwright/test";
 import { drawing } from "./drawn.js";
 import { hasTrail, narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
-import type { Mask } from "./masking.js";
+import { namesSecret } from "./address.js";
+import { fromEnvironment } from "./hidden.js";
+import { Masks, type Mask } from "./masking.js";
 import { descriptionOf, paramsOf, secretsOf, titleFieldOf } from "./scenarios.js";
 import { SignedIn, type SignIn } from "./sign-in.js";
 import type { Scenario } from "./types.js";
 
-export { expect } from "@playwright/test";
+export { expect } from "./expect.js";
 
 export type { SignIn } from "./sign-in.js";
 export type { Mask } from "./masking.js";
@@ -151,8 +153,8 @@ function sessionOf(
     ...(origin && { origin, alsoTag: options.stampAlso }),
     ...(scenario && { scenario }),
     html: options.htmlMoments,
-    mask: [...options.mask, ...options.htmlMask],
-    secrets: secretsOf(options.scenario?.value),
+    mask: [options.mask, options.htmlMask].flatMap((each) => (Array.isArray(each) ? each : [each].filter((one) => new Masks(one as never)))),
+    secrets: [...secretsOf(options.scenario?.value), ...fromEnvironment(namesSecret)],
     safeParams: options.safeParams,
   });
   const signIns = new SignedIn(browser, baseURL, options.signedIn, told.guard);
@@ -163,7 +165,7 @@ function sessionOf(
 
     // Playwright fills in everything the config's `use` says about a context.
     const context: BrowserContext = await browser.newContext(state === undefined ? {} : { storageState: state });
-    if (state !== undefined) told.signedIn(name);
+    if (state !== undefined) told.signedIn(name, signIns.wasKept(name));
 
     // A button that never comes should not use up the whole test. Loading a page may take longer.
     if (!limits.actionTimeout) {
@@ -221,7 +223,26 @@ interface Fixtures {
   variant: unknown;
 }
 
-export const test = base.extend<ProofOptions & Fixtures>({
+/** A list as Playwright takes one that may not be taken apart: with its options after it. */
+function theLongWay(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  const isWritten: boolean = value.length === 2 && Array.isArray(value[0]) && typeof value[1] === "object" && value[1] !== null && "option" in value[1];
+  return isWritten ? value : [value, { option: true }];
+}
+
+/**
+ * Playwright reads a list whose second entry is an object as a value with its options, and would drop
+ * every mask but the first. So the lists of these options are given to it the long way.
+ */
+function withLists<T extends { use: (options: never) => void; extend: (...more: never[]) => unknown }>(original: T): T {
+  const { use, extend } = original;
+  const written = (options: unknown): never => (typeof options !== "object" || options === null ? options : Object.fromEntries(Object.entries(options).map(([name, value]) => [name, name === "mask" || name === "htmlMask" ? theLongWay(value) : value]))) as never;
+  original.use = (options) => use(written(options));
+  original.extend = (...more) => withLists(extend(...more.map(written)) as T);
+  return original;
+}
+
+export const test = withLists(base.extend<ProofOptions & Fixtures>({
   shown: [undefined, { option: true }],
   recordingSize: [undefined, { option: true }],
   signedIn: [{}, { option: true }],
@@ -288,7 +309,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
   ) {
     await use(scenario?.value);
   },
-});
+}));
 
 /** Everything a proof's body can ask for, with `variant` typed as the table's values. */
 export type VariationArgs<V> = Omit<

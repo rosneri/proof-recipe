@@ -1,5 +1,6 @@
 import type { BrowserContext, Request } from "@playwright/test";
-import { carriedBy, looksRandom } from "./address.js";
+import { carriedBy, looksRandom, namesSecret } from "./address.js";
+import { unheard } from "./looks.js";
 import type { Known } from "./sealed.js";
 
 /** What would let someone in as an actor: cookies, stored tokens, sign-in headers, tokens in addresses. */
@@ -27,7 +28,7 @@ export class Session {
     if (header) this.add(header.replace(/^(bearer|basic|token)\s+/i, ""), "the Authorization header");
   }
 
-  /** Reads what the context holds now. Call it before the context closes. */
+  /** Reads what the context holds now. Signing out takes it away, so it is read at every moment of the flow. */
   async read(context: BrowserContext): Promise<void> {
     try {
       for (const { name, value, httpOnly } of await context.cookies()) {
@@ -40,12 +41,22 @@ export class Session {
     }
     for (const page of context.pages()) {
       try {
-        const stored: [string, string][] = await page.evaluate(() => [...Object.entries({ ...localStorage }), ...Object.entries({ ...sessionStorage })] as [string, string][]);
-        for (const [name, value] of stored) for (const each of textsIn(value)) if (looksRandom(each)) this.add(each, `"${name}" in the browser's storage`);
+        const stored: [string, string][] = await soon(unheard(() => page.evaluate(() => [...Object.entries({ ...localStorage }), ...Object.entries({ ...sessionStorage })] as [string, string][])));
+        for (const [name, value] of stored) for (const each of textsIn(value)) if (looksRandom(each) || namesSecret(name)) this.add(each, `"${name}" in the browser's storage`);
       } catch {
         // A page without storage of its own, or one that has closed.
       }
     }
+  }
+}
+
+/** A page that is stuck does not hold up the flow. */
+async function soon<T>(asked: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([asked, new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error("no answer")), 2_000)))]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
