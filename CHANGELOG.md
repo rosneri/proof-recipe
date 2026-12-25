@@ -3,6 +3,12 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 4.0.1
+
+- With Playwright 1.66, `prove` says again that the app doesn't answer, and ends with 5, instead of recording a run of failures.
+- A click or a typed field inside a frame of another site, such as a payment form, is pointed at where it is. With Playwright's default headless browser the pointer was as far off as the frame is from the page's corner. When the page had only just scrolled to a frame, the pointer could also stand on the picture from before that.
+- With some fonts the clock in an exported video was a few pixels narrower than in the player.
+
 ## 4.0.0
 
 Easy to send, and compare.

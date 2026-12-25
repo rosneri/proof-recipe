@@ -137,19 +137,28 @@ test("a check on a page that a hook opened says that it was not filmed", () => {
   expect(check!.valuesOnly).toBeUndefined();
 });
 
-/** How far two pictures are apart, from 0 to 255, in the part of them where it is most. Made small first, so that how an edge is drawn says little. */
-async function apart(page: Page, one: Buffer, other: Buffer): Promise<number> {
+/** How far two pictures are apart, from 0 to 255, in the part of them where it is most, and what is there. Made small first, so that how an edge is drawn says little. */
+async function apart(page: Page, one: Buffer, other: Buffer): Promise<{ most: number; where: string }> {
   return page.evaluate(async (pictures) => {
     const [a, b] = await Promise.all(
       pictures.map(async (each) => {
         const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${each}`)).blob());
+        // The size of the video first, as the export makes it.
+        const full = new OffscreenCanvas(1280, 720);
+        const to = full.getContext("2d")!;
+        to.imageSmoothingQuality = "medium";
+        to.drawImage(image, 0, 0, 1280, 720);
         const context = new OffscreenCanvas(160, 90).getContext("2d")!;
         context.imageSmoothingQuality = "high";
-        context.drawImage(image, 0, 0, 160, 90);
+        context.drawImage(full, 0, 0, 160, 90);
         return context.getImageData(0, 0, 160, 90).data;
       }),
     );
-    return a!.reduce((most, value, index) => Math.max(most, Math.abs(value - b![index]!)), 0);
+    const far = [...a!].map((value, index) => Math.abs(value - b![index]!));
+    const most = Math.max(...far);
+    const dot = Math.floor(far.indexOf(most) / 4);
+    const colour = (of: Uint8ClampedArray): string => of.slice(dot * 4, dot * 4 + 3).join();
+    return { most, where: `${dot % 160},${Math.floor(dot / 160)} is ${colour(a!)} on the page and ${colour(b!)} in the video, and ${far.filter((each) => each > 20).length} more are over 20` };
   }, [one.toString("base64"), other.toString("base64")]);
 }
 
@@ -184,6 +193,9 @@ test("the video is an MP4 that shows what the export page shows, from the card t
   const times: Shown[] = [...Array.from({ length: Math.round(cardSeconds(flow) * 25) }, () => ({ film: 0, seen: 0, card: true as const })), ...framesOf(flow, length, 25)];
   expect(about).toEqual({ ...size, length: expect.closeTo(times.length / 25, 1) });
 
+  // The export pictures its page through DevTools, at the page's full size. Playwright's screenshot is of the smaller size, where some fonts have other edges.
+  const devtools = await context.newCDPSession(shown);
+  const pictured = async (): Promise<Buffer> => Buffer.from((await devtools.send("Page.captureScreenshot", { format: "png" })).data, "base64");
   // In the middle of what each check says, and on the card.
   const looked = [10, ...flow.events.flatMap((event, index) => (event.kind === "check" ? [times.findIndex((time) => !time.card && time.seen >= clockOf(flow).moments[index]! + 0.6)] : []))];
   for (const index of looked) {
@@ -194,7 +206,8 @@ test("the video is an MP4 that shows what the export page shows, from the card t
       video.onseeked = () => requestAnimationFrame(() => requestAnimationFrame(done));
       video.currentTime = at;
     }), (index + 0.5) / 25);
-    expect.soft(await apart(watched, await shown.screenshot(), await watched.screenshot()), `at ${(index / 25).toFixed(1)} s`).toBeLessThan(30);
+    const { most, where } = await apart(watched, await pictured(), await watched.screenshot());
+    expect.soft(most, `at ${(index / 25).toFixed(1)} s, ${where}`).toBeLessThan(25);
   }
   await context.close();
 });

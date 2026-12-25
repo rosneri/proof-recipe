@@ -92,7 +92,7 @@ function everyText(folder: string): { file: string; text: string }[] {
     .map((file) => ({ file, text: readFileSync(join(folder, file), "utf8") }));
 }
 
-test("no planted secret is left in any text it writes or prints", async () => {
+test("no planted secret is left in any text it writes or prints", async ({ page }) => {
   const made: Proven = await prove("carries", {
     baseURL: site.origin.replace("//", "//staging:basic-Pw-77@"),
     use: `mask: [{ selector: ".code", name: "recovery code" }, { value: ${JSON.stringify(secret.key)}, name: "API key" }, ".never"], htmlMoments: "all"`,
@@ -114,8 +114,10 @@ test("no planted secret is left in any text it writes or prints", async () => {
   expect(made.said).toContain("Signed in: user.");
   expect(made.said).toContain("A mask that matched nothing: .never.");
   expect(made.said).toContain("Masked: recovery code (only on the pages of 3 proofs), API key (only on the pages of 3 proofs).");
-  // The browser's own page about an address that doesn't open shows all of it, so the recording has the token.
-  expect(made.said).toMatch(/✕ Not safe to send:\n {2}✕ "token" in an address is in “fails on an address with a token”: what is on screen at the fail/);
+  // Chromium's own page about an address that doesn't open shows all of it, so the recording has the token. Its headless shell shows an empty one.
+  await page.goto(`http://127.0.0.1:1/?token=${link}`).catch(() => undefined);
+  if ((await page.locator("body").innerText()).includes(link)) expect(made.said).toMatch(/✕ Not safe to send:\n {2}✕ "token" in an address is in “fails on an address with a token”: what is on screen at the fail/);
+  else expect(made.said).toContain("No known secrets found in the text, or on the pages at each step and check.");
   expect(made.said).not.toMatch(/✕ .* is in “(?!fails on an address)/);
   expect(made.said).toContain('Not searched for, because they don\'t look like a sign-in: cookie "theme".');
 });
