@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -44,6 +46,18 @@ function unknown(asked: string): string {
   return `No flow is called "${asked}".${near && near.far < 0.5 ? ` Did you mean ${near.each}?` : ""}\nThere are: ${all.join(", ")}\n`;
 }
 
+/** A port nothing listens on: this one when it is free. */
+function freePort(wanted: number): Promise<number> {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.once("error", (error) => (wanted === 0 ? fail(error) : freePort(0).then(done, fail)));
+    server.listen(wanted, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => done(typeof address === "object" && address ? address.port : 0));
+    });
+  });
+}
+
 async function answers(url: string): Promise<boolean> {
   try {
     return (await fetch(url, { redirect: "manual" })).status < 500;
@@ -61,6 +75,8 @@ async function main(): Promise<number> {
       "base-url": { type: "string" },
       grep: { type: "string" },
       into: { type: "string" },
+      commit: { type: "string" },
+      app: { type: "string" },
     },
   });
 
@@ -73,7 +89,8 @@ async function main(): Promise<number> {
   const [only] = [...folders];
   const project: string = values.project ?? (folders.size === 1 && only ? only : "web");
   const against: string = values.against ?? "local";
-  const baseUrl: string | undefined = values["base-url"] ?? deployments[against];
+  // The self-test's app starts with each flow, at the address the run is given.
+  const baseUrl: string | undefined = values["base-url"] ?? (project === "selftest" ? `http://127.0.0.1:${await freePort(4178)}` : deployments[against]);
 
   if (!baseUrl) {
     process.stderr.write(`No address for "${against}": pass --base-url or add it to deployments.\n`);
@@ -97,11 +114,17 @@ async function main(): Promise<number> {
       stdio: "inherit",
       env: {
         ...process.env,
-        PROOF_AGAINST: against,
+        // An address of your own says where it ran better than the word that goes with the default one.
+        PROOF_AGAINST: values["base-url"] !== undefined && values.against === "local" ? new URL(values["base-url"]).host : against,
         PROOF_BASE_URL: baseUrl,
         ...(into !== undefined && { PROOF_INTO: into }),
-        // The selftest has no server, so it reads the stand-in trail to fill the server lane.
-        ...(project === "selftest" && { PROOF_TRAIL: process.env.PROOF_TRAIL ?? `${root}examples/trail-fake.ts` }),
+        ...(values.commit !== undefined && { PROOF_COMMIT: values.commit }),
+        ...(values.app !== undefined && { PROOF_APP: resolve(values.app) }),
+        PROOF_RUN: process.env.PROOF_RUN ?? String(process.pid),
+        ...(project === "selftest" && {
+          PROOF_TRAIL: process.env.PROOF_TRAIL ?? `${root}flows/selftest/harbor-trail.ts`,
+          HARBOR_LOG: join(mkdtempSync(join(tmpdir(), "harbor-")), "log.jsonl"),
+        }),
       },
     },
   );

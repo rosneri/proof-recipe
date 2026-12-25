@@ -1,5 +1,7 @@
+import { appendFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
+import type { ServerRow } from "../../src/types";
 
 /**
  * Harbor: the small app the self-test proves, so the example reads like a real project. Crew
@@ -116,6 +118,26 @@ export interface Harbor {
   close: () => Promise<void>;
 }
 
+/** Where Harbor listens: the address the run is told to prove, so its requests are tagged and its commit is found. */
+function portOf(address: string | undefined): number {
+  return address?.startsWith("http://127.0.0.1:") ? Number(new URL(address).port) : 0;
+}
+
+let asked = 0;
+
+/** What one request did, written down for the server lane as a real app would (see harbor-trail.ts). */
+function recorder(request: IncomingMessage): (row: Omit<ServerRow, "at">) => void {
+  const started: number = Date.now();
+  const traceId: string | undefined = /^00-([0-9a-f]{32})-/.exec(String(request.headers.traceparent ?? ""))?.[1];
+  asked += 1;
+  const requestId = `${process.pid}-${asked}`;
+  return (row) => {
+    if (!process.env.HARBOR_LOG) return;
+    const done: ServerRow = { at: new Date().toISOString(), requestId, ...(traceId && { traceId }), milliseconds: Date.now() - started, ...row };
+    appendFileSync(process.env.HARBOR_LOG, `${JSON.stringify(done)}\n`);
+  };
+}
+
 export async function startHarbor(): Promise<Harbor> {
   const members: Member[] = crew();
   const find = (id: string | undefined): Member | undefined => members.find((m) => m.id === id);
@@ -144,11 +166,15 @@ export async function startHarbor(): Promise<Harbor> {
   const server: Server = createServer(async (request, response) => {
     const path: string = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     const me: Member | undefined = whoIs(request);
+    const did = recorder(request);
+    const who = me && { actor: me.id };
 
     if (path === "/api/session" && request.method === "POST") {
       const { email, password } = await body(request);
       const found: Member | undefined = members.find((m) => m.email === email && m.password === password);
+      did({ name: "session.create", effect: "write", outcome: found ? "ok" : "refused", ...(found && { actor: found.id }) });
       if (!found) return json(response, 401, { error: "That email and password do not match" });
+      did({ name: "sign_in_email.queue", effect: "system", outcome: "ok" });
       return json(response, 200, { id: found.id }, { "set-cookie": `harbor=${found.id}; Path=/` });
     }
     if (path === "/api/profile" && request.method === "PUT") {
@@ -156,13 +182,16 @@ export async function startHarbor(): Promise<Harbor> {
       const { name, notify } = await body(request);
       const trimmed: string = String(name ?? "").trim();
       if (trimmed.length < 1 || trimmed.length > 24) {
+        did({ name: "profile.update", effect: "write", outcome: "refused", ...who, detail: { reason: "length" } });
         return json(response, 422, { error: "Display names are 1 to 24 characters" });
       }
       me.name = trimmed;
       me.notify = Boolean(notify);
+      did({ name: "profile.update", effect: "write", outcome: "ok", ...who });
       return json(response, 200, { name: me.name });
     }
     if (path.startsWith("/api/invoices/")) {
+      did({ name: "invoice.read", effect: "read", outcome: me?.role === "admin" ? "failed" : "refused", ...who });
       if (me?.role !== "admin") return json(response, 403, { error: "Admins only" });
       return json(response, 404, { error: `No invoice for ${path.split("/").pop()}` });
     }
@@ -176,15 +205,19 @@ export async function startHarbor(): Promise<Harbor> {
     if (path === "/welcome") return redirect(response, "/start");
     if (path === "/start") return redirect(response, me?.role === "admin" ? "/admin/crew" : "/account");
     if (!me) return redirect(response, "/sign-in");
-    if (path === "/account") return html(response, accountPage(me));
+    if (path === "/account") {
+      did({ name: "profile.read", effect: "read", outcome: "ok", ...who });
+      return html(response, accountPage(me));
+    }
     if (path === "/admin/crew" || path === "/admin/billing") {
+      did({ name: "crew.list", effect: "read", outcome: me.role === "admin" ? "ok" : "refused", ...who });
       return me.role === "admin" ? html(response, adminPage(members)) : redirect(response, "/account");
     }
     response.writeHead(404, { "content-type": "text/plain" });
     response.end("Not found");
   });
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(portOf(process.env.PROOF_BASE_URL), "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("Harbor did not bind a port.");
   return {

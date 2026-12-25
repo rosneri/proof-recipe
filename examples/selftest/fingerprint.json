@@ -1,5 +1,5 @@
 {
-  "player": "3367a031fd1942ca683a8c1611921c55097ab5eb1b610808aa49af64e879bdcc",
+  "player": "d62d96d47ab0602eb4163c0f363e78f6011ebf9f170a990db2078dd03a368cf4",
   "proofs": [
     {
       "flow": "01-sign-in",
@@ -69,25 +69,10 @@
       ],
       "trail": [
         {
-          "name": "action_of_step_1",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "read",
-          "step": 0
-        },
-        {
-          "name": "action_of_step_2",
-          "outcome": "done",
-          "actor": "example-user",
+          "name": "session.create",
+          "outcome": "refused",
           "effect": "write",
           "step": 1
-        },
-        {
-          "name": "action_of_step_3",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "write",
-          "step": 2
         },
         {
           "name": "sign_in",
@@ -97,11 +82,24 @@
           "step": 2
         },
         {
-          "name": "action_of_step_4",
-          "outcome": "done",
-          "actor": "example-user",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "write",
-          "step": 3
+          "step": 2
+        },
+        {
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 2
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "read",
+          "step": 2
         },
         {
           "name": "new_sign_in_email_sent",
@@ -113,6 +111,13 @@
           "name": "read_profile",
           "outcome": "done",
           "actor": "test",
+          "effect": "read",
+          "step": 3
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "read",
           "step": 3
         }
@@ -171,23 +176,36 @@
       ],
       "trail": [
         {
-          "name": "action_of_step_1",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "read",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
           "step": 0
         },
         {
-          "name": "action_of_step_2",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "write",
-          "step": 1
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 0
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "read",
+          "step": 0
         },
         {
           "name": "save_profile",
           "outcome": "done",
           "actor": "test",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "profile.update",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "write",
           "step": 1
         }
@@ -204,7 +222,6 @@
         "ada"
       ],
       "trailRead": true,
-      "recordedLater": true,
       "scenario": {
         "group": "a member changes their display name",
         "name": "padded",
@@ -247,23 +264,36 @@
       ],
       "trail": [
         {
-          "name": "action_of_step_1",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "read",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
           "step": 0
         },
         {
-          "name": "action_of_step_2",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "write",
-          "step": 1
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 0
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "read",
+          "step": 0
         },
         {
           "name": "save_profile",
           "outcome": "done",
           "actor": "test",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "profile.update",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "write",
           "step": 1
         }
@@ -328,23 +358,36 @@
       ],
       "trail": [
         {
-          "name": "action_of_step_1",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "read",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
           "step": 0
         },
         {
-          "name": "action_of_step_2",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "write",
-          "step": 1
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 0
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "read",
+          "step": 0
         },
         {
           "name": "save_profile",
           "outcome": "done",
           "actor": "test",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "profile.update",
+          "outcome": "refused",
+          "actor": "ada",
           "effect": "write",
           "step": 1
         }
@@ -395,18 +438,24 @@
       ],
       "trail": [
         {
-          "name": "action_of_step_1",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "read",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
           "step": 0
         },
         {
-          "name": "action_of_step_2",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "write",
-          "step": 1
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 0
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "read",
+          "step": 0
         }
       ]
     },
@@ -475,16 +524,29 @@
       ],
       "trail": [
         {
-          "name": "action_of_step_1",
-          "outcome": "done",
-          "actor": "example-user",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
+          "step": 0
+        },
+        {
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 0
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "read",
           "step": 0
         },
         {
-          "name": "action_of_step_2",
-          "outcome": "done",
-          "actor": "example-user",
+          "name": "profile.update",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "write",
           "step": 1
         },
@@ -495,23 +557,36 @@
           "step": 1
         },
         {
-          "name": "action_of_step_3",
-          "outcome": "done",
-          "actor": "example-user",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "grace",
           "effect": "write",
           "step": 2
         },
         {
-          "name": "action_of_step_4",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "write",
-          "step": 3
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 2
+        },
+        {
+          "name": "crew.list",
+          "outcome": "ok",
+          "actor": "grace",
+          "effect": "read",
+          "step": 2
         },
         {
           "name": "look_up_invoice",
           "outcome": "failed",
           "actor": "test",
+          "effect": "read",
+          "step": 3
+        },
+        {
+          "name": "invoice.read",
+          "outcome": "failed",
+          "actor": "grace",
           "effect": "read",
           "step": 3
         }
@@ -550,16 +625,29 @@
       ],
       "trail": [
         {
-          "name": "action_of_step_1",
-          "outcome": "done",
-          "actor": "example-user",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
+          "step": 0
+        },
+        {
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 0
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "read",
           "step": 0
         },
         {
-          "name": "action_of_step_2",
-          "outcome": "done",
-          "actor": "example-user",
+          "name": "profile.update",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "write",
           "step": 1
         }
@@ -602,17 +690,30 @@
       ],
       "trail": [
         {
-          "name": "action_of_step_1",
-          "outcome": "done",
-          "actor": "example-user",
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
+          "step": 0
+        },
+        {
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 0
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
           "effect": "read",
           "step": 0
         },
         {
-          "name": "action_of_step_2",
-          "outcome": "done",
-          "actor": "example-user",
-          "effect": "write",
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "read",
           "step": 1
         }
       ]

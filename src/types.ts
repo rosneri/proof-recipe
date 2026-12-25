@@ -35,6 +35,16 @@ export interface ProofEvent {
   shot?: string;
   /** The shown page captured as one HTML file at that moment, relative to the run folder (snaps/…). */
   html?: string;
+  /** On a check or fail: what was tested, in words. */
+  tested?: string[];
+  /** Whose page it is about, as an index into the proof's `clips`. */
+  page?: number;
+  /** A check on plain values: no page was looked at, so the one used last is shown. */
+  valuesOnly?: true;
+  /** The other pages a check looked at, each with its own picture. */
+  also?: { page: number; shot?: string }[];
+  /** Said before the recording began, so it isn't on it. */
+  before?: true;
   /** On a fail: why. */
   why?: Why;
   /** On a fail: the flow broke here, outside any check. */
@@ -47,6 +57,26 @@ export interface ProofEvent {
   actor?: string;
 }
 
+/** The recording of one page. A proof has one for every page and window its actors opened. */
+export interface Clip {
+  /** The recording, relative to the run folder. Left out when there is none. */
+  file?: string;
+  actor: string;
+  /** Whose page it is, as shown: "grace", "ada, window 2". */
+  label: string;
+  /** Where the recording begins and ends on the proof's timeline, in seconds. */
+  from: number;
+  until?: number;
+  /** Why there is no recording. */
+  missing?: string;
+}
+
+/** From this moment on, the player shows this page: the one that is being used or checked. */
+export interface Cut {
+  at: number;
+  page: number;
+}
+
 /** A page an actor landed on: a load, a redirect's end, or an in-app route change. */
 export interface PageVisit {
   /** Seconds from the start of the shown video. */
@@ -55,7 +85,7 @@ export interface PageVisit {
   takenAt: string;
   actor: string;
   url: string;
-  /** The step it happened in (0 before the first step, like the lane). */
+  /** The step it happened in, counted from 0; -1 before the first step. */
   step: number;
   /** The addresses the browser was redirected through to get here, first to last. */
   redirects?: string[];
@@ -113,6 +143,8 @@ export interface ProofRecord {
   /** What the flow says it does not show. */
   notCovered?: string[];
   problems?: AppProblem[];
+  clips?: Clip[];
+  cuts?: Cut[];
 }
 
 /** One thing the server did, as your trail source answers it. Only `at` and `name` are required. */
@@ -128,11 +160,16 @@ export interface ServerRow {
   detail?: Record<string, string>;
   /** "test" for rows the test added itself with proof.track or proof.note; absent for the server's. */
   source?: "server" | "test";
+  /** Nothing the app did: an answer the flow gave in its place. */
+  standIn?: true;
 }
 
 /** A server row placed under the step it belongs to. */
 export interface TrailRow extends ServerRow {
+  /** Counted from 0; -1 before the first step. */
   step: number;
+  /** How it was matched: by its trace, by a row of the same request, or only by its time, so it may be another proof's. */
+  matched?: "trace" | "request" | "time";
 }
 
 /**
@@ -143,6 +180,8 @@ export interface TrailRow extends ServerRow {
 export type Verdict = "proved" | "failed" | "unchecked" | "unrun" | "stopped" | "skipped" | "known";
 
 export interface ProvenFlow {
+  /** Which test it is: its project, file, describe titles and title. */
+  id?: string;
   flow: string;
   title: string;
   /** The test's `description` annotation: what the proof shows, for its opening card. */
@@ -163,11 +202,20 @@ export interface ProvenFlow {
   notCovered?: string[];
   /** What the app itself did wrong meanwhile. */
   problems?: AppProblem[];
+  /** The first recording; the others are in `extraVideos`. `clips` says whose each one is. */
   video?: string;
   extraVideos: string[];
+  clips?: Clip[];
+  cuts?: Cut[];
+  /** The runner's clock at second 0, in milliseconds. */
+  zeroAt?: number;
   events: ProofEvent[];
   trail: TrailRow[];
   trailRead: boolean;
+  /** Why the server lane could not be read. */
+  trailFailed?: string;
+  /** The rows come from a made-up trail source, to see what the lane looks like. */
+  trailStandIn?: true;
   /** The actors the test opened, in order, and the one whose video is the proof's. */
   actors?: string[];
   shown?: string;
@@ -176,19 +224,26 @@ export interface ProvenFlow {
   untagged?: string[];
   /** Set when the flow is one variation of a claim. */
   scenario?: PlacedScenario;
-  /** Set on a proof recorded into a player after it was built: where and when this one ran. */
+  /** Where, when and against which version this one ran, when that isn't what the run says. */
   recorded?: RunStamp;
+  /** Said beside a proof an update left in the player, or could not be sure about. */
+  note?: string;
 }
 
 /** Where and when something ran. */
-export type RunStamp = Pick<ProofRun, "against" | "baseUrl" | "commit" | "startedAt">;
+export type RunStamp = Pick<ProofRun, "against" | "baseUrl" | "commit" | "commitNote" | "startedAt">;
 
 /** A whole run: what the player, summary.md and run.json are written from. */
 export interface ProofRun {
   against: string;
   baseUrl: string;
+  /** The app's version: a commit, or "not known". */
   commit: string;
+  /** How the version is known. */
+  commitNote?: string;
   startedAt: string;
+  /** Written while the run was still going: how many of its tests had ended. */
+  unfinished?: { done: number; of: number };
   flows: ProvenFlow[];
   /** Tests of the same run that don't use this tool and failed. */
   otherFailures?: number;
@@ -201,5 +256,8 @@ export interface TrailAsk {
   until: string;
 }
 
-/** Implement this in a module and pass its path as PROOF_TRAIL to fill the server lane. */
+/**
+ * Implement this in a module and pass its path as PROOF_TRAIL to fill the server lane. A module
+ * whose rows are made up also exports `standIn = true`, and the player says so.
+ */
 export type ReadTrail = (ask: TrailAsk) => Promise<ServerRow[]>;

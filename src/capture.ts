@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ElementHandle, Frame, JSHandle, Page } from "@playwright/test";
+import { cropped, pngSize } from "./crop.js";
 import type { Loaded, LoadedFile } from "./loaded.js";
 
 /**
@@ -18,6 +19,8 @@ export interface CaptureOptions {
   mask?: string[];
   /** What the page's context has loaded (see `rememberLoaded`). Without it, pictures are left out. */
   loaded?: Loaded;
+  /** A PNG of the window at this moment, when there is one already. */
+  picture?: Buffer;
   /** Filled with what the page showed and the capture could not keep, in words. */
   missing?: string[];
 }
@@ -241,8 +244,15 @@ interface Photo {
   cut: { top: number; right: number; bottom: number; left: number };
 }
 
-/** Photographs the part of an element that is in the window. Never scrolls to it: that would change the page. */
-async function shot(page: Page, element: ElementHandle | null): Promise<Photo | undefined> {
+/** The whole window, photographed at most once for a capture. */
+type Picture = () => Promise<Buffer>;
+
+/**
+ * Photographs the part of an element that is in the window. Never scrolls to it: that would change
+ * the page. It is cut from a picture of the whole window, because asking the browser for a part
+ * makes that part fill the recording for a moment.
+ */
+async function shot(page: Page, picture: Picture, element: ElementHandle | null): Promise<Photo | undefined> {
   try {
     const box = await element?.boundingBox();
     const size = page.viewportSize() ?? (await page.evaluate(() => ({ width: innerWidth, height: innerHeight })));
@@ -252,7 +262,9 @@ async function shot(page: Page, element: ElementHandle | null): Promise<Photo | 
     const right: number = Math.min(size.width, box.x + box.width);
     const bottom: number = Math.min(size.height, box.y + box.height);
     if (right - x < 1 || bottom - y < 1) return undefined;
-    const png: Buffer = await page.screenshot({ clip: { x, y, width: right - x, height: bottom - y }, timeout: 2_000, caret: "initial" });
+    const whole: Buffer = await picture();
+    const scale: number = pngSize(whole).width / size.width;
+    const png: Buffer = cropped(whole, { x: x * scale, y: y * scale, width: (right - x) * scale, height: (bottom - y) * scale });
     return { png, cut: { top: y - box.y, right: box.x + box.width - right, bottom: box.y + box.height - bottom, left: x - box.x } };
   } catch {
     return undefined;
@@ -313,7 +325,7 @@ async function replaced(text: string, pattern: RegExp, by: (match: RegExpMatchAr
   return out + text.slice(from);
 }
 
-async function captured(page: Page, frame: Frame, mask: string[], keeper: Keeper, missing: Set<string>, depth: number): Promise<string> {
+async function captured(page: Page, frame: Frame, mask: string[], keeper: Keeper, missing: Set<string>, depth: number, picture: Picture): Promise<string> {
   // Unguessable, so no text on the page can pass for one of the places to fill in.
   const token = `@${randomBytes(9).toString("hex")}-`;
   const answered: JSHandle = await frame.evaluateHandle(`(${inPage})(${JSON.stringify({ mask, token, policy })})`);
@@ -324,7 +336,7 @@ async function captured(page: Page, frame: Frame, mask: string[], keeper: Keeper
 
     const filled = new Map<string, string>();
     for (const { id, why } of photos) {
-      const photo: Photo | undefined = await shot(page, await elementOf(id));
+      const photo: Photo | undefined = await shot(page, picture, await elementOf(id));
       if (!photo) missing.add(`a picture of the ${why}, which was not in the window`);
       const { top, right, bottom, left } = photo?.cut ?? { top: 0, right: 0, bottom: 0, left: 0 };
       filled.set(`photo${id}`, pictured(photo, why));
@@ -336,9 +348,9 @@ async function captured(page: Page, frame: Frame, mask: string[], keeper: Keeper
       try {
         const child: Frame | null = element ? await element.contentFrame() : null;
         if (!child || depth > 4) throw new Error("no frame");
-        inner = await captured(page, child, mask, keeper, missing, depth + 1);
+        inner = await captured(page, child, mask, keeper, missing, depth + 1, picture);
       } catch {
-        const photo: Photo | undefined = await shot(page, element);
+        const photo: Photo | undefined = await shot(page, picture, element);
         if (!photo) missing.add("a frame inside the page");
         inner = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${policy}"><body style="margin:0"><img style="display:block;width:100%" ${pictured(photo, "a frame that could not be read")}></body>`;
       }
@@ -358,7 +370,9 @@ async function captured(page: Page, frame: Frame, mask: string[], keeper: Keeper
 /** The page as one self-contained HTML file, at this moment. */
 export async function capturePage(page: Page, options: CaptureOptions = {}): Promise<string> {
   const missing = new Set<string>();
-  const html: string = await captured(page, page.mainFrame(), options.mask ?? [], new Keeper(options.loaded, missing), missing, 0);
+  let taken: Promise<Buffer> | undefined = options.picture && Promise.resolve(options.picture);
+  const picture = (): Promise<Buffer> => (taken ??= page.screenshot({ timeout: 2_000, caret: "initial" }));
+  const html: string = await captured(page, page.mainFrame(), options.mask ?? [], new Keeper(options.loaded, missing), missing, 0, picture);
   options.missing?.push(...missing);
   return html;
 }

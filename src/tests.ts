@@ -1,6 +1,6 @@
 import type { Suite, TestCase } from "@playwright/test/reporter";
 import { readFileSync } from "node:fs";
-import { recordName } from "./narrator.js";
+import { recordName } from "./parts.js";
 
 /** Which tests of a run are proofs, and why one of them has nothing to show. */
 
@@ -28,9 +28,11 @@ function linesOf(file: string): string[] {
 
 /**
  * A test is a proof when it left a record, or, for one that never got that far, when it is written
- * with `proof`. `all` tells where the next test in the file begins.
+ * with `proof`. `all` tells where the next test in the file begins, and `recorded` which ones left a
+ * record in the run folder.
  */
-export function isProof(test: TestCase, all: TestCase[]): boolean {
+export function isProof(test: TestCase, all: TestCase[], recorded: ReadonlySet<TestCase> = new Set()): boolean {
+  if (recorded.has(test)) return true;
   if (test.results.some((result) => result.attachments.some((each) => each.name === recordName))) return true;
   const file: string = specFileOf(test);
   // Made by `variations()`.

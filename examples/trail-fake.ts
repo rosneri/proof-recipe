@@ -1,5 +1,8 @@
 import type { ReadTrail } from "../src/types";
 
+/** Says that these rows are made up, so the player labels them. */
+export const standIn = true;
+
 /** A stand-in trail source to see the lane in the player before you build the real one. */
 export const readTrail: ReadTrail = async (ask) =>
   ask.traceIds.map((traceId, step) => ({

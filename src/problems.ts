@@ -5,6 +5,11 @@ import type { AppProblem } from "./types.js";
 
 const most = 50;
 
+/** `url` as it is written for a reader of `page`. */
+export function addressOn(page: Page, url: string): string {
+  return bare(url, page);
+}
+
 /**
  * An address without anything that could be private: no parameters, no sign-in, no fragment. One on
  * the page's own host is written as its path.
@@ -29,7 +34,9 @@ export class Problems {
   /** A page is gone, so whatever the flow did next failed because of it. */
   crashed = false;
 
-  constructor(private readonly now: () => { at: number; step: number }) {}
+  constructor(/** `at` is the runner's clock, in milliseconds. */
+    private readonly now: () => { at: number; step: number },
+  ) {}
 
   private add(actor: string, kind: AppProblem["kind"], text: string): void {
     const { at, step } = this.now();

@@ -72,7 +72,10 @@ under [Setup](#setup). Inside this repo, import from `../../src/proof` instead.
 - **Failures say why.** Marked at their moment, in their step, in one plain sentence, with what the
   app itself did wrong beside it.
 - **One portable file.** `index.html` carries the videos inside. Send it, attach it, open it from disk.
-- **Several people in one flow.** Each actor records itself; the shown one is the main video.
+- **The right page.** Every person and every window is filmed. The video follows whoever acts, and a
+  check is shown over the page it looked at.
+- **Which version.** The player says which commit of your app was proved, and how that is known.
+- **Nothing is lost.** Each proof is saved as it is recorded, so a crash or Ctrl+C keeps what there was.
 - **Server lane (optional).** With a trail set up, the app's requests carry a W3C `traceparent`, so
   server work lands under the step that caused it.
 - **Diagrams for free.** A sequence diagram and a page map of every flow, drawn from the run.
@@ -89,13 +92,17 @@ out/20260103-0905-staging/
   index.html     the player: one portable file with the videos (base64), timeline and lane inside
   summary.md     the result first, then what is not proved and why, then every proof with what held; diagrams as Mermaid
   run.json       the run's data, for tools: every step, hint and check with its time and screenshot, and every page visited
-  shots/         one PNG of the shown page per step, hint and check
-  snaps/         the shown page as HTML at chosen moments (the failing check, by default)
+  shots/         a PNG of the page in use per step, hint and check
+  snaps/         that page as HTML at chosen moments (the failing check, by default)
   videos/        with PROOF_VIDEO=1 or `npm run export`: each flow as one video with its story drawn on
 ```
 
-`index.html` plays on its own: send it, attach it, open it from disk. For a run too large for
-one file, `PROOF_INLINE=0` keeps the `.webm` recordings and HTML captures beside it instead.
+`index.html` plays on its own: send it, attach it, open it from disk. When a run has more than 150 MB of
+recordings they stay beside it, and the run says so: share the whole folder then. `PROOF_INLINE=0`
+always keeps the recordings and HTML captures beside it.
+
+While a run is going, `index.html` is already there with the proofs that have ended, marked as not
+finished. If the run is killed, that is what you keep.
 
 ## How it works
 
@@ -105,27 +112,40 @@ one file, `PROOF_INLINE=0` keeps the `.webm` recordings and HTML captures beside
    `proof.check("…", expect(…))` ([what counts as a check](#checks-and-results)).
 2. **Holds make the video readable.** Each call waits until the previous one has been on screen
    500 ms (`PROOF_MIN_HOLD`), and the end holds 2 s. Clicks between calls run at full speed.
-3. **Actors record themselves.** `actors.open("member")` opens its own browser context with
-   `recordVideo` (sized to the viewport) and the saved sign-in from the setup project. The first
-   actor opened (or `test.use({ shown })`) is the main video; others become extra clips.
-4. **The video starts on a drawn page.** The shown actor's recording starts after its first
+3. **Every page is filmed.** `actors.open("member")` opens its own browser context with everything your
+   config's `use` says and the saved sign-in from the setup project. Each of its pages and windows has
+   its own recording, and so has Playwright's own `page`. The video begins with the first actor
+   opened (or `test.use({ shown })`) and then switches to whoever acts. A check shows the page it
+   looked at, and the picture of the other one when it looked at two; a check that compares only
+   values shows the page used last, and says so. In the player you can stay on one person's page.
+4. **The evidence is of its moment.** A check's time and picture are taken when it holds, and the time
+   to read it comes after. Both are within a tenth of a second of that moment (measured on pages that
+   show a clock; a window that is still opening can take a quarter of a second).
+5. **The video starts on a drawn page.** An actor's recording starts after their first
    `goto` has loaded and drawn, so sign-in setup and the first load are not in it. A first load that
    fails is recorded and the proof fails as before. A load of 5 s or more is named on the opening
-   card. Every event is stamped in seconds from that start (accurate to about one frame); what was
-   said before it sits at 0. For a proof about the load itself, set
+   card. Every event is stamped in seconds from that start; what was said before it sits at 0 and says so. For a proof about the load itself, set
    `test.use({ videoFrom: "opened" })`. This needs Playwright 1.59 or later.
-5. **Each step gets a trace id, when there is a lane to fill.** With a trail set (`PROOF_TRAIL`),
-   the app's own requests to `baseURL` carry a W3C `traceparent` header, with a new trace per step.
+6. **Each step gets a trace id, when there is a lane to fill.** With a trail set (`PROOF_TRAIL`),
+   the app's own requests to `baseURL` carry a W3C `traceparent` header, with a new trace per step
+   and one for what comes before the first.
    The browser adds that one header itself: cross-site checks, redirects and the cache work as they
    do without the tool. An API on another address is tagged when you list it with
    `test.use({ stampAlso: ["https://api.example.com"] })` and it accepts the header; if it doesn't,
    its requests go untagged and the lane says so.
-6. **A custom reporter assembles the run** in `onEnd` (videos are complete only after their
-   contexts close): optionally reads the server lane, inlines the recordings as base64, and
-   writes the player, `summary.md` and `run.json`.
-7. **The server lane is a plug-in.** Point `PROOF_TRAIL` at a module exporting
+7. **A custom reporter assembles the run.** Workers write straight into the run's own folder, so two
+   runs at once don't mix. At the end the reporter reads the server lane if there is one, puts the
+   recordings inside the page, and writes the player, `summary.md` and `run.json`.
+8. **The server lane is a plug-in.** Point `PROOF_TRAIL` at a module exporting
    `readTrail({ baseUrl, traceIds, from, until })`. Rows are placed by trace id, then by a sibling
-   row of the same request, then by time (shifted by the server's `Date` header offset).
+   row of the same request. A row with another proof's trace is left out. A row matched by nothing but
+   its time (shifted by the server's `Date` header) is set apart as "may belong to another proof". An
+   answer the flow gave itself (`route.fulfill`) is shown as such. A module whose rows are made up
+   exports `standIn = true`, and the player says that too.
+9. **The version is the app's, not this folder's.** Say it with `--commit` (or `PROOF_COMMIT`), or
+   where the app's folder is with `--app` (or `PROOF_APP`). Otherwise, for an app on this machine, it
+   is the commit of the folder the app runs in, with a note when that had uncommitted changes. When
+   none of these works the player says "not known".
 
 ## Use it as a package
 
@@ -141,10 +161,11 @@ pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn t
 - `capturePage(page, { mask })` gives the HTML capture on its own, for any Playwright page.
 - Have your own fixtures that open browser contexts (personas, signed-in users)? Use the core:
   `const told = narrator(testInfo, { origin })`, hand each context to `told.watch(name, context,
-  { shown })`, give the test `told.proof`, then `const failure = await told.settle()` and
-  `await told.hold()` before the contexts close and `await told.finish(shownName)` after. Attach each
-  recording as `<name>.webm`, and throw `failure` last if there is one: `settle` marks what broke and
-  finds forgotten `await`s and proofs that check nothing.
+  { shown, film: {} })` before its first page opens, give the test `told.proof`, then
+  `const failure = await told.settle()` and `await told.hold()` before the contexts close and
+  `await told.finish(shownName)` after. `film` records every page of the context; leave it out to
+  record yourself and attach each recording as `<name>.webm`. Throw `failure` last if there is one:
+  `settle` marks what broke and finds forgotten `await`s and proofs that check nothing.
 - The reporter is `proof-recipe/reporter`. To fill the server lane from code, subclass it:
   `export default class extends ProofReporter { constructor() { super({ trail: readTrail }); } }`.
 
@@ -172,7 +193,7 @@ Then:
    if any flow failed or never ran, after writing the player ([results](#checks-and-results)).
    A flow name that doesn't exist stops it, with the closest match.
 5. **Optional server lane.** Try it with the stand-in: `PROOF_TRAIL=examples/trail-fake.ts`.
-   For real rows either (a) build a staff-only, read-only, window-limited endpoint over your audit
+   Its rows are labelled as made up. For real rows either (a) build a staff-only, read-only, window-limited endpoint over your audit
    log (`examples/server-trail.ts`) and use `examples/trail-http.ts`, or (b) if you run
    OpenTelemetry/Sentry/Datadog, query spans by trace id there: they already read `traceparent`.
 6. **Tell your agent.** Paste `docs/agent-instructions.md` into AGENTS.md / CLAUDE.md.
@@ -296,12 +317,15 @@ npm run update -- path/to/player out/20260103-0905-local        # or update from
 npm run update -- path/to/player --remove "refund"              # take a proof out
 ```
 
-`path/to/player` is the folder with its `index.html` (or the file itself). A proof the player already
-has (same file, project and variation) is replaced where it stands, a new one is added at the end,
-and every other proof keeps its recording. The player says which proofs were recorded later, and at
-which commit. `summary.md` and `run.json` are rewritten to match; paragraphs you added above the
-line that says so in `summary.md` are kept. What was there before is moved to `replaced/`, not deleted. A skipped
-test, or one whose setup failed, changes nothing; one that ran and failed replaces the old proof.
+`path/to/player` is the folder with its `index.html` (or the file itself); a wrong path stops the command
+before anything is recorded. A proof the player already has (the same test: project, file and full
+title) is replaced where it stands when the new recording is newer, a new one is added at the end, and
+every other proof keeps its recording. The player's headline is then about the proofs just recorded. It
+counts the ones it kept apart, and each of those says when it was recorded and of which version. After you
+rename a test the player has both: they say that one may be the other, and `--remove` takes the old one out. `summary.md` and `run.json` are rewritten to match; paragraphs you added above the
+line that says so in `summary.md` are kept. The new files are all in place before the page changes, and what it no longer shows is moved to
+`replaced/`, not deleted. A proof that was skipped or never started this time keeps its earlier recording,
+and says so; one that ran and failed replaces the old proof. An update that fails fails the command.
 `--remove` takes a proof's title, flow file name, variation or `flow/variation`. With the package,
 set `PROOF_INTO` (or the reporter's `into` option), or call `updateProofs` from `proof-recipe`.
 
@@ -435,13 +459,12 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 - **Chromium and ffmpeg.** Recording needs the ffmpeg build that matches your Playwright
   version. With a preinstalled browser set `PROOF_CHROMIUM` (its path) and, if needed,
   `PLAYWRIGHT_BROWSERS_PATH`.
-- **`video` stays `off` in the config:** actors record their own contexts. Playwright's own `page`
-  fixture is not recorded; use `actors.open`.
+- **`video` stays `off` in the config:** the tool films every page itself.
 - **One worker.** Proofs run serially so holds and clocks are honest and shared test data doesn't
   race.
 - **Requests to other sites** are not tagged (only `baseURL`'s origin, and what `stampAlso` lists).
-- **Clock skew.** Time placement has the 1 s resolution of the `Date` header and a ±5 s window;
-  trace ids are exact, so prefer them.
+- **Clock skew.** A server on another machine is placed in time by its `Date` header, which has whole
+  seconds. Trace ids are exact, so prefer them.
 - **Sessions on other origins.** An app served from another origin (e.g. a dev server) keeps its
   own token; give its requests a trace by pointing it at the same `baseURL`.
 
@@ -450,15 +473,21 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | Path | What it is |
 | --- | --- |
 | `proof.config.ts` | Playwright config: projects per client, reporter, sign-in states |
-| `src/proof.ts` | The `test` with `proof` (step, hint, check, snapshot, track, note) and `actors` fixtures: holds, video zero, traceparent; `variations()` |
-| `src/reporter.ts` | Copies videos, reads the lane, writes `index.html`, `summary.md`, `run.json` |
+| `src/proof.ts` | The `test` with `proof` (step, hint, check, snapshot, track, note) and `actors` fixtures: `variations()` |
+| `src/narrator.ts` | What a flow says, and when: holds, steps, checks, the record of a proof |
+| `src/reel.ts`, `src/film.ts`, `src/looks.ts`, `src/drawn.ts` | Film every page, hear which one each call is about, and wait for a first page to draw |
+| `src/reel-view.ts` | Plays those recordings as one, in the player and the exported video |
+| `src/parts.ts`, `src/gather.ts` | A proof's files while it is recorded, and into the run folder |
+| `src/version.ts` | Which version of the app was proved |
+| `src/reporter.ts` | Keeps the run folder, reads the lane, writes `index.html`, `summary.md`, `run.json` |
 | `src/player.ts` | The self-contained HTML player |
 | `src/export.ts`, `src/webm.ts` | The video export: export layout, frame stepping, WebCodecs, WebM muxer |
-| `src/capture.ts`, `src/loaded.ts` | The page as one HTML file, from what the browser already loaded, with photos for what HTML can't hold |
+| `src/capture.ts`, `src/loaded.ts`, `src/crop.ts` | The page as one HTML file, from what the browser already loaded, with photos for what HTML can't hold |
 | `src/tag.ts` | Tags the app's requests for the server lane, without routing them |
 | `src/watch.ts`, `src/assertion.ts`, `src/spoken.ts` | See what a check tested, decide whether it held, and catch a forgotten `await` |
 | `src/result.ts`, `src/why.ts`, `src/tests.ts`, `src/problems.ts` | What a proof comes to, why in one sentence, which tests are proofs, and what the app did wrong meanwhile |
-| `src/place.ts` | Puts server rows under steps; server clock offset |
+| `src/place.ts` | Puts server rows under steps, or leaves them out; server clock offset |
+| `src/update.ts` | Puts chosen proofs into a player that is already there |
 | `src/diagram.ts` | Each flow's sequence diagram and page map: data, Mermaid and SVG |
 | `src/scenarios.ts` | Groups the variations of a claim and finds where they fork |
 | `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |

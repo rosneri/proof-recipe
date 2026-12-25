@@ -3,6 +3,39 @@
 A new version number means a new build on the `release` branch. Until 1.0.0, the middle number
 goes up when a proof's result, or what it writes, can change.
 
+## 0.5.0
+
+The evidence is of the right page, at the right moment, in the right step, and names the version.
+
+**What can change for you**
+
+- The video follows whoever acts. `shown` now only says whose page it begins with, and it fails the proof
+  when it names someone the flow never opens.
+- Recordings are made by the tool for every page and window. In `run.json` a proof has `clips` (whose
+  page, from when) and `cuts` (which one is on screen from when). `video` and `extraVideos` are still there.
+- In `run.json`, `step` in `trail` and `visits` is -1 for what came before the first step. It used to be 0.
+- The commit is the app's own. It used to be the commit of the folder the proofs are in. When the app's
+  can't be found it is "not known": pass `--commit`, or `--app` with the app's folder.
+- `--base-url` is shown as the place a run was against. It used to say "local".
+- Updating a player matches a proof by its project, file and full title only. After a rename both are
+  kept, and say so. The headline speaks for the proofs just recorded and counts the kept ones apart.
+- `prove --into` with a wrong path stops before recording, and an update that fails fails the command.
+- `proof.step`, `proof.check` and the others refuse a text that isn't one.
+- `exportFlow` takes a map of recordings. A single recording still works for a proof with one page.
+
+**New**
+
+- Checks show the page they looked at, a second page beside it when they looked at two, and what they tested.
+- Playwright's own `page` is filmed like any actor's, and an actor's browser gets everything your config's
+  `use` says, such as permissions and headers.
+- A check's picture and mark are within a tenth of a second of the moment it held.
+- Notes, pages and server rows from before the first step have their own place.
+- Server rows with another proof's trace are left out, rows matched only by time are set apart, and
+  made-up rows and answers the flow gave itself are labelled.
+- A crash, a kill or Ctrl+C keeps what was recorded. Two runs in the same minute don't mix.
+- Diagram arrows for server work lead to their moment.
+- A proof without a page (only the server is asked) has its timeline.
+
 ## 0.4.0
 
 Green means a check held, and every result says what it is.

@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { verdictOf, withoutRetries, type Ended } from "./result.js";
-import type { ProofEvent, ProofRecord, ProvenFlow, Verdict } from "./types.js";
+import type { ProofEvent, ProofRecord, ProvenFlow, RunStamp, Verdict } from "./types.js";
 import { whyOf } from "./why.js";
 
 function two(value: number): string {
@@ -17,6 +17,9 @@ export function flowName(specFile: string): string {
 }
 
 export interface Ending extends Omit<Ended, "events"> {
+  id?: string;
+  /** Where it ran, when that isn't where the run did. */
+  recorded?: RunStamp;
   flow: string;
   title: string;
   description?: string;
@@ -67,6 +70,7 @@ export function provenFlow(ending: Ending): ProvenFlow {
   const failed: ProofEvent | undefined = withoutRetries(record.events).find((event) => event.kind === "fail");
   const at: number | undefined = verdict === "proved" || verdict === "skipped" ? undefined : (failed?.at ?? record.events.at(-1)?.at);
   return {
+    ...(ending.id !== undefined && { id: ending.id }),
     flow: ending.flow,
     title: ending.title,
     ...(ending.description !== undefined && { description: ending.description }),
@@ -79,6 +83,8 @@ export function provenFlow(ending: Ending): ProvenFlow {
     ...(verdict !== "proved" && reasonOf(ending, verdict)),
     ...(ending.video !== undefined && { video: ending.video }),
     extraVideos: ending.extraVideos,
+    ...(record.clips && { clips: record.clips, cuts: record.cuts ?? [] }),
+    ...(record.zeroAt !== undefined && { zeroAt: record.zeroAt }),
     events: record.events,
     trail: [...(record.lane ?? [])],
     trailRead: false,
@@ -89,5 +95,6 @@ export function provenFlow(ending: Ending): ProvenFlow {
     ...(record.notCovered && { notCovered: record.notCovered }),
     ...(record.problems && { problems: record.problems }),
     ...(record.scenario && { scenario: record.scenario }),
+    ...(ending.recorded && { recorded: ending.recorded }),
   };
 }
