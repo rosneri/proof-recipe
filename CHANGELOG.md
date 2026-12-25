@@ -3,7 +3,7 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
-## Next
+## 4.0.0
 
 Easy to send, and compare.
 
@@ -13,17 +13,28 @@ Easy to send, and compare.
   browser can't make one it is a WebM as before, and the command says why.
 - `exportFlow()` returns `{ video, kind, length, why }`. Before, it returned the bytes of a WebM.
 - A failure is red in the video, as it is in the player. It was amber.
+- A run's folder has a name you can read: `out/2026-01-03-0905-local-checkout`. It was `out/20260103-0905-local`.
 
 **New**
 
+- Before and after: `prove --before last` (or a run's folder) shows each proof beside its recording on the version before, and says
+  which checks are new, gone, or came out another way. `update --keep-before` does it in a player you have. What is before doesn't count.
+- A mask you set since then can't cover the recording before, so its texts are searched for what the mask hides, and the player says so.
+- An update says the same of each proof it records again.
+- `proof-recipe runs` lists the runs on this machine, and `proof-recipe clean` removes old ones after showing which.
 - `proof-recipe export` takes a player someone sent you, whatever the file is called. `--max 10` keeps a video under 10 MB,
   and `--cut` keeps only the seconds around each check.
-
 - `proof-recipe pr` makes a clip and a short summary for a pull request, and `proof-recipe post <number>` posts them. A player that is
   not safe to send is refused, unless `--although-unsafe` says why it may be.
 
 **Better**
 
+- `export` of a player that is not safe to send says so and ends with 3.
+- `pr` also refuses a run that was cut off, because nobody searched it for the run's own secrets.
+- `runs`, `clean`, `export`, `pr` and `post` find the runs where the config says that they go, and take `--config`.
+- A link with a sign-in in it (`https://name:password@…`) is shown without it.
+- Recordings of any size can be exported. Above about 75 MB Chromium refused them.
+- In Compare, a step without a check is pictured after what was done in it, and not before.
 - A busy two-minute proof is exported in 45 seconds with 1.6 GB of memory, as 31 MB. It took 346 seconds, 7.4 GB and 163 MB.
 
 ## 3.0.0

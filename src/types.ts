@@ -53,6 +53,8 @@ export interface ProofEvent {
   why?: Why;
   /** On a fail: the flow broke here, outside any check. */
   outside?: true;
+  /** On a fail: `expect.soft` said it, so the flow went on. */
+  soft?: true;
   /** What was on the page and could not be kept in `html`, in words. */
   missing?: string[];
   /** On a check or fail: how much it matters, when the test said (none counts as "major"). */
@@ -248,6 +250,8 @@ export interface ProvenFlow {
   tries?: number;
   /** An earlier try of a proof that was tried again: shown beside it, never counted. */
   triedAgain?: true;
+  /** Together with `triedAgain`: the same proof on the version before, to compare with. */
+  before?: true;
   failedAt?: number;
   /** Why it is not proved, in one plain sentence. */
   error?: string;

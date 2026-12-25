@@ -10,6 +10,7 @@ import { named, noneNamed } from "./named.js";
 import { saidOf, verdicts } from "./result.js";
 import { shortVersionText, whereText } from "./version.js";
 import { megabytes } from "./contents.js";
+import { escaped } from "./page/plain.js";
 import { exportsOf, filmsOf, stillsOf } from "./media.js";
 import { readPlayer, type PlayerData } from "./player.js";
 import { playerPage } from "./update.js";
@@ -184,7 +185,20 @@ const flow = JSON.parse(document.getElementById("flow").textContent);
 const settings = JSON.parse(document.getElementById("settings").textContent);
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, value) => { const node = document.createElement(tag); if (className) node.className = className; if (value !== undefined) node.textContent = value; return node; };
-const video = reelOf(flow, async (file) => URL.createObjectURL(await (await fetch("/film/" + encodeURIComponent(file))).blob()), 1 / settings.sourceFps);
+/** A recording comes in parts, because Chromium takes no message of 100 MB. */
+async function filmOf(file) {
+  const parts = [];
+  for (let from = 0, whole = 1; from < whole; ) {
+    const answer = await fetch("/film/" + encodeURIComponent(file) + "?from=" + from);
+    if (!answer.ok) throw new Error("There is no recording " + file);
+    const part = await answer.blob();
+    parts.push(part);
+    whole = Number(answer.headers.get("x-whole"));
+    from += part.size || whole;
+  }
+  return new Blob(parts, { type: parts[0].type });
+}
+const video = reelOf(flow, async (file) => URL.createObjectURL(await filmOf(file)), 1 / settings.sourceFps);
 $("stage").prepend(video);
 const stage = $("stage");
 if (!settings.panel) document.body.classList.add("nopanel");
@@ -371,7 +385,7 @@ async function decoded(file) {
   if (!answer.ok || !window.VideoDecoder) return null;
   const { codec, frames } = await answer.json();
   if (!(await VideoDecoder.isConfigSupported({ codec })).supported) return null;
-  const bytes = new Uint8Array(await (await fetch("/film/" + encodeURIComponent(file))).arrayBuffer());
+  const bytes = new Uint8Array(await (await filmOf(file)).arrayBuffer());
   const come = [];
   let broken = null, wake = () => {}, fed = 0, now = null, ended = false;
   const decoder = new VideoDecoder({ output: (picture) => { come.push(picture); wake(); }, error: (error) => { broken = error; wake(); } });
@@ -581,7 +595,7 @@ export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?
   const { holds, moments } = clockOf(flow);
   const settings = { said: saidOf(flow), moments, holds, where: options.where, subject: options.subject, cut: options.cut ?? false, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>${flow.flow}</title>
+<html lang="en"><head><meta charset="utf-8"><title>${escaped(flow.flow)}</title>
 <style>${style}</style></head><body>
 <div id="card" hidden></div>
 <div class="stage" id="stage"><div class="whose" id="whose" hidden></div><div class="cap" id="cap" hidden></div></div>
@@ -633,11 +647,18 @@ function defaultBitrate(width: number, height: number, fps: number): number {
   return Math.round((width * height * fps * 2_000_000) / (1920 * 1080 * 25));
 }
 
+function blocksOf(width: number, height: number): number {
+  return Math.ceil(width / 16) * Math.ceil(height / 16);
+}
+
 /** H.264 as GitHub, Safari and QuickTime take it: the smallest level that holds the size. */
 function h264For(width: number, height: number, fps: number): string {
-  const blocks: number = Math.ceil(width / 16) * Math.ceil(height / 16);
+  const blocks: number = blocksOf(width, height);
   return blocks <= 8_192 && blocks * fps <= 245_760 ? "avc1.640028" : blocks <= 8_704 && blocks * fps <= 522_240 ? "avc1.64002a" : "avc1.640033";
 }
+
+/** The most bytes of a recording in one message to the browser. They travel as base64, a third longer. */
+const mostAtOnce = 32 * 1024 * 1024;
 
 /** A browser window with the export page of a flow in it, and the flow's recordings where the page looks for them. */
 async function staged(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMap<string, Uint8Array> | Uint8Array, options: ExportOptions): Promise<{ context: BrowserContext; width: number; height: number }> {
@@ -650,12 +671,13 @@ async function staged(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMa
   const context = await browser.newContext({ viewport: { width: Math.round(width / scale), height: layoutHeight }, deviceScaleFactor: scale });
   // localhost is a secure context, which WebCodecs needs.
   await context.route(`${origin}/**`, (route) => {
-    const path: string = new URL(route.request().url()).pathname;
+    const { pathname: path, searchParams } = new URL(route.request().url());
     const [, folder, name = ""] = /^\/(film|frames)\/(.*)$/.exec(path) ?? [];
     if (folder === undefined) return route.fulfill({ body: html, contentType: "text/html; charset=utf-8" });
     const film: Uint8Array | undefined = films.get(decodeURIComponent(name));
     if (film === undefined) return route.fulfill({ status: 404 });
-    if (folder === "film") return route.fulfill({ body: Buffer.from(film), contentType: name.endsWith(".webm") ? "video/webm" : name.endsWith(".jpg") ? "image/jpeg" : "image/png", headers: { "accept-ranges": "none" } });
+    const from = Number(searchParams.get("from") ?? 0);
+    if (folder === "film") return route.fulfill({ body: Buffer.from(film.subarray(from, from + mostAtOnce)), contentType: name.endsWith(".webm") ? "video/webm" : name.endsWith(".jpg") ? "image/jpeg" : "image/png", headers: { "accept-ranges": "none", "x-whole": String(film.length) } });
     const known = framesIn(film);
     return known ? route.fulfill({ body: JSON.stringify(known), contentType: "application/json" }) : route.fulfill({ status: 404 });
   });
@@ -739,7 +761,7 @@ export async function exportFlow(browser: Browser, flow: ProvenFlow, recordings:
     const made = await Promise.all(parts.map(make));
     const frames: EncodedFrame[] = made.flatMap((each) => each.frames);
     const length: number = times.length / fps;
-    if (!canMp4) return { video: webmOf({ codec: "V_VP9", width, height, fps }, frames), kind: "webm", length, why: "the browser that made it can't write MP4" };
+    if (!canMp4) return { video: webmOf({ codec: "V_VP9", width, height, fps }, frames), kind: "webm", length, why: blocksOf(width, height) > 36_864 ? `an MP4 can't be ${width}x${height}` : "the browser that made it can't write MP4" };
     const { description } = made[0]!;
     if (!description || made.some((each) => each.description?.data !== description.data)) throw new Error("The parts of the video don't fit each other.");
     const lastFor: number = length * 1000 - frames.at(-1)!.at;
@@ -780,6 +802,8 @@ export interface ExportRunOptions extends ExportOptions {
   failed?: boolean;
   /** The most bytes a video may take. One that takes more is made again, smaller. */
   most?: number;
+  /** Told about a video that takes more than `most` all the same. */
+  tooLarge?: (file: string) => void;
   /** Told when each flow is done, or why it isn't. */
   log?: (line: string) => void;
 }
@@ -863,7 +887,10 @@ export async function exportRun(browser: Browser, path: string, run: ProofRun, o
     written.push(name);
     options.log?.(`${flow.title}: ${name}, ${clockText(length)} long, ${megabytes(video.length)} (made in ${Math.round((Date.now() - started) / 1000)} s)`);
     if (why) options.log?.(`  It is a WebM, because ${why}. Safari and QuickTime may not play it.`);
-    if (video.length > mostOnGitHub) options.log?.(`  ${smaller(options)}`);
+    if (options.most && video.length > options.most) {
+      options.tooLarge?.(name);
+      options.log?.(`  It could not be made to take ${megabytes(options.most)} or less, because too much moves in it.${options.cut ? "" : " --cut keeps only the seconds around each check."}`);
+    } else if (video.length > mostOnGitHub) options.log?.(`  ${smaller(options)}`);
   }
   return written;
 }

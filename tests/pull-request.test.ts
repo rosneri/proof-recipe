@@ -86,6 +86,15 @@ describe("the summary for a pull request", () => {
     expect(text.indexOf(plain(first.title))).toBeGreaterThan(text.indexOf("<summary>1 more proof: 1 proved</summary>"));
   });
 
+  it("says when the run was cut off, or something else in it failed", () => {
+    const [good] = run.flows.filter((each) => each.verdict === "proved") as [ProvenFlow];
+    const all = { ...run, unfinished: { done: 2, of: 4 }, otherFailures: 1, flows: [good, { ...good, title: "Other", verdict: "failed" as const }] };
+    const text = commentOf(all, [{ flow: good }], { player: "here" });
+    expect(text).toContain("**This run did not finish: 2 of 4 tests had ended.**");
+    expect(text).toContain("**Not all of this run is here. In the player is one more proof: 1 failed.**");
+    expect(text).toContain("**1 other test failed in the same run.**");
+  });
+
   it("calls nobody and formats nothing that is in a proof's own words", () => {
     expect(plain("Ask @dana about #12: *now* <b>")).toBe("Ask @\u200bdana about #\u200b12: \\*now\\* \\<b\\>");
   });
@@ -111,6 +120,14 @@ describe("proof-recipe pr", () => {
     expect(readFileSync(join(player, "pull-request", "comment.md"), "utf8")).toContain("Sent all the same: A password of a test account");
   });
 
+  it("refuses a run that was cut off, which nobody searched", async () => {
+    const data = readPlayer(readFileSync(example, "utf8"));
+    writeFileSync(join(player, "index.html"), pageOf({ ...data, run: { ...data.run, unfinished: { done: 1, of: 2 }, flows: data.run.flows.map(({ searched: _, ...flow }) => flow) } }));
+    expect(await main(["pr", player, "--clips", "0"])).toBe(exits.unsafe);
+    expect(said).toContain("because it was cut off");
+    expect(existsSync(join(player, "pull-request"))).toBe(false);
+  });
+
   it("refuses proofs from before anyone looked for secrets in the same way", async () => {
     changed(({ carries: _, searched: __, ...flow }) => flow);
     expect(await main(["pr", player, "--clips", "0"])).toBe(exits.unsafe);
@@ -129,14 +146,63 @@ describe("proof-recipe pr", () => {
   });
 });
 
+describe("the folder for a pull request", () => {
+  const make = () => main(["pr", player, "--clips", "0", "--flow", "grace sees"]);
+  const folder = () => join(player, "pull-request");
+
+  it("is never taken from somebody else's files", async () => {
+    mkdirSync(folder());
+    writeFileSync(join(folder(), "notes.txt"), "mine");
+    expect(await make()).toBe(exits.mistake);
+    expect(said).toContain("there is something else in it");
+    expect(readFileSync(join(folder(), "notes.txt"), "utf8")).toBe("mine");
+  });
+
+  it("takes no name from its list that leads out of it", async () => {
+    await made();
+    writeFileSync(join(home, "diary.md"), "mine");
+    const list = join(folder(), "made.json");
+    const said_ = JSON.parse(readFileSync(list, "utf8")) as object;
+    for (const file of ["../../diary.md", "..", 3]) {
+      writeFileSync(list, JSON.stringify({ ...said_, clips: [{ file, picture: "a.png" }] }));
+      expect([await main(["post", "12", player]), await make()]).toEqual([exits.mistake, exits.mistake]);
+    }
+    writeFileSync(list, "{");
+    expect(await main(["post", "12", player])).toBe(exits.mistake);
+    expect(existsSync(join(home, "diary.md"))).toBe(true);
+  });
+
+  it("keeps a summary that somebody changed, and what was put beside it", async () => {
+    await make();
+    writeFileSync(join(folder(), "comment.md"), "my words");
+    writeFileSync(join(folder(), "notes.txt"), "mine");
+    expect(await make()).toBe(0);
+    expect(said).toContain("comment-yours.md");
+    expect(readFileSync(join(folder(), "comment-yours.md"), "utf8")).toBe("my words");
+    expect(readFileSync(join(folder(), "comment.md"), "utf8")).toMatch(/^### 1 proved/);
+    expect(existsSync(join(folder(), "notes.txt"))).toBe(true);
+  });
+});
+
 describe("proof-recipe post", () => {
+  it("says so when it is there already, or when gh is not signed in", async () => {
+    await made();
+    gh(`*issues/12/comments*) echo '${at}';;\n--version*) echo 'gh version 2.40.0';;`);
+    expect(await main(["post", "12", player])).toBe(0);
+    expect(await main(["post", "12", player])).toBe(exits.mistake);
+    expect(said).toContain(`This is on the pull request already: ${at}`);
+    gh(`*) echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4;;`);
+    expect(await main(["post", "13", player])).toBe(exits.mistake);
+    expect(said).toContain("is not signed in");
+  });
+
   it("attaches the clips with gh, and says where the comment is", async () => {
     await made();
     const asked = gh(`--version) echo "gh version 2.99.0 (2026-09-01)" ;;\n"pr comment"*) echo ${at} ;;`);
     expect(await main(["post", "12", player]), said).toBe(0);
     expect(said).toBe(`Posted: ${at}\n`);
     expect(asked()[1]).toMatch(/^pr comment 12 --body-file .*\.posting\.md --attach .*\/a\.mp4$/);
-    expect(await main(["post", "https://github.com/acme/shop/pull/12", player])).toBe(0);
+    expect(await main(["post", "https://github.com/acme/shop/pull/13", player])).toBe(0);
     expect(asked().at(-1)).toContain("--repo acme/shop");
   });
 

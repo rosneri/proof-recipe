@@ -46,6 +46,7 @@ jq -r '.flows[] | select(.triedAgain | not) | select(.verdict != "proved") | "\(
 | `project` | The Playwright project |
 | `verdict` | What it came to: see below |
 | `tries`, `triedAgain` | Which try this is. An earlier try stands after the last one, has `triedAgain` and is never counted |
+| `before` | It is the same proof on the version before, to compare with. It also has `triedAgain`, so it is never counted |
 | `failedAt` | When it failed, in seconds on the recording |
 | `error`, `errorFull` | Why it is not proved, in one sentence, and the whole error |
 | `notCovered` | What the flow says it does not show |
@@ -91,6 +92,7 @@ jq -r '.flows[] | select(.triedAgain | not) | select(.verdict != "proved") | "\(
 | `still` | The recording doesn't show this moment, and the picture does |
 | `missing` | What was on the page and could not be kept in `html` |
 | `tested` | What a check tested, in words |
+| `soft` | On a fail: `expect.soft` said it, so the flow went on |
 | `severity` | `critical`, `major` or `minor`. Left out it counts as major |
 | `why` | Why it failed: a `Why` |
 | `outside` | It broke here, outside any check |

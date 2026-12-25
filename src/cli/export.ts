@@ -3,11 +3,14 @@ import { dirname, relative, resolve } from "node:path";
 import type { Browser } from "@playwright/test";
 import { openBrowser } from "../browser.js";
 import { exportRun } from "../export.js";
+import { contentsOf, isUnsafe, unsearched } from "../contents.js";
+import { named } from "../named.js";
 import { exits, Mistake } from "../mistake.js";
+import { counted } from "../result.js";
 import type { ProofRun } from "../types.js";
-import { playerPage, runIn } from "../update.js";
+import { lookedOver, playerPage } from "../update.js";
 import { readArgs, type Command } from "./args.js";
-import { newestRun, runsFolder } from "./runs.js";
+import { configFlag, newestRun, runsFolder } from "./runs.js";
 
 export const exportCommand: Command = {
   name: "export",
@@ -20,6 +23,7 @@ export const exportCommand: Command = {
     { name: "max", takes: "<MB>", says: "The most megabytes a video may take, such as 10 for GitHub: one that takes more is made less sharp" },
     { name: "size", takes: "<width>x<height>", says: "The size of the video; 1920x1080 when left out" },
     { name: "fps", takes: "<number>", says: "Pictures a second, 1 to 60; 25 when left out" },
+    configFlag,
     { name: "no-panel", says: "Leave the steps at the side out" },
     { name: "no-hold", says: "Don't stand still at checks and clicks" },
     { name: "no-slow", says: "The old name of --no-hold", old: true },
@@ -60,9 +64,14 @@ export async function exportPlayer(typed: string[]): Promise<number> {
   const size = sizeOf(flags.get("size")?.[0] ?? "1920x1080");
   const fps: number = fpsOf(flags.get("fps")?.[0] ?? "25");
   const most: number | undefined = flags.has("max") ? mostOf(flags.get("max")![0]!) : undefined;
-  const player: string | undefined = names[0] === undefined ? newestRun() : playerPage(names[0]);
-  if (player === undefined) throw new Mistake(`There is no run in ${relative(process.cwd(), runsFolder()) || "."} yet. Say which player: proof-recipe export path/to/player`);
-  const run: ProofRun = runIn(player);
+  const config: string | undefined = flags.get("config")?.at(-1);
+  const player: string | undefined = names[0] === undefined ? newestRun(config) : playerPage(names[0]);
+  if (player === undefined) throw new Mistake(`There is no run in ${relative(process.cwd(), runsFolder(config)) || "."} yet. Say which player: proof-recipe export path/to/player`);
+  const run: ProofRun = lookedOver(player);
+  const wanted = flags.has("flow") ? named(counted(run.flows), flags.get("flow")![0]!) : counted(run.flows);
+  // A video shows what its recording shows.
+  const unsafe: boolean = isUnsafe({ flows: wanted });
+  const large: string[] = [];
 
   const browser: Browser = await browserForVideos();
   try {
@@ -71,6 +80,7 @@ export async function exportPlayer(typed: string[]): Promise<number> {
       failed: flags.has("failed"),
       ...(most !== undefined && { most }),
       cut: flags.has("cut"),
+      tooLarge: (file) => large.push(file),
       panel: !flags.has("no-panel"),
       hold: !flags.has("no-hold") && !flags.has("no-slow"),
       ...size,
@@ -82,7 +92,9 @@ export async function exportPlayer(typed: string[]): Promise<number> {
       return flags.has("failed") ? exits.proved : exits.mistake;
     }
     process.stdout.write(`Exported ${written.length} video${written.length === 1 ? "" : "s"} to ${dirname(resolve(statSync(player).isFile() ? dirname(player) : player, written[0]!))}\n`);
-    return exits.proved;
+    if (unsearched(wanted).length > 0) process.stdout.write(`! ${run.unfinished ? "The run was cut off, so nobody" : "Nobody"} searched it for the run's own secrets. Watch the ${written.length === 1 ? "video" : "videos"} before you send ${written.length === 1 ? "it" : "them"}.\n`);
+    if (unsafe) process.stdout.write(`✕ Not safe to send: a secret of the run is in the player, and the ${written.length === 1 ? "video" : "videos"} may show it. ${contentsOf({ ...run, flows: wanted }).bad.join(" ")}\n`);
+    return unsafe ? exits.unsafe : large.length > 0 ? exits.mistake : exits.proved;
   } finally {
     await browser.close();
   }

@@ -19,6 +19,7 @@ export const variables: Record<string, string> = {
   PROOF_COMMIT: "The version of the app, when the tool can't find it out.",
   PROOF_APP: "The app's folder on this machine, to read its version from.",
   PROOF_HARMLESS: "Secrets found that are harmless, by the names the search gives them, one a line.",
+  PROOF_BEFORE: "An earlier run or player to compare each proof with, or `last` for the newest run.",
   PROOF_INTO: "A player to put the new proofs into.",
   PROOF_INLINE: "`0` keeps the recordings beside the page instead of inside it.",
   PROOF_VIDEO: "`1` also exports each proof as a video.",

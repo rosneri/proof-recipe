@@ -8,6 +8,9 @@ import { Mistake } from "../mistake.js";
 
 const configs: string[] = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((kind) => `proof.config.${kind}`);
 const flowFile = /\.proof\.[cm]?[jt]sx?$/;
+/** Not a mistake for a command that does without. */
+export class NoConfig extends Mistake {}
+
 /** Where no config is looked for. */
 const notOurs = /^(node_modules|out|dist|build|test-results|playwright-report|videos|.*\.replaced|\..*)$/;
 
@@ -60,7 +63,7 @@ export function configFrom(from: string, names: string[] = []): string {
     inRepo &&= !existsSync(join(folder, ".git"));
     looksUnder = inRepo;
   }
-  throw new Mistake("There is no proof.config.ts here. Make a proof folder first: npx proof-recipe init");
+  throw new NoConfig("There is no proof.config.ts here. Make a proof folder first: npx proof-recipe init");
 }
 
 function isInRepo(folder: string): boolean {

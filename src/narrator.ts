@@ -729,7 +729,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     if (!failure) return mark("check", text, moment, more);
     const { error, soft } = failure;
     for (const each of soft.length > 0 ? soft : [error]) remember(each);
-    await mark("fail", text, moment, { ...more, why: whyOf(error) });
+    await mark("fail", text, moment, { ...more, ...(soft.length > 0 && { soft: true as const }), why: whyOf(error) });
     if (soft.length === 0) throw error;
   }
 

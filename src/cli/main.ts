@@ -1,6 +1,7 @@
 import { didYouMean, exits, Mistake } from "../mistake.js";
 import { madeWith } from "../made.js";
 import { helpOf, type Command } from "./args.js";
+import { clean, cleanCommand, runs, runsCommand } from "./clean.js";
 import { exportCommand, exportPlayer } from "./export.js";
 import { init, initCommand } from "./init.js";
 import { search, searchCommand, update, updateCommand } from "./players.js";
@@ -17,6 +18,8 @@ const all: { command: Command; run: Run }[] = [
   { command: prCommand, run: pr },
   { command: postCommand, run: post },
   { command: searchCommand, run: search },
+  { command: runsCommand, run: runs },
+  { command: cleanCommand, run: clean },
 ];
 
 export const commands: Command[] = all.map((each) => each.command);

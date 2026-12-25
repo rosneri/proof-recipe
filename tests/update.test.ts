@@ -169,6 +169,61 @@ describe("updating chosen proofs of a player", () => {
     expect(merge.player.run.flows.map((each) => each.events[0]?.text)).toEqual(["bbb", "bbb first", "it works"]);
   });
 
+  it("puts the recordings of the version before beside its own, which don't count", () => {
+    const before = folder(run([flow("pay", "card", "pay-web-1", "it worked")], "aaa"), "old");
+    const now = run([flow("pay", "card", "pay-web-1"), flow("refund", undefined, "refund-web-2")], "bbb");
+    const target = folder(now, "new");
+    const update = updateProofs(target, { before, fresh: true });
+    const { run: after, media } = readPlayer(readFileSync(update.index, "utf8"));
+    expect([update.compared, update.alone, update.headline]).toEqual([["pay claim › card"], ["refund claim"], "2 proved"]);
+    expect(update.changes.get("pay claim › card")).toEqual(["Proved before and now", "new: it works", "gone: it worked"]);
+    expect(after.commit).toBe("bbb");
+    expect(after.flows.map((each) => [each.events[0]?.text, each.before ?? false, each.recorded?.commit])).toEqual([["it works", false, undefined], ["it worked", true, "aaa"], ["it works", false, undefined]]);
+    // Both runs call their files the same.
+    expect([shot(target, after, 0), shot(target, after, 1)]).toEqual(["new", "old"]);
+    expect(media.map((each) => Buffer.from(each.base64, "base64").toString()).sort()).toEqual(["new", "new", "old"]);
+    expect(existsSync(`${target}.replaced`)).toBe(false);
+    expect(readFileSync(join(target, "summary.md"), "utf8")).toContain("Proved before and now (before: commit aaa, local): new: it works. gone: it worked");
+    expect(() => updateProofs(target, { before: folder(now, "new") })).toThrow(/same recordings/);
+  });
+
+  it("keeps what it replaces to compare with when asked, and goes on comparing with that", () => {
+    const pay = (commit: string, text: string): string => folder(run([flow("pay", undefined, "pay-web-1", text)], commit), text);
+    const target = pay("aaa", "first");
+    const texts = (): string[] => readPlayer(readFileSync(join(target, "index.html"), "utf8")).run.flows.map((each) => each.events[0]!.text);
+    expect(updateProofs(target, { from: pay("bbb", "second"), keepBefore: true }).compared).toEqual(["pay claim"]);
+    expect(texts()).toEqual(["second", "first"]);
+    updateProofs(target, { from: pay("ccc", "third") });
+    expect(texts()).toEqual(["third", "first"]);
+    updateProofs(target, { from: pay("ddd", "fourth"), keepBefore: true });
+    expect(texts()).toEqual(["fourth", "third"]);
+    const { run: after } = readPlayer(readFileSync(join(target, "index.html"), "utf8"));
+    expect([shot(target, after, 0), shot(target, after, 1)]).toEqual(["fourth", "third"]);
+    expect(after.flows[1]!.recorded?.commit).toBe("ccc");
+  });
+
+  it("keeps the one from before when the same run is given twice, or brings one of its own", () => {
+    const pay = (commit: string, text: string, startedAt: string): string => folder({ ...run([flow("pay", undefined, "pay-web-1", text)], commit), startedAt }, text);
+    const target = pay("aaa", "first", "2026-01-01T10:00:00.000Z");
+    const next = pay("bbb", "second", "2026-01-02T10:00:00.000Z");
+    const texts = (): string[] => readPlayer(readFileSync(join(target, "index.html"), "utf8")).run.flows.map((each) => each.events[0]!.text);
+    updateProofs(target, { from: next, keepBefore: true });
+    const again = updateProofs(target, { from: next, keepBefore: true });
+    expect(texts()).toEqual(["second", "first"]);
+    expect(again.changes.get("pay claim")).toEqual(["Proved before and now", "new: second", "gone: first"]);
+
+    const third = pay("ccc", "third", "2026-01-03T10:00:00.000Z");
+    updateProofs(third, { before: pay("zzz", "other", "2025-12-01T10:00:00.000Z"), fresh: true });
+    updateProofs(target, { from: third });
+    expect(texts()).toEqual(["third", "first"]);
+    updateProofs(target, { from: next, keepBefore: true });
+    expect(texts()).toEqual(["third", "first"]);
+    const fourth = pay("ddd", "fourth", "2026-01-04T10:00:00.000Z");
+    updateProofs(fourth, { before: pay("zzz", "other", "2025-12-01T10:00:00.000Z"), fresh: true });
+    updateProofs(target, { from: fourth, keepBefore: true });
+    expect(texts()).toEqual(["fourth", "third"]);
+  });
+
   it("refuses a player that names a file outside its folder", () => {
     const evil = run([{ ...flow("pay", undefined, "x"), video: "../../.ssh/id.webm" }], "bbb");
     const from: string = mkdtempSync(join(tmpdir(), "proof-evil-"));

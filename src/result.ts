@@ -65,9 +65,10 @@ export function isKept(flow: ProvenFlow, run: Pick<ProofRun, "startedAt">): bool
 
 /** What the newest run came to and, apart from it, the proofs kept from earlier ones. */
 export function headlinesOf(run: Pick<ProofRun, "flows" | "startedAt">): { now: string; kept?: string } {
-  const fresh: ProvenFlow[] = run.flows.filter((flow) => !isKept(flow, run));
-  if (fresh.length === 0 || fresh.length === run.flows.length) return { now: headlineOf(run.flows) };
-  return { now: headlineOf(fresh), kept: headlineOf(run.flows.filter((flow) => isKept(flow, run))) };
+  const all: ProvenFlow[] = counted(run.flows);
+  const fresh: ProvenFlow[] = all.filter((flow) => !isKept(flow, run));
+  if (fresh.length === 0 || fresh.length === all.length) return { now: headlineOf(all) };
+  return { now: headlineOf(fresh), kept: headlineOf(all.filter((flow) => isKept(flow, run))) };
 }
 
 export function runFails(flows: ProvenFlow[]): boolean {

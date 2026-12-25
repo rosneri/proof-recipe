@@ -150,6 +150,7 @@ ${reelStyle}
 .view{overflow-x:auto;padding:12px}.view svg{display:block;max-width:none}
 .seek{cursor:pointer}.seek:hover text{text-decoration:underline}
 
+.changed-said{font-weight:600;margin:0 0 8px}.said.changed{border-color:var(--now);border-style:dashed}.said b{margin-inline-start:auto;padding:0 6px;border-radius:999px;background:var(--now);color:var(--on-now);font-size:12px;white-space:nowrap}
 .compare{overflow-x:auto;display:flex;flex-direction:column;gap:10px}
 .compare .row{display:grid;grid-template-columns:repeat(var(--columns),minmax(230px,1fr));gap:10px;align-items:start}
 .compare .steps{grid-template-rows:auto auto auto;row-gap:0}.compare .steps .cell{display:grid;grid-row:span 3;grid-template-rows:subgrid;gap:0;row-gap:5px}.st{align-self:stretch}

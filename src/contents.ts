@@ -1,3 +1,4 @@
+import { beforeOf } from "./changes.js";
 import type { Found, ProofRun, ProvenFlow } from "./types.js";
 
 /** What someone gets when a player is sent to them, in the words the player and the terminal use. */
@@ -32,7 +33,7 @@ function names(list: string[], most = 8): string {
 }
 
 function places(flow: ProvenFlow, found: Found): string {
-  return `${found.name} is in “${flow.title}”: ${names(found.where, 3)}`;
+  return `${found.name} is in “${flow.title}”${flow.before ? " as it was before" : ""}: ${names(found.where, 3)}`;
 }
 
 /** What was found, once for each thing, however many proofs hold it. */
@@ -59,6 +60,16 @@ function masked(flows: ProvenFlow[], hid: string[]): string {
   return `Masked: ${names(told)}.`;
 }
 
+/** Masks of the proofs that have a recording from before. It may be of another selector under the same name, so none is taken to have covered that. */
+function notCovering(flows: ProvenFlow[]): string[] {
+  return [...new Set(flows.flatMap((flow) => (flow.triedAgain || beforeOf(flows, flow) === undefined ? [] : (flow.carries?.masks ?? []))))];
+}
+
+/** Recordings nobody searched for the secrets of their own run, as when it was cut off. */
+export function unsearched(flows: ProvenFlow[]): ProvenFlow[] {
+  return flows.filter((flow) => !flow.old && (!flow.triedAgain || flow.before) && flow.events.length > 0 && flow.searched !== "known");
+}
+
 /** Whether a known secret is in the player that nobody has called harmless. */
 export function isUnsafe(run: Pick<ProofRun, "flows">): boolean {
   return run.flows.some((flow) => (flow.found ?? []).some((each) => !each.harmless));
@@ -82,12 +93,15 @@ export function contentsOf(run: ProofRun): Contents {
   const notSearched: string[] = all(flows, (flow) => flow.carries?.notSearched);
   const safe: string[] = all(flows, (flow) => flow.carries?.safeParams);
   const dark: ProvenFlow[] = flows.filter((flow) => (flow.clips?.length ?? 0) > 0 && flow.clips!.every((clip) => clip.file === undefined));
+  const bare: string[] = notCovering(flows);
   const bad: string[] = told(flows, (flow) => flow.found);
-  const unknown: number = flows.filter((flow) => !flow.triedAgain && flow.events.length > 0 && flow.searched !== "known").length;
+  const unknown: number = flows.filter((flow) => (!flow.triedAgain || flow.before) && flow.events.length > 0 && flow.searched !== "known").length;
   const looked: string = run.unfinished && flows.every((flow) => flow.searched === undefined)
     ? "Not searched for secrets, because the run had not finished."
-    : unknown === 0
-      ? `No ${harmless.size > 0 ? "other " : ""}known secrets found in the text${recordings === 0 && pictures === 0 ? "" : ", or on the pages at each step and check. What the recordings show in between is not searched"}.`
+    : run.unfinished && unknown > 0
+      ? "Not searched for the run's own secrets, because it had not finished. The text was only searched for what is shaped like a token."
+      : unknown === 0
+      ? `No ${harmless.size > 0 ? "other " : ""}known secrets found in the text${recordings === 0 && pictures === 0 ? "" : ", or on the pages at each step and check. What the recordings show in between is not searched"}.${flows.some((flow) => flow.before) ? " The recordings from before were searched by their own run, for what it knew." : ""}`
       : `Pictures and recordings are not searched. ${unknown === flows.length ? "The" : `For ${many(unknown, "proof")}, the`} run's own secrets were not known here, so the text was only searched for what is shaped like a token.`;
   return {
     size: [
@@ -99,6 +113,7 @@ export function contentsOf(run: ProofRun): Contents {
     ].join(", "),
     bad,
     warnings: [
+      ...(bare.length > 0 ? [`The recordings from before are as they were made. What is masked now may show there: ${names(bare)}. Look at Before before you send this.`] : []),
       ...(dark.length > 0 ? [`No recording of ${dark.length === 1 ? `“${dark[0]!.title}”` : many(dark.length, "proof")}: ${dark[0]!.clips![0]!.missing ?? "it was not filmed."}`] : []),
       ...(sessions.length > 0 && signedIn.length === 0 && masks.length === 0 ? ["Someone may have been signed in, and no masks are set. Look at what the pages show before you send it."] : []),
       ...(signedIn.length > 0 && masks.length === 0 ? ["Signed in, and no masks set. Look at what the pages show before you send it."] : []),
@@ -122,10 +137,11 @@ export function contentsOf(run: ProofRun): Contents {
 /** The same for the terminal. */
 export function contentsText(run: ProofRun): string {
   const { size, bad, warnings, facts } = contentsOf(run);
+  const { flows } = run;
   return [
     `What the file carries: ${size}.`,
     ...facts.map((each) => `  ${each}`),
     ...warnings.map((each) => `  ! ${each}`),
-    ...(bad.length > 0 ? ["✕ Not safe to send:", ...bad.map((each) => `  ✕ ${each}`), "  Mask it, or if it is harmless say so by its name: --harmless '<name>'."] : []),
+    ...(bad.length > 0 ? ["✕ Not safe to send:", ...bad.map((each) => `  ✕ ${each}`), flows.every((flow) => flow.before || !(flow.found ?? []).some((each) => !each.harmless)) ? "  It is in what stands there as before. Compare with a recording that was made with the mask, or leave the comparison out." : "  Mask it, or if it is harmless say so by its name: --harmless '<name>'."] : []),
   ].join("\n");
 }

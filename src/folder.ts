@@ -7,9 +7,17 @@ function two(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-export function runFolderName(startedAt: Date, against: string): string {
-  const day = `${startedAt.getFullYear()}${two(startedAt.getMonth() + 1)}${two(startedAt.getDate())}`;
-  return `${day}-${two(startedAt.getHours())}${two(startedAt.getMinutes())}-${against}`;
+/** "2026-01-03-0905-staging-checkout": in order of time, and said what of. */
+export function runFolderName(startedAt: Date, against: string, about: string): string {
+  const day = `${startedAt.getFullYear()}-${two(startedAt.getMonth() + 1)}-${two(startedAt.getDate())}`;
+  return `${day}-${two(startedAt.getHours())}${two(startedAt.getMinutes())}-${against}${about === "" ? "" : `-${about}`}`;
+}
+
+/** What a run is of, for the name of its folder: its title, its one flow, or how many there are. */
+export function aboutRun(title: string | undefined, flows: string[]): string {
+  if (title !== undefined) return title.toLowerCase().slice(0, 50);
+  const all: string[] = [...new Set(flows)];
+  return all.length === 1 ? all[0]! : all.length === 0 ? "" : `${all.length}-flows`;
 }
 
 export function flowName(specFile: string): string {

@@ -1,17 +1,18 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { clockOf } from "../src/clock.js";
 import { exportPageOf, recordingOf } from "../src/export.js";
 import type { ProofEvent, ProofRun, ProvenFlow } from "../src/types.js";
 import { planted } from "./faults.js";
+import { newestIn } from "../src/runs.js";
 
 /**
  * What the player and the export must do with the self-test's proofs, one check for each thing that
  * once broke without anyone noticing. `npm run planted` breaks each on purpose to see them fail.
  */
 const out: string = fileURLToPath(new URL("../out/", import.meta.url));
-const latest: string | undefined = process.env.PROOF_CHECKED ?? readdirSync(out).sort().at(-1);
+const latest: string | undefined = process.env.PROOF_CHECKED ?? newestIn(out);
 if (!latest || !existsSync(`${out}${latest}/index.html`)) throw new Error("No player in out/: run the selftest first.");
 const folder = `${out}${latest}`;
 const run = JSON.parse(readFileSync(`${folder}/run.json`, "utf8")) as ProofRun;

@@ -1,6 +1,6 @@
 {
   "name": "proof-recipe",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
   "license": "MIT",
   "description": "Prove a user flow end to end: drive it with Playwright, record the video, and get a self-contained player with the test's steps (and optionally the server's work) beside the recording.",

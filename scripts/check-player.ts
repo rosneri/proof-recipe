@@ -1,16 +1,17 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { clockOf } from "../src/clock.js";
 import { exportPageOf, recordingOf } from "../src/export.js";
 import type { ProofRun } from "../src/types.js";
 import { fileURLToPath } from "node:url";
+import { newestIn } from "../src/runs.js";
 
 /**
  * Opens the player the selftest just wrote and checks what a viewer sees: the page as HTML shows
  * only while stopped on its mark, never while the video plays or after stepping away from it.
  */
 const out: string = fileURLToPath(new URL("../out/", import.meta.url));
-const run: string | undefined = readdirSync(out).sort().at(-1);
+const run: string | undefined = newestIn(out);
 if (!run || !existsSync(`${out}${run}/index.html`)) throw new Error("No player in out/: run the selftest first.");
 
 const chromiumPath: string | undefined = process.env.PROOF_CHROMIUM;

@@ -7,10 +7,10 @@ import { readArgs, type Command } from "./args.js";
 
 export const updateCommand: Command = {
   name: "update",
-  usage: "<player> [<run>] [--remove <proof>]…",
+  usage: "<player> [<run>] [options]",
   says: "Puts the proofs of a run into a player you have, or takes proofs out of it. The rest stays as it is.",
-  flags: [{ name: "remove", takes: "<proof>", many: true, says: "Take this proof out: its title, flow, variation or flow/variation; can be given again" }],
-  examples: ["proof-recipe update path/to/player proof/out/20260103-0905-local", 'proof-recipe update path/to/player --remove "pay with a card"'],
+  flags: [{ name: "keep-before", says: "Keep the recordings that are replaced beside the new ones as before, to compare with" }, { name: "remove", takes: "<proof>", many: true, says: "Take this proof out: its title, flow, variation or flow/variation; can be given again" }],
+  examples: ["proof-recipe update path/to/player proof/out/2026-01-03-0905-local-checkout", 'proof-recipe update path/to/player --remove "pay with a card"'],
 };
 
 export const searchCommand: Command = {
@@ -25,7 +25,7 @@ export function update(typed: string[]): number {
   const { names, flags } = readArgs(typed, updateCommand);
   const [target, from, ...more] = names;
   if (target === undefined || more.length > 0) throw new Mistake(`Say which player, and which run to take proofs from: proof-recipe update ${updateCommand.usage}`);
-  const done = updateProofs(target, { ...(from !== undefined && { from }), ...(flags.has("remove") && { remove: flags.get("remove")! }) });
+  const done = updateProofs(target, { ...(from !== undefined && { from }), ...(flags.has("keep-before") && { keepBefore: true }), ...(flags.has("remove") && { remove: flags.get("remove")! }) });
   process.stdout.write(describeUpdate(done));
   return done.unsafe ? exits.unsafe : exits.proved;
 }

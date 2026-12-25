@@ -1,16 +1,17 @@
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { contentsText, isUnsafe } from "./contents.js";
 import { madeWith } from "./made.js";
 import { Mistake } from "./mistake.js";
 import { nameOf, noneNamed, isNamed } from "./named.js";
-import { exportsOf, filmsOf, stillsOf, picturesOf, sizeOf, writeWhole } from "./media.js";
+import { exportsOf, filmsOf, mostInlined, stillsOf, picturesOf, sizeOf, writeWhole } from "./media.js";
 import { broughtUp } from "./older.js";
 import { pageOf, readPlayer, type PlayerData } from "./player.js";
 import { dataOf, type InlinedPicture } from "./pictures.js";
 import { withForks } from "./scenarios.js";
 import { isAlive } from "./alive.js";
-import { headlinesOf, stampOf } from "./result.js";
+import { beforeOf, changesOf } from "./changes.js";
+import { counted, headlinesOf, stampOf } from "./result.js";
 import { notesEnd, summaryOf } from "./summary.js";
 import { findShaped, placesOf, readable } from "./search.js";
 import { runFormat, type Found, type ProofRun, type ProvenFlow, type RunStamp } from "./types.js";
@@ -19,6 +20,10 @@ import { runFormat, type Found, type ProofRun, type ProvenFlow, type RunStamp } 
 
 export interface Merge {
   player: PlayerData;
+  /** What is different in each proof that was recorded again, or got the recording it is compared with. */
+  changes: Map<string, string[]>;
+  /** Proofs that have an earlier recording beside them now, to compare with. */
+  compared: string[];
   /** Titles of the proofs that were recorded again, added, taken out, and left alone. */
   replaced: string[];
   added: string[];
@@ -103,6 +108,19 @@ function freeName(file: string, taken: Set<string>): string {
   }
 }
 
+/** The proof as it was, to be shown beside what it is now. Its own earlier tries stay behind. */
+function asBefore({ flow }: Proof): Proof {
+  const { note: _, ...rest } = flow;
+  return { flow: { ...rest, triedAgain: true, before: true }, tries: [] };
+}
+
+const isBefore = (each: Proof): boolean => each.flow.before === true;
+
+/** Whether the player has this very recording already, as when an update is given twice. */
+function isSameRecording(a: RunStamp, b: RunStamp): boolean {
+  return a.startedAt === b.startedAt && a.baseUrl === b.baseUrl && a.commit === b.commit;
+}
+
 /** Forks are worked out again, since a changed variation can move where its group splits. */
 function reforked(flows: ProvenFlow[]): ProvenFlow[] {
   return withForks(
@@ -129,9 +147,10 @@ function without<K extends keyof ProvenFlow>(flow: ProvenFlow, key: K): ProvenFl
 /**
  * Puts `incoming`'s proofs into `base`: a proof both have is replaced where it stands by the newer
  * recording, a new one is added at the end, and `remove` takes proofs out by name. Nothing else
- * changes. `onDisk` names files the player's folder already has.
+ * changes. `onDisk` names files the player's folder already has. With `as` "before", `incoming`'s proofs
+ * are what `base`'s are compared with, and with "now" the ones they replace are.
  */
-export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, remove: string[] = [], onDisk: (file: string) => boolean = () => false): Merge {
+export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, remove: string[] = [], onDisk: (file: string) => boolean = () => false, as?: "before" | "now"): Merge {
   let proofs: Proof[] = proofsOf(base);
   const removed: string[] = [];
   const dropped: ProvenFlow[] = [];
@@ -171,21 +190,44 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
   const ignored: string[] = [];
   const older: string[] = [];
   const entered: Proof[] = [];
+  const changes = new Map<string, string[]>();
+  const compared: string[] = [];
   const kept = [...proofs];
   for (const each of arriving) {
     const fresh: Proof = renamedProof(each, renamed, newStamp ?? baseStamp);
     const at: number = proofs.findIndex((old) => isSame(old.flow, each.flow));
     const before: Proof | undefined = proofs[at];
-    if (before && !ran(each.flow) && ran(before.flow)) {
+    if (as === "before") {
+      if (!before || !ran(each.flow)) continue;
+      const earlier: Proof = asBefore(fresh);
+      if ((before.flow.recorded ?? baseStamp).startedAt === earlier.flow.recorded!.startedAt) throw new Mistake("The proofs to compare with are the same recordings. Give the run that was made on the version before.");
+      dropped.push(...allFlows(before.tries.filter(isBefore)));
+      proofs[at] = { ...before, tries: [...before.tries.filter((one) => !isBefore(one)), earlier] };
+      entered.push(earlier);
+      compared.push(nameOf(before.flow));
+      changes.set(nameOf(before.flow), [changesOf(earlier.flow, before.flow).said, ...changesOf(earlier.flow, before.flow).lines]);
+    } else if (before && !ran(each.flow) && ran(before.flow)) {
       ignored.push(nameOf(each.flow));
       proofs[at] = { ...before, flow: { ...before.flow, note: didNotRun } };
     } else if (before && Date.parse((before.flow.recorded ?? baseStamp).startedAt) > Date.parse((each.flow.recorded ?? newStamp ?? baseStamp).startedAt)) {
       older.push(nameOf(each.flow));
     } else if (before) {
+      const stamp: RunStamp = before.flow.recorded ?? baseStamp;
+      const isAgain: boolean = isSameRecording(stamp, fresh.flow.recorded!);
+      // What it is compared with stays, until it is asked that something else takes its place.
+      const old: Proof[] = as === "now" && !isAgain ? [asBefore({ ...before, flow: { ...before.flow, recorded: stamp } })] : before.tries.filter(isBefore);
+      const entering: Proof = old.length > 0 ? { ...fresh, tries: fresh.tries.filter((one) => !isBefore(one)) } : fresh;
+      const beside: Proof | undefined = [...entering.tries, ...old].find(isBefore);
       replaced.push(nameOf(each.flow));
-      dropped.push(...allFlows([before]));
-      proofs[at] = fresh;
-      entered.push(fresh);
+      if (beside) compared.push(nameOf(each.flow));
+      if (beside || !isAgain) {
+        const { said, lines } = changesOf((beside ?? before).flow, fresh.flow);
+        changes.set(nameOf(each.flow), [said, ...lines]);
+      }
+      const staying = new Set(allFlows(old).flatMap(filesOf));
+      dropped.push(...allFlows([before]).filter((flow) => !filesOf(flow).some((file) => staying.has(file))));
+      proofs[at] = { ...entering, tries: [...entering.tries, ...old] };
+      entered.push(entering);
     } else {
       added.push(nameOf(each.flow));
       proofs.push(fresh);
@@ -211,7 +253,7 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
   }
 
   // The newest run is what the player speaks for. A proof from any other run carries its own stamp.
-  const incomingIsNewer: boolean = newStamp !== undefined && Date.parse(newStamp.startedAt) >= Date.parse(baseStamp.startedAt) && entered.length > 0;
+  const incomingIsNewer: boolean = as !== "before" && newStamp !== undefined && Date.parse(newStamp.startedAt) >= Date.parse(baseStamp.startedAt) && entered.length > 0;
   const header: RunStamp = incomingIsNewer && newStamp ? newStamp : baseStamp;
   const isHeader = (stamp: RunStamp): boolean => JSON.stringify(stampOf(stamp)) === JSON.stringify(stampOf(header));
   const placed: Proof[] = proofs.flatMap((each) => [each, ...each.tries]);
@@ -241,6 +283,8 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
       media: pick(base.media, incoming?.media ?? []),
       pictures: pick(base.pictures, incoming?.pictures ?? []),
     },
+    changes,
+    compared,
     replaced,
     added,
     removed,
@@ -257,9 +301,17 @@ export interface UpdateOptions {
   from?: string;
   /** Proofs to take out, by title, flow, variation or "flow/variation". */
   remove?: string[];
+  /** Keep what `from` replaces beside it as "before", to compare with. */
+  keepBefore?: boolean;
+  /** A run or player of the version before: its recordings stand beside the player's own as "before". Goes without `from`. */
+  before?: string;
+  /** The player was made just now by this program, so nothing of it has to be put aside. */
+  fresh?: boolean;
+  /** Looks through an earlier recording for what the run that made this player must not show. */
+  look?: (flow: ProvenFlow, pageOf: (file: string) => string) => ProvenFlow;
 }
 
-export interface Update extends Pick<Merge, "replaced" | "added" | "removed" | "ignored" | "older"> {
+export interface Update extends Pick<Merge, "changes" | "compared" | "replaced" | "added" | "removed" | "ignored" | "older"> {
   index: string;
   /** What the updated player comes to: "4 proved, 1 failed". */
   headline: string;
@@ -269,6 +321,10 @@ export interface Update extends Pick<Merge, "replaced" | "added" | "removed" | "
   unsafe: boolean;
   /** Where the previous player and the files it alone used were moved. */
   backup: string;
+  /** When recordings to compare with were put in: the proofs there was none for. */
+  alone: string[];
+  /** The recordings are too large for one page together, so they are beside it. */
+  apart: boolean;
   /** Proofs with no exported video in videos/, though the player's folder keeps them. */
   unexported: string[];
 }
@@ -383,34 +439,43 @@ function missingPictures(folder: string, flows: ProvenFlow[], inside: InlinedPic
 /** Updates the player in `target` in place. What it replaces is moved out of its folder, not deleted. */
 export function updateProofs(target: string, options: UpdateOptions): Update {
   const folder: string = playerFolder(target);
-  const source: string | undefined = options.from === undefined ? undefined : playerFolder(options.from);
-  if (source === folder) throw new Mistake("The new run and the player to update are the same folder.");
+  const given: string | undefined = options.before ?? options.from;
+  const source: string | undefined = given === undefined ? undefined : playerPage(given);
+  if (source === join(folder, "index.html")) throw new Mistake("The run and the player to update are the same folder.");
+  if (options.before !== undefined && (options.from !== undefined || options.remove?.length)) throw new Mistake("Put the earlier recordings in by themselves: before goes without from and remove.");
   if (source === undefined && !options.remove?.length) throw new Mistake("Give a run to take proofs from, or proofs to remove.");
-  return alone(folder, () => updated(folder, source, options.remove));
+  return alone(folder, () => updated(folder, source, options));
 }
 
 /** When every proof that is left ran at one other time and place, that is what the player is of. */
 function asRecorded(run: ProofRun): ProofRun {
-  const [first, ...rest] = run.flows.map(({ recorded }) => recorded);
+  const [first, ...rest] = counted(run.flows).map(({ recorded }) => recorded);
   if (!first || rest.some((each) => JSON.stringify(each) !== JSON.stringify(first))) return run;
   const { commitNote: _, ...bare } = run;
-  return { ...bare, ...first, flows: run.flows.map(({ recorded: __, ...flow }) => flow) };
+  return { ...bare, ...first, flows: run.flows.map((flow) => (flow.before ? { ...flow, recorded: flow.recorded ?? stampOf(run) } : without(flow, "recorded"))) };
 }
 
-function updated(folder: string, source: string | undefined, remove: string[] | undefined): Update {
+function updated(folder: string, page: string | undefined, { remove, keepBefore, before, fresh, look }: UpdateOptions): Update {
+  const source: string | undefined = page && dirname(page);
   const base: PlayerData = readFrom(folder);
-  const merge: Merge = mergeProofs(base, source === undefined ? undefined : readFrom(source), remove, (file) => existsSync(join(folder, file)));
-  const { replaced, added, removed, ignored, older } = merge;
+  const coming: PlayerData | undefined = page === undefined ? undefined : readFrom(page);
+  if (coming && look) {
+    const htmlOf = new Map(coming.pages.map(({ file, html }) => [file, html]));
+    coming.run = { ...coming.run, flows: coming.run.flows.map((flow) => look(flow, (file) => htmlOf.get(file) ?? textAt(join(source!, file)))) };
+  }
+  const merge: Merge = mergeProofs(base, coming, remove, (file) => existsSync(join(folder, file)), before !== undefined ? "before" : keepBefore ? "now" : undefined);
+  const { changes, compared, replaced, added, removed, ignored, older } = merge;
   let { run } = merge.player;
   if (run.flows.length === 0) throw new Mistake("That would leave no proof in the player.");
   run = asRecorded(run);
 
+  const unpaired: string[] = before === undefined ? [] : counted(run.flows).filter((flow) => beforeOf(run.flows, flow) === undefined).map(nameOf);
   const { now, kept } = headlinesOf(run);
   const headline: string = kept === undefined ? now : `${now} (kept from earlier runs: ${kept})`;
   const index: string = join(folder, "index.html");
-  const nothingNew: boolean = !replaced.length && !added.length && !removed.length;
+  const nothingNew: boolean = !replaced.length && !added.length && !removed.length && !compared.length;
   if (nothingNew && !ignored.length) {
-    return { replaced, added, removed, ignored, older, index, headline, contents: contentsText(base.run), unsafe: isUnsafe(base.run), backup: "", unexported: [] };
+    return { changes, compared, replaced, added, removed, ignored, older, index, headline, contents: contentsText(base.run), unsafe: isUnsafe(base.run), backup: "", alone: unpaired, apart: false, unexported: [] };
   }
 
   // First everything new, under names nothing has. Then the page, in one move. Only then does
@@ -425,13 +490,22 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
       exportsOf(from).forEach((video, index) => copy(join(source, video), join(folder, exported[index]!)));
     }
   }
-  const backup: string = backupFolder(folder);
-  for (const file of ["index.html", "summary.md", "run.json"]) copy(join(folder, file), join(backup, file));
+  // A player that was made a moment ago is in no one's hands yet.
+  const backup: string = fresh ? "" : backupFolder(folder);
+  if (!fresh) for (const file of ["index.html", "summary.md", "run.json"]) copy(join(folder, file), join(backup, file));
 
   const summaryPath: string = join(folder, "summary.md");
   const notes: string = existsSync(summaryPath) ? notesOf(readFileSync(summaryPath, "utf8"), base.run) : "";
   const pictures: InlinedPicture[] = [...merge.player.pictures, ...(merge.player.media.length > 0 ? missingPictures(folder, run.flows, merge.player.pictures) : [])];
-  const whole: PlayerData = { ...merge.player, pictures };
+  // Two runs that fit in a page each may not fit in one together.
+  const fits: boolean = !fresh || merge.player.media.reduce((total, each) => total + each.base64.length * 0.75, 0) <= mostInlined;
+  if (!fits) {
+    for (const { file, base64 } of merge.player.media) {
+      mkdirSync(dirname(join(folder, file)), { recursive: true });
+      if (!existsSync(join(folder, file))) writeFileSync(join(folder, file), Buffer.from(base64, "base64"));
+    }
+  }
+  const whole: PlayerData = { ...merge.player, pictures, ...(!fits && { media: [] }) };
   const beside: number = sizeOf(folder, filmsOf(run.flows).filter((file) => !whole.media.some((each) => each.file === file)));
   run = { ...run, bytes: pageOf({ ...whole, media: [] }).length + whole.media.reduce((total, each) => total + each.base64.length, 0) + beside };
   const summary: string = summaryOf(run);
@@ -457,7 +531,7 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
   const unexported: string[] = existsSync(join(folder, "videos"))
     ? run.flows.filter((flow) => !flow.triedAgain && flow.video && !exportsOf(flow.video).some((video) => existsSync(join(folder, video)))).map(nameOf)
     : [];
-  return { replaced, added, removed, ignored, older, index, headline, contents: contentsText(run), unsafe: isUnsafe(run), backup, unexported };
+  return { changes, compared, replaced, added, removed, ignored, older, index, headline, contents: contentsText(run), unsafe: isUnsafe(run), backup, alone: unpaired, apart: !fits, unexported };
 }
 
 /** The run a player shows. */
@@ -488,8 +562,10 @@ function textAt(path: string): string {
 export function describeUpdate(update: Update): string {
   const list = (label: string, names: string[]): string[] => names.map((name) => `  ${label}: ${name}`);
   return [
-    update.backup ? `\nUpdated ${update.index}: ${update.headline}.` : `\n${update.index} is unchanged: ${update.headline}.`,
-    ...list("recorded again", update.replaced),
+    update.backup || update.compared.length > 0 ? `\nUpdated ${update.index}: ${update.headline}.` : `\n${update.index} is unchanged: ${update.headline}.`,
+    ...update.replaced.flatMap((name) => [`  recorded again: ${name}`, ...(update.changes.get(name) ?? []).map((line) => `    ${line}`)]),
+    ...update.compared.filter((name) => !update.replaced.includes(name)).flatMap((name) => [`  has its earlier recording beside it: ${name}`, ...(update.changes.get(name) ?? []).map((line) => `    ${line}`)]),
+    ...list("nothing to compare it with, as it has no earlier recording there", update.alone),
     ...list("added", update.added),
     ...list("removed", update.removed),
     ...list("kept from an earlier run (it did not run this time)", update.ignored),

@@ -8,13 +8,14 @@ import type {
   TestResult,
   TestStep,
 } from "@playwright/test/reporter";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { flowName, provenFlow, runFolderName } from "./folder.js";
+import { aboutRun, flowName, provenFlow, runFolderName } from "./folder.js";
 import { gathered, safeName, type Gathered } from "./gather.js";
 import { clockOffset, placed } from "./place.js";
-import { describeUpdate, playerFolder, updateProofs } from "./update.js";
+import { describeUpdate, playerFolder, playerPage, runIn, updateProofs, type Update } from "./update.js";
+import { goingEvery, goingFile, runsIn, type KeptRun } from "./runs.js";
 import { exportRun } from "./export.js";
 import { addressRule } from "./address.js";
 import { openBrowser } from "./browser.js";
@@ -24,7 +25,7 @@ import { madeWith } from "./made.js";
 import { filmsOf, inlined, filesBeside, inlinedPages, mostInlined, picturesOf, sizeOf, writeWhole } from "./media.js";
 import { inlinedPictures } from "./pictures.js";
 import { newKey, sealingKey, type Known } from "./sealed.js";
-import { searched } from "./search.js";
+import { lookedThrough, searched } from "./search.js";
 import { commandOf } from "./again.js";
 import { pageOf, playerDataOf, playerOf } from "./player.js";
 import { hasTrail } from "./narrator.js";
@@ -69,9 +70,11 @@ export interface ProofReporterOptions {
   harmless?: string[];
   /** An existing player (its folder or index.html) to put this run's proofs into. Default: PROOF_INTO. */
   into?: string;
+  /** An earlier run or player: each proof stands beside its recording there. "last" is the newest run in `out`. Default: PROOF_BEFORE. */
+  before?: string;
 }
 
-const known: (keyof ProofReporterOptions)[] = ["title", "link", "out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into"];
+const known: (keyof ProofReporterOptions)[] = ["title", "link", "out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into", "before"];
 
 /** Set by the command: what was typed after it, as options. It wins over what the config says. */
 export const flagsGiven = "PROOF_FLAGS";
@@ -185,10 +188,13 @@ export default class ProofReporter implements Reporter {
   private readonly inline: boolean = true;
   private readonly video: boolean = false;
   private into: string | undefined;
+  private before: string | undefined;
   private readonly commit: string | undefined;
   private app: string | undefined;
   /** Each address this run proved against, and which version it found there. */
   private readonly versions = new Map<string, AppFound>();
+  /** Says that the run is still going. */
+  private going: NodeJS.Timeout | undefined;
   /** Undefined when Playwright only lists the tests. */
   private folder: string | undefined;
   private readonly harmless: string[] = [];
@@ -275,6 +281,12 @@ export default class ProofReporter implements Reporter {
     this.app = app;
     const into: string | undefined = options.into !== undefined ? from(options.into) : process.env.PROOF_INTO || undefined;
     this.into = into === undefined ? undefined : playerFolder(into);
+    const before: string | undefined = options.before === undefined || options.before === "last" ? options.before ?? (process.env.PROOF_BEFORE || undefined) : from(options.before);
+    const earlier: KeptRun[] = before === "last" ? runsIn(this.root).filter(({ folder }) => existsSync(join(folder, "index.html"))) : [];
+    const last: string | undefined = before === "last" ? (earlier.find(({ run }) => !run.unfinished) ?? earlier[0])?.folder : before;
+    if (before === "last" && last === undefined) throw new Mistake(`There is no earlier run in ${this.root} to compare with. Record the version before first.`);
+    this.before = last === undefined ? undefined : playerPage(last);
+    if (this.before !== undefined) runIn(this.before);
   }
 
   /** Ends the run here, with one sentence. Playwright would only note that a reporter threw, and go on. */
@@ -288,11 +300,18 @@ export default class ProofReporter implements Reporter {
   /** A new folder. Names are to the minute, and another run may be asking for the same one now. */
   private claimed(): string {
     mkdirSync(this.root, { recursive: true });
-    const name: string = runFolderName(this.startedAt, safeName(this.against));
+    const about: string = aboutRun(this.subject.title, (this.suite?.allTests() ?? []).filter(({ type }) => type === "test").map((test) => flowName(specFileOf(test))));
+    const name: string = runFolderName(this.startedAt, safeName(this.against), about && safeName(about));
     for (let n = 1; ; n += 1) {
       const folder: string = join(this.root, n === 1 ? name : `${name}-${n}`);
       try {
         mkdirSync(folder);
+        const going: string = join(folder, goingFile);
+        writeFileSync(going, String(process.pid));
+        this.going = setInterval(() => existsSync(going) && utimesSync(going, new Date(), new Date()), goingEvery).unref();
+        // One that is killed before its first proof has ended is still a run, to be listed and removed.
+        const begun: ProofRun = { format: runFormat, ...this.subject, against: this.against, baseUrl: "", commit: notKnown, startedAt: this.startedAt.toISOString(), madeWith, unfinished: { done: 0, of: this.suite?.allTests().length ?? 0 }, flows: [] };
+        writeFileSync(join(folder, "run.json"), JSON.stringify(begun, null, 2));
         return folder;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -518,12 +537,16 @@ export default class ProofReporter implements Reporter {
       await browser?.close();
     }
     rmSync(this.parts, { recursive: true, force: true });
+    clearInterval(this.going);
+    rmSync(join(folder, goingFile), { force: true });
+    const beside: string = this.before === undefined ? "" : this.compare(folder, this.before);
+    if (beside !== "") written = runIn(folder);
 
-    process.stdout.write(`\n${endingOf(written)}\n${contentsText(written)}\n${this.elsewhere}Proof player: ${join(folder, "index.html")}\n`);
+    process.stdout.write(`\n${endingOf(written)}\n${beside}${contentsText(written)}\n${this.elsewhere}Proof player: ${join(folder, "index.html")}\n`);
     const into: "updated" | "unsafe" | "unchanged" = this.into === undefined ? "updated" : this.updateInto(this.into, folder, result?.status === "interrupted");
     const failed: boolean = runFails(run.flows) || into === "unchanged" || otherFailures > 0;
     // The player that was updated may have held a secret before.
-    const unsafe: boolean = isUnsafe(run) || into === "unsafe";
+    const unsafe: boolean = isUnsafe(written) || into === "unsafe";
     tell({ player: true, ...(failed && { failed }), ...(unsafe && { unsafe }) });
     // Playwright calls a run passed when nothing ran, or when a flow caught its own failed check.
     return result?.status === "passed" && (failed || unsafe) ? { status: "failed" } : undefined;
@@ -557,6 +580,22 @@ export default class ProofReporter implements Reporter {
     } catch (error) {
       process.stderr.write(`No browser for the pictures${this.video ? " and videos" : ""}: ${lineOf(error)}\n`);
       return undefined;
+    }
+  }
+
+  /** Puts the recordings of the version before beside this run's own, and says what changed. */
+  private compare(folder: string, before: string): string {
+    try {
+      const { compared, changes, alone, apart }: Update = updateProofs(folder, { before, fresh: true, look: (flow, pageOf) => lookedThrough(flow, pageOf, this.known, this.harmless) });
+      return [
+        ...(compared.length > 0 ? [`Compared with ${before}:`] : [`Nothing to compare: ${before} has none of these proofs.`]),
+        ...compared.flatMap((name) => [`  ${name}`, ...changes.get(name)!.map((line) => `    ${line}`)]),
+        ...(compared.length > 0 ? alone.map((name) => `  ${name}: no recording there to compare with`) : []),
+        ...(apart ? ["The recordings of both are too large for one page, so they are beside it: share the whole folder."] : []),
+        "",
+      ].join("\n");
+    } catch (error) {
+      return `Not compared with ${before}: ${lineOf(error)}\n`;
     }
   }
 
