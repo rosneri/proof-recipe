@@ -45,6 +45,30 @@ export function nearest(asked: string, all: Iterable<string>): string | undefine
     .sort((a, b) => a.far - b.far)[0]?.each;
 }
 
+/** Whether two letters changed places, one is missing or doubled, or an s was added: "maks", "msk", "masks". */
+function isSlip(typed: string, meant: string): boolean {
+  if (typed[0] !== meant[0]) return false;
+  if (typed === `${meant}s`) return true;
+  if (typed.length === meant.length) return [...typed].sort().join("") === [...meant].sort().join("") && apart(typed, meant) === 1;
+  const [short, long] = typed.length < meant.length ? [typed, meant] : [meant, typed];
+  const at: number = [...long].findIndex((letter, index) => letter !== short[index]);
+  return long.length - short.length === 1 && long.slice(0, at) + long.slice(at + 1) === short && (long === meant || long[at] === long[at - 1]);
+}
+
+/**
+ * The word that was surely meant, for names that may also be someone's own: "user" is not "use", nor "paid"
+ * "unpaid". A long word may have a wrong letter or two; in a short one only a slip of the fingers counts.
+ */
+export function surelyMeant(typed: string, all: Iterable<string>): string | undefined {
+  const name: string = typed.toLowerCase();
+  return [...all].find((each) => {
+    const meant: string = each.toLowerCase();
+    if (each === typed) return false;
+    const length: number = Math.min(name.length, meant.length);
+    return name === meant || isSlip(name, meant) || (length > 5 && name[0] === meant[0] && apart(name, meant) <= (length > 7 ? 2 : 1));
+  });
+}
+
 export function didYouMean(asked: string, all: Iterable<string>): string {
   const near: string | undefined = nearest(asked, all);
   return near === undefined ? "" : ` Did you mean ${near}?`;

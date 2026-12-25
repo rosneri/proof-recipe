@@ -9,10 +9,11 @@ import { broughtUp } from "./older.js";
 import { pageOf, readPlayer, type PlayerData } from "./player.js";
 import { dataOf, type InlinedPicture } from "./pictures.js";
 import { withForks } from "./scenarios.js";
+import { isAlive } from "./alive.js";
 import { headlinesOf, stampOf } from "./result.js";
 import { notesEnd, summaryOf } from "./summary.js";
 import { findShaped, placesOf, readable } from "./search.js";
-import type { Found, ProofRun, ProvenFlow, RunStamp } from "./types.js";
+import { runFormat, type Found, type ProofRun, type ProvenFlow, type RunStamp } from "./types.js";
 
 /** Changes chosen proofs of a built player and leaves every other one as it was. */
 
@@ -227,11 +228,15 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
     for (const each of fromNew) byFile.set(renamed.get(each.file) ?? each.file, { ...each, file: renamed.get(each.file) ?? each.file });
     return [...byFile.values()].filter((each) => wanted.has(each.file));
   };
+  const speaks: ProofRun = (incomingIsNewer ? incoming : base)?.run ?? base.run;
+  // A player keeps what it is about until a run says something else.
+  const title: string | undefined = speaks.title ?? base.run.title;
+  const link: string | undefined = speaks.link ?? (speaks.title === undefined ? base.run.link : undefined);
   const others: number | undefined = (incomingIsNewer ? incoming : base)?.run.otherFailures;
 
   return {
     player: {
-      run: { ...header, madeWith, ...(base.run.unfinished && { unfinished: base.run.unfinished }), ...(others !== undefined && { otherFailures: others }), flows },
+      run: { format: runFormat, ...(title !== undefined && { title }), ...(link !== undefined && { link }), ...header, madeWith, ...(base.run.unfinished && { unfinished: base.run.unfinished }), ...(others !== undefined && { otherFailures: others }), flows },
       pages: pick(base.pages, incoming?.pages ?? []),
       media: pick(base.media, incoming?.media ?? []),
       pictures: pick(base.pictures, incoming?.pictures ?? []),
@@ -315,16 +320,6 @@ function alone<T>(folder: string, work: () => T): T {
   }
 }
 
-function isAlive(pid: number): boolean {
-  if (!pid) return true;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 function move(folder: string, file: string, to: string): void {
   if (!existsSync(join(folder, file))) return;
   mkdirSync(dirname(join(to, file)), { recursive: true });
@@ -338,13 +333,17 @@ function copy(from: string, to: string): void {
 }
 
 /** Paragraphs someone added to summary.md above its list of proofs. */
-function notesOf(summary: string): string {
-  const lines: string[] = summary.split("\n");
+function notesOf(summary: string, run: ProofRun): string {
+  const lines: string[] = summary.split(/\r?\n/);
   const marked: number = lines.indexOf(notesEnd);
   if (marked !== -1) {
-    const about: number = lines.findIndex((line) => line.startsWith("Against "));
     // What the tool itself says there is about the run before, and is said anew.
-    return lines.slice(about + 1, marked).filter((line) => !/^Kept from earlier runs: |^\d+ other tests? that (doesn't|don't) use proof failed/.test(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    const ours = new Set(summaryOf(run).split(notesEnd)[0]!.split("\n").filter((line) => line !== ""));
+    // Earlier versions said it a little otherwise.
+    const old = /^(# (\d+ (proved|failed|skipped|did not|not|made|was)\b.*|Nothing was proved.*|No proofs.*)|Against .*, \d{4}-\d\d-\d\dT[\d:.]+Z\.|Kept from earlier runs: .*|\d+ other tests? that (doesn't|don't) use proof failed in the same run\.)$/;
+    const isSame: boolean = lines.slice(0, marked).some((line) => line.startsWith("# ") && ours.has(line));
+    const isOurs = (line: string): boolean => ours.has(line) || (!isSame && old.test(line));
+    return lines.slice(0, marked).filter((line) => !isOurs(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   }
   const start: number = lines.findIndex((line) => line.startsWith("Proved "));
   const end: number = lines.findIndex((line, at) => at > start && /^- \*\*.*(proved|failed)/.test(line));
@@ -384,12 +383,21 @@ export function updateProofs(target: string, options: UpdateOptions): Update {
   return alone(folder, () => updated(folder, source, options.remove));
 }
 
+/** When every proof that is left ran at one other time and place, that is what the player is of. */
+function asRecorded(run: ProofRun): ProofRun {
+  const [first, ...rest] = run.flows.map(({ recorded }) => recorded);
+  if (!first || rest.some((each) => JSON.stringify(each) !== JSON.stringify(first))) return run;
+  const { commitNote: _, ...bare } = run;
+  return { ...bare, ...first, flows: run.flows.map(({ recorded: __, ...flow }) => flow) };
+}
+
 function updated(folder: string, source: string | undefined, remove: string[] | undefined): Update {
   const base: PlayerData = readFrom(folder);
   const merge: Merge = mergeProofs(base, source === undefined ? undefined : readFrom(source), remove, (file) => existsSync(join(folder, file)));
   const { replaced, added, removed, ignored, older } = merge;
   let { run } = merge.player;
   if (run.flows.length === 0) throw new Mistake("That would leave no proof in the player.");
+  run = asRecorded(run);
 
   const { now, kept } = headlinesOf(run);
   const headline: string = kept === undefined ? now : `${now} (kept from earlier runs: ${kept})`;
@@ -413,7 +421,7 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
   for (const file of ["index.html", "summary.md", "run.json"]) copy(join(folder, file), join(backup, file));
 
   const summaryPath: string = join(folder, "summary.md");
-  const notes: string = existsSync(summaryPath) ? notesOf(readFileSync(summaryPath, "utf8")) : "";
+  const notes: string = existsSync(summaryPath) ? notesOf(readFileSync(summaryPath, "utf8"), base.run) : "";
   const pictures: InlinedPicture[] = [...merge.player.pictures, ...(merge.player.media.length > 0 ? missingPictures(folder, run.flows, merge.player.pictures) : [])];
   const whole: PlayerData = { ...merge.player, pictures };
   const beside: number = sizeOf(folder, filmsOf(run.flows).filter((file) => !whole.media.some((each) => each.file === file)));
@@ -479,7 +487,7 @@ export function describeUpdate(update: Update): string {
     ...list("left as it was (the player has a newer recording)", update.older),
     update.contents,
     ...(update.backup ? [`The previous player is in ${update.backup}. Don't share that folder: it holds what was taken out.`] : []),
-    ...(update.unexported.length ? [`No exported video yet (npm run export -- <folder> --flow <title>): ${update.unexported.join("; ")}`] : []),
+    ...(update.unexported.length ? [`No exported video yet (proof-recipe export <player> --flow <title>): ${update.unexported.join("; ")}`] : []),
     "",
   ].join("\n");
 }

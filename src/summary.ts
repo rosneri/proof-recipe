@@ -1,4 +1,5 @@
 import { failedAt } from "./clock.js";
+import { contentsOf } from "./contents.js";
 import { mermaidOf } from "./diagram.js";
 import { counted, headlinesOf, saidOf, verdicts, withoutRetries } from "./result.js";
 import { shownOf, titleOf, type Shown } from "./scenarios.js";
@@ -78,12 +79,17 @@ export function summaryOf(run: ProofRun): string {
   const bad: ProvenFlow[] = flows.filter((flow) => verdicts[flow.verdict]?.fails ?? true);
   const others: number = run.otherFailures ?? 0;
   const { now, kept } = headlinesOf(run);
+  const { size, bad: secrets, facts, warnings } = contentsOf(run);
   return [
-    `# ${now}`,
+    `# ${now}${kept === undefined ? "" : ` · from earlier runs: ${kept}`}`,
     "",
+    ...(run.title === undefined && run.link === undefined ? [] : [[...(run.title === undefined ? [] : [`**${run.title.replace(/[\\`*_<>[\]]/g, "\\$&")}**`]), ...(run.link === undefined ? [] : [run.link])].join(" · "), ""]),
+    ...(secrets.length > 0 ? [`**Not safe to send:** ${secrets.join(" ")}`, ""] : []),
     `Against ${run.against}${run.baseUrl ? ` (${run.baseUrl})` : ""}, ${versionText(run)}, ${run.startedAt}.`,
-    ...(kept === undefined ? [] : ["", `Kept from earlier runs: ${kept}.`]),
     ...(others > 0 ? ["", `${others} other ${others === 1 ? "test" : "tests"} that ${others === 1 ? "doesn't" : "don't"} use proof failed in the same run.`] : []),
+    "",
+    `What the player carries: ${size}.`,
+    ...[...facts, ...warnings].map((each) => `- ${each}`),
     "",
     notesEnd,
     "",

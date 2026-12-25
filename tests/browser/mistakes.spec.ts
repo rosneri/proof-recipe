@@ -43,8 +43,8 @@ test("a severity or a person misspelt in a flow fails there, and says what was m
   expect(status).toBe(1);
   const errors = Object.fromEntries(run!.flows.map((flow) => [flow.title, flow.error]));
   expect(errors["a severity"]).toContain(`A check's severity is "critical", "major" or "minor", not "high".`);
-  expect(errors["a person"]).toContain('Nobody in signedIn is called "membr". Did you mean "member"?');
-  expect(errors["an actor"]).toContain('Nobody in this proof is called "visitr". Did you mean "visitor"?');
+  expect(errors["a person"]).toContain('Nobody in signedIn is called "memebr". Did you mean "member"?');
+  expect(errors["an actor"]).toContain('Nobody in this proof is called "visiotr". Did you mean "visitor"?');
 });
 
 test("without a browser nothing is called a failed proof", async () => {

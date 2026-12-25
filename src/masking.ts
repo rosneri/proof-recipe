@@ -339,7 +339,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     if (!ids.has(el)) ids.set(el, (fields += 1));
     if (!el.value) return;
     const name = named(el) ? 'password field "' + named(el) + '"' : "password field";
-    say({ typed: el.value, name, field: location.href + " " + ids.get(el) });
+    say({ typed: el.value, name, field: location.href + " " + ids.get(el), isPassword: el.type === "password" || /password/.test(el.autocomplete || "") });
     const own = values.find((each) => each.field === el);
     const typed = true;
     if (own && el.value.startsWith(own.value)) own.value = el.value;
@@ -476,6 +476,8 @@ interface Told {
   value?: string;
   typed?: string;
   field?: string;
+  /** It is a field for passwords. */
+  isPassword?: boolean;
   name?: string;
 }
 
@@ -597,7 +599,9 @@ export class Masks {
     if (wrong !== undefined) throw new Error(`The mask ${JSON.stringify(wrong)} is not a CSS selector the browser can read, so nothing would be hidden. Nothing was recorded.`);
     await context.exposeBinding(teller, ({ context: from }, told: Told) => {
       if (told.ask) return this.knownNow;
-      if (told.typed !== undefined && told.field !== undefined) this.typedBy.set(from, (this.typedBy.get(from) ?? new Map<string, string>()).set(told.field, told.typed));
+      // A field someone masked is as hidden as one for a password, but typing in it signs nobody in.
+      const known: Map<string, string> | undefined = this.typedBy.get(from);
+      if (told.typed !== undefined && told.field !== undefined && (told.isPassword || known?.has(told.field))) this.typedBy.set(from, (known ?? new Map<string, string>()).set(told.field, told.typed));
       this.heard(told);
       if (told.typed !== undefined || told.value !== undefined) this.tellNext();
       return undefined;

@@ -4,6 +4,7 @@ import type {
   Reporter,
   Suite,
   TestCase,
+  TestError,
   TestResult,
   TestStep,
 } from "@playwright/test/reporter";
@@ -30,16 +31,23 @@ import { hasTrail } from "./narrator.js";
 import { partsFolder } from "./parts.js";
 import { Mistake, exits } from "./mistake.js";
 import { tell } from "./outcome.js";
+import { checkHolds } from "./hold.js";
 import { checkOptions, checkSettings, isOn, misspelt } from "./settings.js";
+import { saidAbout } from "./about.js";
+import { addressName } from "./deployment.js";
 import { counted, headlineOf, runFails, saidOf } from "./result.js";
 import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
-import { isProof, reasonOf, specFileOf, type Around } from "./tests.js";
+import { claimOf, isProof, knownFor, reasonOf, variationOf, specFileOf, type Around } from "./tests.js";
 import type { Browser, LaunchOptions } from "@playwright/test";
-import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail, RunStamp } from "./types.js";
-import { notKnown, versionOf, type Version } from "./version.js";
+import { runFormat, type Carries, type ProofRecord, type ProofRun, type ProvenFlow, type ReadTrail, type RunStamp } from "./types.js";
+import { notKnown, topOf, versionOf, type AppFound, type Version } from "./version.js";
 
 export interface ProofReporterOptions {
+  /** What the run is about, shown first: "Checkout with PayPal". Default: PROOF_TITLE. */
+  title?: string;
+  /** The web address of the change or ticket it belongs to. Default: PROOF_LINK. */
+  link?: string;
   /** Where run folders go. Default: `out` beside the config. */
   out?: string;
   /** A `ReadTrail`, or the path of a module exporting `readTrail`. Leave out for no server lane. */
@@ -63,7 +71,7 @@ export interface ProofReporterOptions {
   into?: string;
 }
 
-const known: (keyof ProofReporterOptions)[] = ["out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into"];
+const known: (keyof ProofReporterOptions)[] = ["title", "link", "out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into"];
 
 /** Set by the command: what was typed after it, as options. It wins over what the config says. */
 export const flagsGiven = "PROOF_FLAGS";
@@ -159,15 +167,18 @@ function endingOf(run: ProofRun): string {
 
 export default class ProofReporter implements Reporter {
   private readonly startedAt = new Date();
+  private isShard = false;
   private readonly tries = new Map<TestCase, Try[]>();
   private gatheredSoFar = 0;
   private suite: Suite | undefined;
   private maxFailures = 0;
   private configFile: string | undefined;
+  private projects: FullConfig["projects"] = [];
   /** What is wrong with its options. Thrown from the constructor it would come with Playwright's own lines around it. */
   private readonly wrong: unknown;
   private readonly options: ProofReporterOptions = {};
   private against = "local";
+  private subject: { title?: string; link?: string } = {};
   private root = "";
   private trail: string | ReadTrail | undefined;
   private trailRead: Promise<Trail | undefined> = Promise.resolve(undefined);
@@ -177,7 +188,7 @@ export default class ProofReporter implements Reporter {
   private readonly commit: string | undefined;
   private app: string | undefined;
   /** Each address this run proved against, and which version it found there. */
-  private readonly versions = new Map<string, Version>();
+  private readonly versions = new Map<string, AppFound>();
   /** Undefined when Playwright only lists the tests. */
   private folder: string | undefined;
   private readonly harmless: string[] = [];
@@ -191,7 +202,9 @@ export default class ProofReporter implements Reporter {
     try {
       const typed = JSON.parse(process.env[flagsGiven] ?? "{}") as ProofReporterOptions;
       checkOptions(given, known);
+      for (const name of ["inline", "video"] as const) if (given[name] !== undefined && typeof given[name] !== "boolean") throw new Mistake(`The reporter's ${name} is true or false, not ${JSON.stringify(given[name])}.`);
       const options: ProofReporterOptions = { ...given, ...typed };
+      checkHolds();
       this.options = options;
       this.trail = options.trail ?? (process.env.PROOF_TRAIL || undefined);
       this.harmless = options.harmless ?? (process.env.PROOF_HARMLESS ?? "").split("\n").map((each) => each.trim()).filter((each) => each !== "");
@@ -209,7 +222,9 @@ export default class ProofReporter implements Reporter {
   onBegin(config: FullConfig, suite: Suite): void {
     this.suite = suite;
     this.maxFailures = config.maxFailures;
+    this.isShard = config.shard !== null;
     this.configFile = config.configFile;
+    this.projects = config.projects;
     const like = config.projects[0]?.use;
     this.launch = { ...like?.launchOptions, ...(like?.channel && { channel: like.channel }) };
     try {
@@ -223,7 +238,7 @@ export default class ProofReporter implements Reporter {
     // The workers write straight into this run's own folder.
     process.env[partsFolder] = this.parts;
     this.trailRead = trailOf(this.trail);
-    this.trailRead.catch((error: unknown) => this.stop(new Mistake(`The trail module ${String(this.trail)} does not load: ${lineOf(error)}`)));
+    this.trailRead.catch((error: unknown) => this.stop(new Mistake(`The trail module ${String(this.trail)} does not load: ${lineOf(error)}${/node_modules/.test(String(this.trail)) ? " Copy it beside your proof.config.ts, and name it there." : ""}`)));
   }
 
   /** Everything that can be wrong is said before anything is recorded, not after. */
@@ -241,7 +256,12 @@ export default class ProofReporter implements Reporter {
     const asked: string | undefined = process.env[addressAsked];
     const others = chosen.map(({ use }) => use.baseURL ?? "").filter((each) => asked !== undefined && !isSameAddress(each, asked));
     if (asked !== undefined && chosen.length > 0 && others.length === chosen.length) {
-      throw new Mistake(`${config.configFile ? basename(config.configFile) : "The config"} has the address ${others[0] || "of no app"}, not ${asked}. Let it read the one you give: baseURL: process.env.PROOF_BASE_URL ?? "http://localhost:3000"`);
+      throw new Mistake(`${config.configFile ? basename(config.configFile) : "The config"} has the address ${others[0] || "of no app"}, not ${asked}. Let it read the one you give: baseURL: process.env.PROOF_BASE_URL || "http://localhost:3000"`);
+    }
+    this.subject = saidAbout({ title: options.title ?? process.env.PROOF_TITLE, link: options.link ?? process.env.PROOF_LINK });
+    const place: string | undefined = options.against === undefined && process.env.PROOF_AGAINST ? process.env[addressName(process.env.PROOF_AGAINST)] : undefined;
+    if (place && !chosen.some(({ use }) => isSameAddress(use.baseURL ?? "", place))) {
+      throw new Mistake(`PROOF_AGAINST is ${process.env.PROOF_AGAINST!}, whose address is ${place}, and the config has ${chosen[0]?.use.baseURL ?? "no address"}. Run it with: npx proof-recipe prove`);
     }
     this.against = options.against ?? (process.env.PROOF_AGAINST || nameOfPlace(chosen[0]?.use.baseURL));
 
@@ -280,22 +300,27 @@ export default class ProofReporter implements Reporter {
     }
   }
 
+  /** Where something was recorded, in order. */
+  private readonly addresses = new Set<string>();
+
   private get parts(): string {
     return join(this.folder ?? this.root, "parts");
   }
 
   /** Looked up until it is found, while the app is still running. */
   private versionAt(baseUrl: string): Version {
-    let version: Version | undefined = this.versions.get(baseUrl);
+    let version: AppFound | undefined = this.versions.get(baseUrl);
     if (!version || version.commit === notKnown) {
-      version = versionOf({ baseUrl, ...(this.commit !== undefined && { commit: this.commit }), ...(this.app !== undefined && { appFolder: this.app }) });
+      version = versionOf({ baseUrl, ...(this.commit !== undefined && { commit: this.commit }), ...(this.app !== undefined && { appFolder: this.app }), ...(this.configFile !== undefined && { proofs: dirname(this.configFile) }) });
       this.versions.set(baseUrl, version);
     }
-    return version;
+    const { folder: _, ...known } = version;
+    return known;
   }
 
-  private baseUrlOf(test: TestCase): string {
-    return String(test.parent.project()?.use.baseURL ?? "");
+  /** Where a test ran: what it recorded says so when it has an address of its own. */
+  private baseUrlOf(test: TestCase, record: ProofRecord | undefined = this.tries.get(test)?.at(-1)?.record): string {
+    return record?.address ?? String(test.parent.project()?.use.baseURL ?? "");
   }
 
   /** The app may run only while its test does, so the version is looked for from the first steps on. */
@@ -316,7 +341,8 @@ export default class ProofReporter implements Reporter {
     const prefix = `${safeName(flowName(specFileOf(test)))}-${project}-${this.gatheredSoFar}`;
     try {
       const found: Gathered | undefined = gathered(this.folder, this.parts, test.id, result, prefix, this.key);
-      if (found) this.versionAt(this.baseUrlOf(test));
+      if (found) this.addresses.add(this.baseUrlOf(test, found.record));
+      if (found) this.versionAt(this.baseUrlOf(test, found.record));
       tries.push({ result, ...(found ?? { record: nothing, extraVideos: [] }) });
     } catch (error) {
       tries.push({ result, record: nothing, extraVideos: [], broken: `What it recorded could not be read: ${lineOf(error)}` });
@@ -355,26 +381,43 @@ export default class ProofReporter implements Reporter {
    */
   private clean(run: ProofRun): ProofRun {
     const hidden = new Hidden(this.known.filter((each) => each.kind === "hidden"));
-    const { flows, ...rest } = run;
+    const { flows, link, ...rest } = run;
     const plain = addressRule();
+    // Where a secret was found is told in the flow's own words, which may hold it.
+    const none = new Hidden(this.known);
+    const named = (carries: Carries): Carries => ({ ...carries, ...(carries.onScreen && { onScreen: carries.onScreen.map(({ name, where }) => ({ name, where: where.map((each) => none.text(each)) })) }) });
     return {
       ...everyText(rest, (text) => plain(hidden.text(text))),
+      // Whoever ran it gave this address to be opened, so its parameters stay.
+      ...(link !== undefined && { link: hidden.text(link) }),
       flows: flows.map(({ carries, ...flow }) => {
         const rule = carries?.safeParams ? addressRule(carries.safeParams) : plain;
-        return { ...everyText(flow, (text) => rule(hidden.text(text))), ...(carries && { carries }) };
+        return { ...everyText(flow, (text) => rule(hidden.text(text))), ...(carries && { carries: named(carries) }) };
       }),
     };
   }
 
+  /** Another app may have the port: said when what answered is not of the repo the proofs are in. */
+  private get elsewhere(): string {
+    const home: string | undefined = this.configFile && dirname(this.configFile);
+    const mine: string | undefined = home && topOf(home);
+    if (mine === undefined) return "";
+    return [...this.versions]
+      .flatMap(([address, { folder }]) => (folder === undefined || topOf(folder) === mine ? [] : [`! What answers at ${address} runs in ${folder}, which is another repo than these proofs. If that is not the app you meant, start yours at another port.\n`]))
+      .join("");
+  }
+
   /** Where the run was: the first address something was recorded at, or else the one it was meant for. */
   private get address(): string {
-    return [...this.versions.keys()].find((each) => each !== "") ?? (this.suite?.allTests() ?? []).map((test) => this.baseUrlOf(test)).find((each) => each !== "") ?? "";
+    return [...this.addresses, ...this.versions.keys()].find((each) => each !== "") ?? (this.suite?.allTests() ?? []).map((test) => this.baseUrlOf(test)).find((each) => each !== "") ?? "";
   }
 
   /** The run around these proofs. A proof against another address than the first one says so itself. */
   private runOf(flows: ProvenFlow[]): ProofRun {
     const baseUrl: string = this.address;
     return {
+      format: runFormat,
+      ...this.subject,
       against: this.against,
       baseUrl,
       ...this.versionAt(baseUrl),
@@ -414,9 +457,9 @@ export default class ProofReporter implements Reporter {
     const record: ProofRecord = one?.record ?? nothing;
     const result: TestResult | undefined = one?.result;
     const error: string | undefined = one?.broken ?? result?.errors.map((each) => each.message ?? each.value).find((each) => each !== undefined);
-    const claim: string | undefined = test.location.file === specFileOf(test) ? undefined : test.parent.parent?.title;
+    const claim: string | undefined = claimOf(test);
     const within: string[] = test.titlePath().slice(3, -1).filter((title) => title !== "");
-    const baseUrl: string = this.baseUrlOf(test);
+    const baseUrl: string = this.baseUrlOf(test, record);
     const elsewhere: RunStamp | undefined =
       this.versions.has(baseUrl) && this.address !== baseUrl
         ? { against: this.against, baseUrl, ...this.versionAt(baseUrl), startedAt: this.startedAt.toISOString() }
@@ -431,14 +474,15 @@ export default class ProofReporter implements Reporter {
       status: result?.status ?? "unrun",
       // Read at the end: a test can mark itself while it runs.
       expected: expectedOf(test),
+      ...(knownFor(test) !== undefined && { known: knownFor(test)! }),
       ...(error !== undefined && { error }),
       ...about,
       // `variations()` tells the group through the recording. One that never ran is placed by its title.
-      record: record.scenario || !claim ? record : { ...record, scenario: { group: claim, name: test.title } },
+      record: record.scenario || !claim ? record : { ...record, scenario: variationOf(test)! },
       ...(one?.video !== undefined && { video: one.video }),
       extraVideos: one?.extraVideos ?? [],
       searched: one?.known ? "known" : "shapes",
-      again: commandOf(test, { file: specFileOf(test), flow: flowName(specFileOf(test)), configFile: this.configFile }),
+      again: commandOf(test, { file: specFileOf(test), flow: flowName(specFileOf(test)), configFile: this.configFile, projects: this.projects }),
     });
     // What was seen is gone, so nothing can be said to be proved.
     return { record, flow: one?.broken === undefined ? flow : { ...flow, verdict: "failed", error: one.broken } };
@@ -452,7 +496,7 @@ export default class ProofReporter implements Reporter {
     if (told.length === 0 || missing !== undefined) {
       rmSync(folder, { recursive: true, force: true });
       if (missing !== undefined) process.stderr.write(`\n${missing}\n`);
-      tell(missing !== undefined ? { noBrowser: true } : otherFailures > 0 ? { failed: true } : {});
+      tell(missing !== undefined ? { noBrowser: true } : otherFailures > 0 ? { failed: true } : this.isShard && this.suite?.allTests().length === 0 ? { emptyShard: true } : {});
       return undefined;
     }
 
@@ -475,12 +519,14 @@ export default class ProofReporter implements Reporter {
     }
     rmSync(this.parts, { recursive: true, force: true });
 
-    process.stdout.write(`\n${endingOf(written)}\n${contentsText(written)}\nProof player: ${join(folder, "index.html")}\n`);
-    const updated: boolean = this.into === undefined || this.updateInto(this.into, folder, result?.status === "interrupted");
-    const failed: boolean = runFails(run.flows) || !updated || otherFailures > 0;
-    tell({ ...(failed && { failed }), ...(isUnsafe(run) && { unsafe: true }) });
+    process.stdout.write(`\n${endingOf(written)}\n${contentsText(written)}\n${this.elsewhere}Proof player: ${join(folder, "index.html")}\n`);
+    const into: "updated" | "unsafe" | "unchanged" = this.into === undefined ? "updated" : this.updateInto(this.into, folder, result?.status === "interrupted");
+    const failed: boolean = runFails(run.flows) || into === "unchanged" || otherFailures > 0;
+    // The player that was updated may have held a secret before.
+    const unsafe: boolean = isUnsafe(run) || into === "unsafe";
+    tell({ player: true, ...(failed && { failed }), ...(unsafe && { unsafe }) });
     // Playwright calls a run passed when nothing ran, or when a flow caught its own failed check.
-    return result?.status === "passed" && (failed || isUnsafe(run)) ? { status: "failed" } : undefined;
+    return result?.status === "passed" && (failed || unsafe) ? { status: "failed" } : undefined;
   }
 
   /** Writes the run's files, with as much as fits inside index.html. */
@@ -514,19 +560,25 @@ export default class ProofReporter implements Reporter {
     }
   }
 
-  /** Whether the player was updated, or didn't have to be. */
-  private updateInto(into: string, folder: string, interrupted: boolean): boolean {
+  /** What came of the player to update. */
+  private updateInto(into: string, folder: string, interrupted: boolean): "updated" | "unsafe" | "unchanged" {
     if (interrupted) {
       process.stderr.write(`The run was interrupted, so ${into} is unchanged.\n`);
-      return false;
+      return "unchanged";
     }
     try {
-      process.stdout.write(describeUpdate(updateProofs(into, { from: folder })));
-      return true;
+      const update = updateProofs(into, { from: folder });
+      process.stdout.write(describeUpdate(update));
+      return update.unsafe ? "unsafe" : "updated";
     } catch (error) {
       process.stderr.write(`${into} was not updated: ${lineOf(error)}\n`);
-      return false;
+      return "unchanged";
     }
+  }
+
+  /** Something broke before or around the tests, such as a flow that doesn't load. Playwright prints it. */
+  onError({ message = "" }: TestError): void {
+    if (!message.includes("No tests found")) tell({ broken: true });
   }
 
   printsToStdio(): boolean {

@@ -47,6 +47,14 @@ function proofView(entry) {
   where.append(...(told.get(flow).at ? [" · ", dated(told.get(flow).at)] : []));
   if (flow.project && flow.project !== "default") where.append(" · " + flow.project);
   if (group && paramsText(flow.scenario)) where.append(" · " + paramsText(flow.scenario));
+  // The page's own header says it when all proofs are on it.
+  const subject = document.querySelector("header .subject");
+  if (subject) {
+    const same = document.createElement("span");
+    same.className = "subject";
+    same.append(...subject.cloneNode(true).childNodes, " · ");
+    where.prepend(same);
+  }
   top.append(where);
   if (flow.note) top.append(text("p", flow.note, "mute"));
   section.append(top);
@@ -162,8 +170,10 @@ function cardOf(entry, play, lengthText, jump) {
       // The failure first: it is what someone opens this for.
       [...checks.filter((event) => event.kind === "fail"), ...checks.filter((event) => event.kind === "check")].map(toGo));
   }
+  const end = flow.events[flow.events.length - 1];
+  if (end && end.kind === "fail" && end.at === flow.failedAt) words.append(text("p", "The test stopped there. What it had still to do did not run.", "detail"));
   if ((flow.notCovered || []).length) listed("Not covered", flow.notCovered.map((what) => text("li", what)));
-  if (flow.events.length && !(flow.clips || []).length && !flow.video) words.append(text("p", "No page was opened, so there is nothing to see. The checks are on the timeline.", "detail"));
+  if (flow.events.length && !(flow.clips || []).length && !flow.video) words.append(text("p", flow.events.some((event) => event.shot) ? "Nothing was filmed. There is a picture of where it ended." : "No page was opened, so there is nothing to see. The checks are on the timeline.", "detail"));
   // The load is cut from the video, so a slow one is said here.
   if (flow.loadSeconds >= 5) words.append(text("p", "The first page took " + flow.loadSeconds.toFixed(1) + " s to show. That wait is not in the video.", "detail"));
   const start = action("", "start", play);
@@ -327,9 +337,9 @@ function playerOf(entry) {
   // ---- The steps beside it ----
   const side = box("side");
   const noted = flow.trail.filter((row) => row.source === "test").length;
-  const lane = (flow.trailFailed ? "the server could not be read" : !flow.trailRead ? "server not read" : flow.trailStandIn ? many(flow.trail.length - noted, "made-up server row") + " (stand-in)" : "the server did " + many(flow.trail.length - noted, "thing")) + (noted ? " · the test noted " + noted : "");
+  const lane = (flow.trailFailed ? "the server could not be read" : !flow.trailRead ? "" : flow.trailStandIn ? many(flow.trail.length - noted, "made-up server row") + " (stand-in)" : "the server did " + many(flow.trail.length - noted, "thing")) + (noted ? " · the test noted " + noted : "");
   const untagged = flow.untagged || [];
-  const heading = text("span", "Steps · " + lane + (untagged.length ? " · some requests not tagged" : ""));
+  const heading = text("span", "Steps" + (lane ? " · " + lane.replace(/^ · /, "") : "") + (untagged.length ? " · some requests not tagged" : ""));
   if (flow.trailFailed) heading.title = flow.trailFailed;
   else if (untagged.length) heading.title = "Server work for these is matched by time only: " + untagged.join("; ");
   const foldAll = action("Fold all", "", () => {
@@ -378,7 +388,7 @@ function playerOf(entry) {
     const go = action("", "go", () => { toEvent(event); toFilm(); });
     const what = text("span", event.text + " ", "what");
     go.append(retried ? signed("·", "none", "Did not hold yet") : isCheck(event) ? sign(event) : text("span", event.kind === "snapshot" ? "▣" : "·", "sign none"), what);
-    if (hasSeverity && event.kind === "check") what.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
+    if (hasSeverity && isCheck(event) && !event.outside && !retried) what.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
     if (event.why && !event.outside) go.append(text("span", event.why.sentence, "why"));
     if ((event.tested || []).length) go.append(text("span", "Tested: " + event.tested.join("; ") + (event.notFilmed ? ". It looked at a page the flow opened by itself, which was not filmed. Open it with actors.open(…) and it will be" : event.valuesOnly ? ". Values only, no page was looked at" : ""), "tested"));
     const label = labelOf(flow, event.page);

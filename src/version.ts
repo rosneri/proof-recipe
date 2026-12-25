@@ -1,6 +1,7 @@
 import type { RunStamp } from "./types.js";
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import { relative, sep } from "node:path";
 
 /** Finds which version of the app a proof ran against, or says that it isn't known. */
 
@@ -11,6 +12,12 @@ export interface Version {
   commitNote?: string;
 }
 
+/** The app that was found, by itself, at the address. */
+export interface AppFound extends Version {
+  /** The folder it runs in. */
+  folder?: string;
+}
+
 export const notKnown = "not known";
 
 export interface Asked {
@@ -19,6 +26,8 @@ export interface Asked {
   commit?: string;
   /** The app's folder on this machine, when they said that. */
   appFolder?: string;
+  /** The proofs' own folder. What changes in it changes nothing of the app. */
+  proofs?: string;
 }
 
 /** A git hook, for one, says which repo git is in. The app's is asked for by its folder. */
@@ -39,17 +48,31 @@ function startOf(pid: string): number | undefined {
   return Date.now() / 1000 - (Number(days) * 86_400 + Number(hours) * 3_600 + Number(minutes) * 60 + Number(seconds));
 }
 
-/** Whether the folder came to this commit after the program in it had started. */
-function movedSince(folder: string, pid: string): boolean {
-  const moved = Number(/@\{(\d+)/.exec(run("git", ["-C", folder, "reflog", "-1", "--date=unix", "--format=%gd", "HEAD"]) ?? "")?.[1]);
-  const started: number | undefined = startOf(pid);
-  return started !== undefined && moved > started + 1;
+/** All of a repo but the proofs in it, as git takes it. */
+function without(proofs: string | undefined, folder: string): string[] {
+  const top: string | undefined = proofs === undefined ? undefined : topOf(folder);
+  const inside: string = top === undefined ? "" : relative(realpathSync(top), realpathSync(proofs!));
+  return inside === "" || inside.startsWith("..") ? [] : ["--", ":/", `:(exclude,top)${inside.split(sep).join("/")}`];
 }
 
-function commitIn(folder: string): { commit: string; changed: boolean } | undefined {
+/** The root of the repo a folder is in. */
+export function topOf(folder: string): string | undefined {
+  return run("git", ["-C", folder, "rev-parse", "--show-toplevel"]);
+}
+
+/** Whether the app's own files came to another commit after the program in the folder had started. */
+function movedSince(folder: string, pid: string, only: string[]): boolean {
+  const moved = Number(/@\{(\d+)/.exec(run("git", ["-C", folder, "reflog", "-1", "--date=unix", "--format=%gd", "HEAD"]) ?? "")?.[1]);
+  const started: number | undefined = startOf(pid);
+  if (started === undefined || !(moved > started + 1)) return false;
+  const then: string | undefined = run("git", ["-C", folder, "rev-parse", `HEAD@{${new Date(started * 1000).toISOString()}}`]);
+  return then === undefined || run("git", ["-C", folder, "diff", "--name-only", then, "HEAD", ...only]) !== "";
+}
+
+function commitIn(folder: string, only: string[]): { commit: string; changed: boolean } | undefined {
   const commit: string | undefined = run("git", ["-C", folder, "rev-parse", "--short", "HEAD"]);
   if (!commit) return undefined;
-  return { commit, changed: Boolean(run("git", ["-C", folder, "status", "--porcelain"])) };
+  return { commit, changed: Boolean(run("git", ["-C", folder, "status", "--porcelain", ...only])) };
 }
 
 /** The port, when the address is this machine. */
@@ -111,20 +134,22 @@ function onMac(port: number): Listening | undefined {
   return pid && folder ? { pid, folder } : undefined;
 }
 
-export function versionOf({ baseUrl, commit, appFolder }: Asked): Version {
+export function versionOf({ baseUrl, commit, appFolder, proofs }: Asked): AppFound {
   if (commit) return { commit, commitNote: "as given when it was recorded" };
   const changedToo = (changed: boolean): string => (changed ? ", which had changes not committed yet" : "");
   if (appFolder) {
-    const found = commitIn(appFolder);
+    const found = commitIn(appFolder, without(proofs, appFolder));
     return found ? { commit: found.commit, commitNote: `from the app's folder${changedToo(found.changed)}` } : { commit: notKnown };
   }
   const port: number | undefined = localPort(baseUrl);
   if (port === undefined) return { commit: notKnown };
   const app: Listening | undefined = process.platform === "linux" ? onLinux(port) : process.platform === "darwin" ? onMac(port) : undefined;
-  const found = app && commitIn(app.folder);
-  if (!found) return { commit: notKnown };
-  const older: string = movedSince(app.folder, app.pid) ? ". The app was started before this commit was there, so it may still run an earlier one" : "";
-  return { commit: found.commit, commitNote: `from the folder the app ran in on this computer${changedToo(found.changed)}${older}` };
+  if (!app) return { commit: notKnown };
+  const only: string[] = without(proofs, app.folder);
+  const found = commitIn(app.folder, only);
+  if (!found) return { commit: notKnown, folder: app.folder };
+  const older: string = movedSince(app.folder, app.pid, only) ? ". The app was started before this commit was there, so it may still run an earlier one" : "";
+  return { commit: found.commit, commitNote: `from the folder the app ran in on this computer${changedToo(found.changed)}${older}`, folder: app.folder };
 }
 
 /** The same without how it is known: "commit a1b2c3d (which had changes not committed yet)". */

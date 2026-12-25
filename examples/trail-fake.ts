@@ -1,4 +1,4 @@
-import type { ReadTrail } from "../src/types";
+import type { ReadTrail } from "proof-recipe";
 
 /** Says that these rows are made up, so the player labels them. */
 export const standIn = true;

@@ -1,4 +1,6 @@
 import { namesSecret } from "./address.js";
+import { surelyMeant } from "./mistake.js";
+import type { VariationOptions } from "./proof.js";
 import type { Secret } from "./hidden.js";
 import type { ProvenFlow } from "./types.js";
 
@@ -33,12 +35,47 @@ export function titleOf(name: string): string {
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
+/** The fields of an entry that say how Playwright runs it, when they hold what those hold. A table may use the same words for its own. */
+const choices: Record<string, (value: unknown) => boolean> = {
+  use: (value) => typeof value === "object" && value !== null && !Array.isArray(value),
+  tag: (value) => (Array.isArray(value) ? value : [value]).every((each) => typeof each === "string" && each.startsWith("@")),
+  annotation: (value) => (Array.isArray(value) ? value : [value]).every((each) => typeof (each as { type?: unknown } | null)?.type === "string"),
+  skip: (value) => typeof value === "boolean" || typeof value === "string",
+  fixme: (value) => typeof value === "boolean" || typeof value === "string",
+  fail: (value) => typeof value === "boolean" || typeof value === "string",
+  slow: (value) => typeof value === "boolean" || typeof value === "string",
+  only: (value) => typeof value === "boolean",
+};
+
+function isChoice(key: string, value: unknown): boolean {
+  return choices[key]?.(value) ?? false;
+}
+
+export function choicesOf(value: unknown): VariationOptions {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([key, field]) => isChoice(key, field)));
+}
+
+/** A field, or an option of the claim, that was surely meant to be one that does something: what was typed, and what was meant. */
+export function misspeltField(value: unknown): [string, string] | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const known: string[] = ["description", "title", ...Object.keys(choices)];
+  for (const key of Object.keys(value)) {
+    const meant: string | undefined = known.includes(key) ? undefined : surelyMeant(key, known);
+    const field: unknown = (value as Record<string, unknown>)[key];
+    // What that one could not hold is the table's own.
+    const fits: boolean = meant !== undefined && (choices[meant]?.(field) ?? typeof field === "string");
+    if (meant !== undefined && fits && !(meant in value)) return [key, meant];
+  }
+  return undefined;
+}
+
 /** What a variation sets, as text: a plain object's simple fields. One named like a secret is not shown. */
 export function paramsOf(value: unknown): Record<string, string> | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const params: Record<string, string> = {};
   for (const [key, field] of Object.entries(value)) {
-    if (key === "description" || key === "title") continue;
+    if (key === "description" || key === "title" || isChoice(key, field)) continue;
     if (shownAsText(field)) params[key] = namesSecret(key) ? "[hidden]" : String(field);
   }
   return Object.keys(params).length > 0 ? params : undefined;

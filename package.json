@@ -1,9 +1,27 @@
 {
   "name": "proof-recipe",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "license": "MIT",
   "description": "Prove a user flow end to end: drive it with Playwright, record the video, and get a self-contained player with the test's steps (and optionally the server's work) beside the recording.",
+  "keywords": [
+    "playwright",
+    "e2e",
+    "proof",
+    "video",
+    "recording",
+    "testing",
+    "agents"
+  ],
+  "homepage": "https://github.com/rosneri/proof-recipe#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rosneri/proof-recipe.git"
+  },
+  "bugs": "https://github.com/rosneri/proof-recipe/issues",
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "bin": {
     "proof-recipe": "dist/cli.js"
@@ -28,23 +46,30 @@
     "./summary": {
       "types": "./dist/summary.d.ts",
       "default": "./dist/summary.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "docs",
+    "examples/*.ts",
+    "skills",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "prepare": "tsc -p tsconfig.build.json",
     "prove": "tsx scripts/prove.ts",
     "export": "tsx src/cli.ts export",
     "update": "tsx src/cli.ts update",
     "search": "tsx src/cli.ts search",
     "selftest": "tsx scripts/prove.ts 01-sign-in 02-name-update 03-profile-page-kept 04-crew-sees-the-new-name 05-on-a-phone 06-not-yet --project selftest && tsx scripts/selftest-update.ts && tsx scripts/check-player.ts && tsx scripts/check-features.ts",
+    "picture": "tsx scripts/picture.ts",
     "example": "tsx scripts/example.ts",
     "planted": "tsx scripts/planted.ts",
+    "reference": "tsx scripts/reference.ts",
     "test": "vitest run --exclude 'tests/browser/**'",
     "test:browser": "playwright test --config tests/browser.config.ts",
     "typecheck": "tsc --noEmit"
@@ -58,6 +83,6 @@
     "@types/node": "^22.20.8",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   }
 }

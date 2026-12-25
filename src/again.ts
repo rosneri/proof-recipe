@@ -1,5 +1,5 @@
 import type { Suite, TestCase } from "@playwright/test/reporter";
-import { relative } from "node:path";
+import { dirname, relative } from "node:path";
 
 /** The command that records one proof again. */
 
@@ -44,19 +44,25 @@ function onlyThis(test: TestCase): string {
   return tries.find((each) => !others.some((other) => new RegExp(each, "i").test(other))) ?? `/${whole}/`;
 }
 
-export function commandOf(test: TestCase, { file, flow, configFile }: { file: string; flow: string; configFile?: string | undefined }): string {
+export interface Around {
+  file: string;
+  flow: string;
+  configFile?: string | undefined;
+  /** Every project of the config. */
+  projects?: { name: string; testDir: string }[];
+}
+
+export function commandOf(test: TestCase, { file, flow, configFile, projects = [] }: Around): string {
   const only: string = onlyThis(test);
   const grep: string = only.startsWith("-") ? `--grep=${quoted(only)}` : `--grep ${quoted(only)}`;
   const called: string | undefined = process.env[calledAs];
   if (called) {
     const name: string = test.parent.project()?.name ?? "";
-    const isOnly: boolean = (topOf(test).suites ?? []).length < 2;
-    const [start, ...options] = called
-      .replace(/\n--project\n\{project\?\}/, isOnly ? "" : "\n--project\n{project}")
-      .replace(/\n--project\n\{project\}/, name === "" ? "" : `\n--project\n${name.replaceAll("$", "$$$$")}`)
-      .split("\n");
-    const from: string | undefined = test.parent.project()?.testDir;
-    // A flow in a folder of its project is called by its path there.
+    const isShared: boolean = projects.filter(({ testDir }) => !relative(testDir, file).startsWith("..")).length > 1;
+    const [start, ...typed] = called.split("\n");
+    const options: string[] = isShared && name !== "" ? ["--project", name, ...typed] : typed;
+    // A flow in a folder of its project is called by its path there, or from the config when projects have folders of their own.
+    const from: string | undefined = new Set(projects.map(({ testDir }) => testDir)).size > 1 && configFile ? dirname(configFile) : test.parent.project()?.testDir;
     const inside: string = from === undefined ? "" : relative(from, file).replaceAll("\\", "/").replace(/\.proof\.[cm]?[jt]sx?$/, "");
     return [start, quoted(inside === "" || inside.startsWith("..") ? flow : inside), ...options.map(quoted), grep].join(" ");
   }

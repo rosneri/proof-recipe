@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { exits, Mistake } from "../mistake.js";
+import { configFrom, isFound } from "./home.js";
 import { readArgs, type Command } from "./args.js";
 
 export const initCommand: Command = {
@@ -14,6 +15,7 @@ export const initCommand: Command = {
     { name: "dry-run", says: "Only list the changes" },
     { name: "yes", short: "y", says: "Don't ask before making them" },
   ],
+  more: ["It asks before it changes anything, unless there is no terminal to ask in."],
   examples: ["proof-recipe init", "proof-recipe init e2e/proof --url http://localhost:5173"],
 };
 
@@ -50,7 +52,7 @@ export default defineConfig<ProofOptions>({
   reporter: [["list"], ["proof-recipe/reporter"]],
   use: {
     ...devices["Desktop Chrome"],
-    baseURL: process.env.PROOF_BASE_URL ?? ${JSON.stringify(url)},
+    baseURL: process.env.PROOF_BASE_URL || ${JSON.stringify(url)},
     launchOptions: process.env.PROOF_CHROMIUM ? { executablePath: process.env.PROOF_CHROMIUM } : {},
     // Who starts signed in. A flow then opens them by name: await actors.open("member").
     // signedIn: {
@@ -113,6 +115,15 @@ export function withScript(text: string, name: string, command: string): string 
   return `${JSON.stringify(right, null, indent)}${eol}`;
 }
 
+/** Whether this config is the one the command finds from here. */
+function isTheOne(config: string, from: string): boolean {
+  try {
+    return configFrom(from) === config;
+  } catch {
+    return false;
+  }
+}
+
 function packageAbove(from: string): string | undefined {
   for (let folder = from, last = ""; folder !== last; last = folder, folder = dirname(folder)) {
     if (existsSync(join(folder, "package.json"))) return join(folder, "package.json");
@@ -170,8 +181,9 @@ export async function init(typed: string[]): Promise<number> {
   const home: string = dirname(packagePath);
   const inside: string = relative(home, folder).split(sep).join("/");
   // Found without being told, up to three folders down.
-  const isFound: boolean = !inside.startsWith("..") && inside.split("/").length <= 3;
-  const command: string = isFound ? "proof-recipe prove" : `proof-recipe prove --config ${inside}`;
+  const found: boolean = !inside.startsWith("..") && isFound(inside);
+  const named: string = /^[\w./-]+$/.test(inside) ? inside : `"${inside}"`;
+  const command: string = found ? "proof-recipe prove" : `proof-recipe prove --config ${named}`;
   const theirs: string | undefined = pkg.scripts?.prove;
   const flow: string = join(folder, "flows", "first.proof.ts");
   const ignore: string = join(folder, ".gitignore");
@@ -205,8 +217,12 @@ export async function init(typed: string[]): Promise<number> {
   const manager = managerOf(home, pkg);
   const missing: string[] = missingFrom(home);
   const add: string = { npm: "npm install -D", pnpm: "pnpm add -D", yarn: "yarn add -D", bun: "bun add -d" }[manager];
-  const sources: string[] = missing.map((each) => (each === "proof-recipe" ? "proof-recipe@github:rosneri/proof-recipe#release" : each));
-  const start: string = !isOther ? { npm: "npm run prove", pnpm: "pnpm prove", yarn: "yarn prove", bun: "bun run prove" }[manager] : isFound ? "npx proof-recipe prove" : `npx proof-recipe prove --config ${inside}`;
+  // npm builds it from the repository. The others take the copy that is built already.
+  const source: string = `proof-recipe@github:rosneri/proof-recipe${manager === "npm" ? "" : "#release"}`;
+  const sources: string[] = missing.map((each) => (each === "proof-recipe" ? source : each));
+  // With another proof folder beside it, the command alone would not know which.
+  const isOnly: boolean = found && isTheOne(config, home);
+  const start: string = !isOther && isOnly ? { npm: "npm run prove", pnpm: "pnpm prove", yarn: "yarn prove", bun: "bun run prove" }[manager] : isOnly ? "npx proof-recipe prove" : `npx proof-recipe prove --config ${named}`;
   const steps: string[] = [
     ...(sources.length > 0 ? [`${add} ${sources.join(" ")}`] : []),
     "npx playwright install chromium   (once, for the browser)",

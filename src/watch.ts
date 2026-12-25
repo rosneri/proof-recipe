@@ -191,7 +191,7 @@ function wordsOf({ category, title, params }: StepData): string {
   const expected: unknown = params?.expected;
   // An assertion with nothing to compare has only its options here.
   const compared: boolean = expected !== undefined && !(isPlain(expected) && Object.keys(expected).every((key) => key === "timeout"));
-  return `${target ?? "a value"} ${words}${compared ? ` ${shortly(expected)}` : ""}`;
+  return `${target ?? (/^to have (title|address)/.test(words) ? "the page" : "a value")} ${words}${compared ? ` ${shortly(expected)}` : ""}`;
 }
 
 export class StepWatch {

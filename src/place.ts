@@ -39,6 +39,10 @@ export function placed(
   offset: number,
   traces: StepTrace[] = [],
 ): TrailRow[] {
+  rows.forEach((row, index) => {
+    const wrong: string | undefined = typeof row?.name !== "string" || row.name === "" ? "no name" : Number.isNaN(Date.parse(row.at)) ? `no time that can be read in "at" (${JSON.stringify(row.at)})` : undefined;
+    if (wrong !== undefined) throw new Error(`row ${index + 1} that readTrail gave has ${wrong}. Each has a name, and at as a date such as "2026-01-31T09:30:00.000Z".`);
+  });
   const traced = new Map(traces.map((trace) => [trace.traceId, trace.step]));
   const byRequest = new Map<string, number>();
   const foreign = new Set<string>();

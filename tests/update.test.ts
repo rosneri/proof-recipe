@@ -70,6 +70,28 @@ describe("updating chosen proofs of a player", () => {
     expect(existsSync(join(update.backup, "shots/pay-web-1-001.png"))).toBe(false);
   });
 
+  it("keeps notes from any editor, also ones that begin like the tool's own lines", () => {
+    const target: string = folder(old(), "old");
+    const fresh: string = folder(run([flow("pay", "card", "pay-web-1")], "bbb"), "new");
+    updateProofs(target, { from: fresh });
+    const path: string = join(target, "summary.md");
+    const notes: string[] = ["# 3 failed tries before this one", "Against the old build, commit abc, it did not hold."];
+    writeFileSync(path, readFileSync(path, "utf8").replace("<!-- Notes", `${notes.join("\n\n")}\n\n<!-- Notes`).replaceAll("\n", "\r\n"));
+    updateProofs(target, { from: fresh });
+    const kept: string = readFileSync(path, "utf8");
+    for (const note of notes) expect(kept.split(note).length).toBe(2);
+    expect(kept.match(/^Against local/gm)).toHaveLength(1);
+    expect(kept.match(/^# /gm)).toHaveLength(2);
+  });
+
+  it("is of the run its proofs are of, when none is left of its own", () => {
+    const target: string = folder(old(), "old");
+    updateProofs(target, { from: folder(run([flow("stock", undefined, "stock-web-1")], "bbb"), "new") });
+    updateProofs(target, { remove: ["stock"] });
+    expect(readPlayer(readFileSync(join(target, "index.html"), "utf8")).run.commit).toBe("aaa");
+    expect(readFileSync(join(target, "summary.md"), "utf8")).toMatch(/^Against local .*aaa/m);
+  });
+
   it("adds a new proof and removes a named one", () => {
     const target = folder(old(), "old");
     const source = folder(run([flow("menu", "menu", "menu-web-1")], "bbb"), "new");

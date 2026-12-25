@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { helpOf, readArgs } from "../src/cli/args.js";
-import { configFrom, flowsOf, isCalled, nameOfFlow } from "../src/cli/home.js";
+import { called, configFrom, flowsOf, nameOfFlow } from "../src/cli/home.js";
 import { withScript } from "../src/cli/init.js";
 import { commands, endings, main } from "../src/cli/main.js";
 import { proveCommand } from "../src/cli/prove.js";
@@ -60,7 +60,6 @@ describe("the command", () => {
     expect(await mistake("prov")).toContain("Did you mean prove?");
     expect(await mistake("prove", "--agianst", "x")).toContain("Did you mean --against?");
     expect(await mistake("prove", "--grep")).toContain("--grep needs a value");
-    expect(await mistake("prove", "--commit", "a", "--commit", "b")).toContain("given twice");
     expect(await mistake("prove", "--video=yes")).toContain("takes no value");
     expect(await mistake("prove")).toContain("npx proof-recipe init");
     expect(await mistake("export", "--fps", "abc")).toContain("--fps is a number");
@@ -73,20 +72,47 @@ describe("the command", () => {
 
   it("knows a flow by every name it prints for it, and a wrong one by the closest", async () => {
     put("proof/proof.config.ts", `export default { testDir: "./flows" }`);
+    put("proof/flows/checkout.proof.ts");
+    expect(await mistake("prove", "checkout")).toContain("leaves out the one flow in its folder");
+    put("proof/proof.config.ts", `export default { testDir: "./flows", testMatch: /.*\\.proof\\.ts/ }`);
     for (const name of ["checkout", "sign-in", "web/pay", "admin/pay"]) put(`proof/flows/${name}.proof.ts`);
     put("proof/other/not-ours.proof.ts");
     expect(await mistake("prove", "chekout")).toContain("Did you mean checkout?");
     expect(await mistake("prove", "sign")).toContain("Did you mean sign-in?");
     expect(said).toContain("There are: admin/pay, checkout, sign-in, web/pay\n");
     expect(await mistake("prove", "pay")).toContain('2 flows are called "pay": admin/pay, web/pay');
-    const all: string[] = flowsOf(join(home, "proof/proof.config.ts"));
-    for (const file of all) expect(all.filter((each) => isCalled(each, nameOfFlow(file, all)))).toEqual([file]);
+    const flows: string = join(home, "proof/flows");
+    const all: string[] = flowsOf({ startsApp: false, projects: [{ name: "", folder: flows, matches: ["**/*.proof.ts"], ignores: [] }] }).map(({ file }) => file);
+    const homes = { cwd: home, home: join(home, "proof"), folders: [flows] };
+    expect(all).toHaveLength(4);
+    for (const file of all) expect(called(nameOfFlow(file, all), all, homes)).toEqual([file]);
+    // A path that can be typed, or completed by the shell, or is printed.
+    expect(called("proof/flows/web/pay.proof.ts", all, homes)).toEqual([join(flows, "web/pay.proof.ts")]);
+    expect(called("./flows/checkout", all, homes)).toEqual([join(flows, "checkout.proof.ts")]);
+  });
+
+  it("asks when two projects both have what was named, and knows a flow beside another of its name", async () => {
+    put("proof.config.ts", `export default { testMatch: /.*\\.proof\\.ts/, projects: [{ name: "shop", testDir: "a" }, { name: "admin", testDir: "b" }] }`);
+    for (const path of ["a/pay", "b/pay", "b/deep/users", "b/users"]) put(`${path}.proof.ts`);
+    expect(await mistake("prove", "pay")).toContain('2 flows are called "pay": a/pay, b/pay');
+    const all: string[] = ["a/pay", "b/pay", "b/deep/users", "b/users"].map((path) => join(home, `${path}.proof.ts`));
+    const homes = { cwd: home, home, folders: [join(home, "a"), join(home, "b")] };
+    expect(called("users", all, homes)).toEqual([join(home, "b/users.proof.ts")]);
+    expect(await mistake("prove", "--project", "shop", "users")).toContain("not a flow of shop, but of admin");
+    expect(await mistake("prove", "--project", "nope")).toContain("It has: shop, admin.");
   });
 
   it("refuses an address or deployment it can't use before anything runs", async () => {
-    put("proof.config.ts", `export default { use: { baseURL: process.env.PROOF_BASE_URL ?? "http://127.0.0.1:9" }, projects: [{ name: "desktop" }] }`);
+    put("proof.config.ts", `export default { testMatch: /.*\\.proof\\.ts/, use: { baseURL: process.env.PROOF_BASE_URL ?? "http://127.0.0.1:48123" }, projects: [{ name: "desktop" }] }`);
     put("a.proof.ts");
     expect(await mistake("prove", "--against", "my-staging")).toContain("set PROOF_MY_STAGING_URL");
+    vi.stubEnv("PROOF_AGAINST", "my-staging");
+    expect(await mistake("prove")).toContain("set PROOF_MY_STAGING_URL");
+    vi.stubEnv("PROOF_MY_STAGING_URL", "http://127.0.0.1:48123");
+    said = "";
+    expect(await main(["prove"])).toBe(exits.noApp);
+    expect(said).toContain("http://127.0.0.1:48123 does not answer. Start the app");
+    vi.unstubAllEnvs();
     expect(await mistake("prove", "--base-url", "localhost:3000")).toContain("--base-url is an address");
     expect(await mistake("prove", "--project", "desktp")).toContain("Did you mean desktop?");
     expect(await mistake("prove", "--into", "nowhere")).toContain("No proof player");
@@ -94,12 +120,30 @@ describe("the command", () => {
 });
 
 describe("the options of prove", () => {
+  it("reads the word after --only-changed as what to compare with", () => {
+    expect(readArgs(["--only-changed", "main", "pay"], proveCommand, true)).toMatchObject({ names: ["pay"], passed: ["--only-changed=main"] });
+    expect(readArgs(["pay", "--only-changed"], proveCommand, true)).toMatchObject({ names: ["pay"], passed: ["--only-changed"] });
+  });
+
   it("passes Playwright's own on, and keeps its own", () => {
-    const { names, flags, passed } = readArgs(["--", "pay", "--headed", "--retries", "2", "--trace=on", "-g", "card", "--project", "a", "--project=b", "-j", "4", "--", "--anything"], proveCommand, true);
+    const { names, flags, passed } = readArgs(["--", "pay", "--headed", "--retries", "2", "--trace=on", "-g", "card", "--project", "a", "--project=b", "-j", "4", "-j2", "--update-snapshots", "all", "--config", "a", "--config", "b", "--", "--anything", "--reporter", "line"], proveCommand, true);
     expect(names).toEqual(["pay"]);
-    expect(passed).toEqual(["--headed", "--retries=2", "--trace=on", "-j", "4", "--anything"]);
+    expect(passed).toEqual(["--headed", "--retries=2", "--trace=on", "-j", "4", "-j", "2", "--update-snapshots=all", "--anything", "--reporter=line"]);
+    expect(flags.get("config")).toEqual(["a", "b"]);
     expect(flags.get("grep")).toEqual(["card"]);
     expect(flags.get("project")).toEqual(["a", "b"]);
+  });
+});
+
+describe("what the config says", () => {
+  const listed = (more: object): Parameters<typeof flowsOf>[0] => ({ startsApp: false, projects: [{ name: "", folder: join(home, ".worktrees/w/proof"), matches: ["*.PROOF.ts"], ignores: [], ...more }] });
+  const names = (more: object): string[] => flowsOf(listed(more)).map(({ file }) => file.slice(join(home, ".worktrees/w/proof/").length));
+
+  it("finds flows as Playwright does, also under a folder that starts with a dot", () => {
+    for (const path of ["pay", "deep/.own/users"]) put(`.worktrees/w/proof/${path}.proof.ts`);
+    expect(names({})).toEqual(["deep/.own/users.proof.ts", "pay.proof.ts"]);
+    expect(names({ matches: ["**/deep/**/*.ts"] })).toEqual(["deep/.own/users.proof.ts"]);
+    expect(names({ ignores: ["deep/**"] })).toEqual(["pay.proof.ts"]);
   });
 });
 
@@ -115,6 +159,10 @@ describe("finding the config", () => {
     expect(configFrom(join(home, "apps/shop/proof/flows/web"))).toBe(config);
     put("apps/admin/proof/proof.config.ts");
     expect(() => configFrom(home)).toThrow(/There are 2 proof folders here: apps\/admin\/proof, apps\/shop\/proof/);
+    put("apps/shop/proof/flows/order.proof.ts");
+    expect(configFrom(home, ["order:12"])).toBe(config);
+    expect(configFrom(home, ["apps/shop/proof/flows/order.proof.ts"])).toBe(config);
+    expect(() => configFrom(home, ["order", "stock"])).toThrow(/2 proof folders/);
   });
 });
 
@@ -174,15 +222,20 @@ describe("settings", () => {
     expect(() => checkSettings({ videoFrom: "load" })).toThrow(/videoFrom is "loaded" or "opened"/);
     expect(() => checkSettings({ recordingSize: { width: 1280 } })).toThrow(/recordingSize is a width and a height/);
     expect(() => checkSettings({ signedin: {} })).toThrow("There is no setting signedin. Did you mean signedIn?");
+    for (const [typed, meant] of [["masks", "mask"], ["maks", "mask"], ["msk", "mask"], ["shwn", "shown"], ["htmlMask", undefined], ["signedOut", undefined], ["mark", undefined], ["task", undefined]] as const) {
+      if (meant) expect(() => checkSettings({ [typed]: [] }), typed).toThrow(`Did you mean ${meant}?`);
+      else if (typed !== "htmlMask") expect(() => checkSettings({ [typed]: "x" }), typed).not.toThrow();
+    }
     expect(() => checkSettings({ signedIn: { ada: { account: "a" } } })).toThrow(/signedIn\.ada is/);
     expect(() => checkSettings({ viewport: null, baseURL: "x", myOwn: 1, htmlMoments: false, videoFrom: "opened", signedIn: { ada: "a.json" } })).not.toThrow();
     expect(() => checkOptions({ trial: "x", configDir: "/", _mode: "test" }, ["out", "trail"])).toThrow("The reporter has no option trial. Did you mean trail? It has: out, trail.");
+    expect(() => checkOptions({ onlyFailures: true, configDir: "/" }, ["out"])).not.toThrow();
   });
 
   it("notices a name that is almost someone's", () => {
-    expect(almost("membr", ["member", "admin"])).toBe("member");
+    expect(almost("memebr", ["member", "admin"])).toBe("member");
     expect(almost("Member", ["member"])).toBe("member");
-    for (const name of ["member", "member2", "member 2", "visitor"]) expect(almost(name, ["member", "admin"])).toBeUndefined();
+    for (const name of ["member", "member2", "member 2", "visitor", "nonmember", "member-b", "members", "adam"]) expect(almost(name, ["member", "admin", "ada"])).toBeUndefined();
     expect(misspelt({ PROOF_VIDOE: "1", PROOF_MEMBER_EMAIL: "a", PROOF_VIDEO: "1", PROOF_STAGING_URL: "x" })).toEqual(["PROOF_VIDOE is not a variable of this tool. Did you mean PROOF_VIDEO?"]);
     expect(nearest("xyz", ["prove"])).toBeUndefined();
   });

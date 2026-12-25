@@ -87,7 +87,7 @@ export function contentsOf(run: ProofRun): Contents {
   const looked: string = run.unfinished && flows.every((flow) => flow.searched === undefined)
     ? "Not searched for secrets, because the run had not finished."
     : unknown === 0
-      ? `No ${harmless.size > 0 ? "other " : ""}known secrets found in the text${recordings === 0 && pictures === 0 ? "" : "; pictures and recordings not searched"}.`
+      ? `No ${harmless.size > 0 ? "other " : ""}known secrets found in the text${recordings === 0 && pictures === 0 ? "" : ", or on the pages at each step and check. What the recordings show in between is not searched"}.`
       : `Pictures and recordings are not searched. ${unknown === flows.length ? "The" : `For ${many(unknown, "proof")}, the`} run's own secrets were not known here, so the text was only searched for what is shaped like a token.`;
   return {
     size: [

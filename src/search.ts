@@ -145,6 +145,11 @@ export function searched(folder: string, run: ProofRun, known: Known[], harmless
       });
       const texts: Place[] = [...placesOf(flow), ...(index === 0 ? [{ text: about, where: "the top of the player" }] : [])];
       const found: Found[] = findKnown([...texts, ...pages.map((page) => ({ ...page, text: `${page.text}\n${joined(page.text)}` }))], known);
+      for (const { name, where } of flow.carries?.onScreen ?? []) {
+        const known: Found | undefined = found.find((each) => each.name === name);
+        if (known) known.where.push(...where);
+        else found.push({ name, where });
+      }
       const lookLike: Found[] = findShaped([...texts, ...pages.map((page) => ({ ...page, text: readable(page.text) }))]);
       return { ...flow, ...(found.length > 0 && { found: found.map(called) }), ...(lookLike.length > 0 && { lookLike: lookLike.map(called) }) };
     }),

@@ -110,9 +110,9 @@ test("without scripts it shows the result, the steps, the checks and a picture, 
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page: Page = await context.newPage();
   await page.goto(address);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("7 proved, 1 skipped, 1 failed as expected");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("8 proved, 1 skipped, 1 failed as expected");
   await expect(page.getByText(/download/i)).toBeVisible({ timeout: 5_000 });
-  await expect(page.getByRole("article")).toHaveCount(9);
+  await expect(page.getByRole("article")).toHaveCount(10);
   await expect(page.getByRole("article").first()).toContainText("✓ Harbor says the details do not match");
   await expect(page.getByRole("article").first().getByRole("img")).toBeVisible();
   await context.close();

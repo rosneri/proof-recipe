@@ -1,5 +1,5 @@
 {
-  "player": "282b837ae0c8020e2c5c8a6c25de0c3d49f518f954bbee07ff79481cdcb02391",
+  "player": "6d969ba18908579b895af0b7caa580e3ace784a21f0fb98c0a671f37b4a1dbe7",
   "proofs": [
     {
       "flow": "01-sign-in",
@@ -394,6 +394,95 @@
       ]
     },
     {
+      "flow": "02-name-update",
+      "title": "a member changes their display name › on-a-phone",
+      "project": "selftest",
+      "verdict": "proved",
+      "problems": [],
+      "shown": "ada",
+      "actors": [
+        "ada"
+      ],
+      "trailRead": true,
+      "scenario": {
+        "group": "a member changes their display name",
+        "name": "on-a-phone",
+        "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
+        "title": "On A Phone",
+        "description": "Ada does the same on a phone. The short name is saved, and the header shows it.",
+        "params": {
+          "typed": "Ada on a phone",
+          "saved": "Ada on a phone",
+          "accepted": "true"
+        },
+        "forksAt": 1
+      },
+      "events": [
+        {
+          "kind": "step",
+          "text": "Sign in and open the profile",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "The profile form shows"
+        },
+        {
+          "kind": "check",
+          "text": "The name starts as Ada"
+        },
+        {
+          "kind": "step",
+          "text": "Type the name \"Ada on a phone\" and save",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "Harbor says it is saved"
+        },
+        {
+          "kind": "check",
+          "text": "The header shows Ada on a phone"
+        }
+      ],
+      "trail": [
+        {
+          "name": "session.create",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
+          "step": 0
+        },
+        {
+          "name": "sign_in_email.queue",
+          "outcome": "ok",
+          "effect": "system",
+          "step": 0
+        },
+        {
+          "name": "profile.read",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "save_profile",
+          "outcome": "done",
+          "actor": "test",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "profile.update",
+          "outcome": "ok",
+          "actor": "ada",
+          "effect": "write",
+          "step": 1
+        }
+      ]
+    },
+    {
       "flow": "03-profile-page-kept",
       "title": "the profile page is kept as HTML, fields and all, without its secrets",
       "project": "selftest",
@@ -658,7 +747,7 @@
       "title": "a half-typed name survives a reload",
       "project": "selftest",
       "verdict": "known",
-      "error": "“The half-typed name is still there” did not hold. Expected the field “Display name” to hold \"Ada Lov\". Saw \"Ada\".",
+      "error": "Harbor keeps no drafts yet. “The half-typed name is still there” did not hold. Expected the field “Display name” to hold \"Ada Lov\". Saw \"Ada\".",
       "notCovered": [
         "Drafts kept between two devices"
       ],

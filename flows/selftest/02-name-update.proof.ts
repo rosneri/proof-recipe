@@ -2,8 +2,9 @@ import { expect, variations } from "../../src/proof";
 import { fillSignIn, people, startHarbor } from "./harbor";
 
 /**
- * One claim, three variations: what happens to the name a member types. The variations share their
- * first step and fork where the name is chosen, so the player offers tabs and a side-by-side view.
+ * One claim, four variations: what happens to the name a member types, and the same on a phone. They
+ * share their first step and fork where the name is chosen, so the player offers tabs and a
+ * side-by-side view.
  */
 variations(
   "a member changes their display name",
@@ -26,6 +27,14 @@ variations(
       typed: "Augusta Ada King, Countess of Lovelace",
       saved: "Ada",
       accepted: false,
+    },
+    "on-a-phone": {
+      title: "On A Phone",
+      description: "Ada does the same on a phone. The short name is saved, and the header shows it.",
+      typed: "Ada on a phone",
+      saved: "Ada on a phone",
+      accepted: true,
+      use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     },
   },
   async ({ actors, proof, variant }) => {

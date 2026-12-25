@@ -1,9 +1,10 @@
 import type { Browser, BrowserContext, Page, Request, Response } from "@playwright/test";
 import { createHash, randomBytes, scryptSync } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { looksRandom } from "./address.js";
+import { textsOn } from "./on-screen.js";
 import { whyOf } from "./why.js";
 
 /**
@@ -101,6 +102,26 @@ function fromFile(name: string, path: string, baseURL: string | undefined): Kept
   return { cookies, origins };
 }
 
+/** A sign-in that did not work, with what its page looked like. */
+export class SignInFailed extends Error {
+  picture?: Buffer;
+  /** Every text of that page. */
+  texts?: string[];
+}
+
+/** What a page says went wrong, where one says it to a screen reader. */
+function complaintOn(page: Page): Promise<string | undefined> {
+  return page
+    .locator("[role=alert]:visible, [aria-live=assertive]:visible, [aria-invalid=true] ~ *:visible, .error:visible")
+    .allInnerTexts()
+    .then((all) => all.map((each) => each.replace(/\s+/g, " ").trim()).find((each) => each !== "" && each.length < 200))
+    .catch(() => undefined);
+}
+
+function hasPassword(page: Page): Promise<boolean> {
+  return page.locator("input[type=password]").first().isVisible().catch(() => false);
+}
+
 export class SignedIn {
   constructor(
     private readonly browser: Browser,
@@ -111,6 +132,8 @@ export class SignedIn {
     private readonly guard: (context: BrowserContext) => Promise<void>,
     /** What was typed into the password fields of that context. */
     private readonly passwordsIn: (context: BrowserContext) => string[],
+    /** Told of a sign-in that did not work: whoever reports it later only has its words. */
+    private readonly onFailed: (failed: SignInFailed) => void,
   ) {
     this.baseURL = baseURL;
     this.folder = folder;
@@ -120,6 +143,8 @@ export class SignedIn {
   private readonly folder: string;
 
   private readonly made = new Set<string>();
+  /** The kept sign-ins that were used, and when each was made. */
+  private readonly keptAt = new Map<string, { path: string; at: number }>();
   /** What each person's browser started with. */
   private readonly given = new Map<string, Kept>();
   private readonly compared = new Map<string, boolean>();
@@ -137,11 +162,20 @@ export class SignedIn {
     return (values) => typed.every((each) => values.some((value) => isIt(value, each)));
   }
 
+  /** Takes away the sign-ins from before that this proof used, so that the next one makes its own. Gives whose they were, and how old in minutes. */
+  forget(): { name: string; minutes: number }[] {
+    return [...this.keptAt].map(([name, { path, at }]) => {
+      // Another flow may have made a new one by now.
+      if (existsSync(path) && statSync(path).mtimeMs === at) rmSync(path, { force: true });
+      return { name, minutes: Math.floor((Date.now() - at) / 60_000) };
+    });
+  }
+
   /** What this person's browser starts with; undefined for someone who isn't signed in. */
   async stateOf(name: string): Promise<State | undefined> {
     const how: string | SignIn | undefined = this.ways[name];
     if (how === undefined) return undefined;
-    const { typed, tab, ...state } = typeof how === "string" ? fromFile(name, how, this.baseURL) : await this.saved(name, how, false);
+    const { typed, tab, ...state } = typeof how === "string" ? fromFile(name, existsSync(how) ? how : resolve(dirname(this.folder), how), this.baseURL) : await this.saved(name, how, false);
     this.given.set(name, { ...state, ...(typed && { typed }), ...(tab && { tab }) });
     return state;
   }
@@ -157,7 +191,9 @@ export class SignedIn {
       // Two flows can find out at the same time that it has run out. The second takes what the first made.
       if (again ? made < asked : Date.now() - made > (how.freshFor ?? hour)) return undefined;
       const state = JSON.parse(readFileSync(path, "utf8")) as Kept;
-      return isPast(state, hostOf(this.baseURL)) ? undefined : state;
+      if (isPast(state, hostOf(this.baseURL))) return undefined;
+      this.keptAt.set(name, { path, at: made });
+      return state;
     };
     const kept: Kept | undefined = usable();
     if (kept) return kept;
@@ -200,7 +236,14 @@ export class SignedIn {
       } catch (error) {
         const { sentence, full } = whyOf(error);
         const left: string = /^https?:/.test(page.url()) ? ` It was left on ${pathOf(page.url())}.` : "";
-        throw new Error(`Signing in "${name}" did not work. ${sentence}${left}\n${full}`);
+        const said: string | undefined = await complaintOn(page);
+        const empty: string = this.passwordsIn(context).length === 0 && (await hasPassword(page)) ? " No password was typed there: if it comes from the environment, the variable is not set." : "";
+        // Whose account it is stays out of the picture, as everywhere.
+        const picture: Buffer | undefined = await page.screenshot({ timeout: 2_000, mask: [page.locator("input, textarea")] }).catch(() => undefined);
+        const failed = new SignInFailed(`Signing in "${name}" did not work.${said ? ` The page says “${said.replace(/\.$/, "")}”.` : ""}${empty} ${sentence}${left}\n${full}`);
+        if (picture) Object.assign(failed, { picture, texts: await textsOn(page) });
+        this.onFailed(failed);
+        throw failed;
       }
       const stored: [string, string][] = await page.evaluate(() => Object.entries({ ...sessionStorage })).catch(() => []);
       const typed = this.passwordsIn(context).map((text) => {
@@ -226,7 +269,7 @@ export class SignedIn {
    * Looks at where a signed-in person's first page led. When that is a sign-in page, what was saved
    * has run out: they are signed in again if the flow says how, and the page is opened once more.
    */
-  watchFirstLoad(name: string, page: Page, startOver: () => void): void {
+  watchFirstLoad(name: string, page: Page, startOver: (name: string) => void): void {
     const how: string | SignIn | undefined = this.ways[name];
     if (how === undefined) return;
     const { goto } = page;
@@ -254,7 +297,7 @@ export class SignedIn {
       if (landed === undefined) return answer;
       if (typeof how === "string") throw new Error(`The saved sign-in for "${name}" at ${how} has run out: ${pathOf(url)} led to the sign-in page ${landed}. Run the setup project again. ${howInstead}`);
       await this.renew(name, how, page);
-      startOver();
+      startOver(name);
       const second = await open(url, options);
       if ((await signInPage(page, url)) !== undefined) throw new Error(`"${name}" was signed in again, and ${pathOf(url)} still led to the sign-in page ${landed}.`);
       return second;

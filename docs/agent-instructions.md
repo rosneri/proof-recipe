@@ -1,34 +1,59 @@
-# Paste into your AGENTS.md / CLAUDE.md
+<!-- Paste this into your AGENTS.md or CLAUDE.md. -->
 
-- **Prove a flow when asked** ("prove it", "show me it works", "record it"): run the flow's happy
-  path with `npm run prove -- <flow…> [--project web|web-phone] [--against local|staging]`
-  (specs in `flows/<project>/<flow>.proof.ts`; write one there first if the flow has none, using
-  `proof.step`, `proof.hint` and `proof.check`). A check must test something: an `expect`, a wait
-  for something named, or `true` from a helper; a click or a pause is refused. Say what you left out
-  with `proof.notCovered("…")`. Give every test a one-sentence
-  `{ annotation: { type: "description", description } }`: the player opens on a card with the title,
-  that sentence and the checks. The video starts on the first drawn page; for a proof about the
-  load itself, set `test.use({ videoFrom: "opened" })`. Publish or attach the player it prints
-  (`out/<run>/index.html`, one portable file with everything inside), after reading what it carries: the run
-  prints it. To point at one moment on a published player, link to it: `#<proof>@check-3`, as its C key
-  copies it. When it says "Not safe to send", don't send it: mask what was found
-  (`test.use({ mask: [...] })`) and record again. Mask what a reader has no business seeing,
-  and reply from its `summary.md`, never from memory of the run. Say which version was proved, as it
-  is written there; when that is "not known", pass `--commit` or `--app` next time. Happy path only unless asked.
-  Never run it as part of a check or a commit hook. When asked for several versions of one flow
-  (another payment method, a refusal), write them as `variations()` of one proof in that file,
-  and write the descriptions in plain language for a person who has not seen the code: pass
-  `{ description }` as the fourth argument (what the whole claim is about) and give each entry a
-  `description` (the setup, what is done, and what is expected, in two or three short sentences) and,
-  only if its key reads badly as a title, a `title`. Keys are shown in Title Case. Never write
-  ticket ids or terse labels as titles or descriptions.
+## Proving that something works
 
-- **When only part of a proven flow changed** and a player already exists, don't record everything
-  again or make a second player: `npm run prove -- <flow> [--grep <variation>] --into <player folder>`
-  replaces or adds just those proofs in it. Say which were recorded again and which are from an
-  earlier run: the player counts them apart.
-- **Changing proof-recipe itself:** every new feature or changed behaviour also edits the
-  self-test (`flows/selftest/`, run by `npm run selftest`) so it exercises that feature, and
-  the README's selftest line stays true. A feature with no self-test coverage is not done.
-  Then run `npm run example` and commit what changes under `examples/selftest/` (the committed
-  self-test player); `npm test` fails while it is behind. Never hand-edit that folder.
+When asked to prove, show or record that a flow works, use proof-recipe. It records the flow in a real browser and
+makes one page to watch. Don't run it as part of a check or a commit hook.
+
+**Run it**
+
+1. Start the app. The proofs are in `proof/` (`npx proof-recipe init` makes it), and the address is in
+   `proof/proof.config.ts`.
+2. `npm run prove -- <flow>` records one flow, and `npx proof-recipe prove --help` lists the options. `--grep <text>`
+   takes one proof of it, `--base-url <address>` proves the app somewhere else. Never prove against production with
+   real people's data.
+3. The exit code says what came of it: `0` proved, `1` a proof failed, `2` something is typed or set wrong, `3` a secret
+   was found, `4` no browser (`npx playwright install chromium`), `5` the app doesn't answer.
+
+**Write a flow** in `proof/flows/<name>.proof.ts`, one user goal per file:
+
+```ts
+import { expect, test } from "proof-recipe";
+
+test("a member changes their display name", {
+  annotation: { type: "description", description: "A member saves a new name and sees it in the header." },
+}, async ({ actors, proof }) => {
+  const member = await actors.open("member");
+  await proof.step("Change the display name");
+  await member.goto("/settings/profile");
+  await member.getByLabel("Display name").fill("Dana");
+  await member.getByRole("button", { name: "Save" }).click();
+  await proof.check("The header shows the new name", expect(member.getByRole("banner")).toContainText("Dana"));
+});
+```
+
+- A step is what a person does. A check is what they see, and it has to test something: an `expect`, or a wait for
+  something named. A click or a pause is refused, and so is a forgotten `await`.
+- Write titles, steps and descriptions for someone who has not seen the code: no ticket numbers, no short labels.
+- `actors.open("member")` starts signed in when `signedIn` in the config has that person. Passwords come from the
+  environment, never from a file. Open a second person for what someone else sees.
+- Only the way it should work, unless asked. Several versions of one goal (another payment method, a refusal, a phone)
+  are `variations("claim", { card: {…}, paypal: {…} }, async ({ actors, proof, variant }) => {…})`, each with a
+  `description`.
+- Say what the proof leaves out: `proof.notCovered("Paying by invoice")`.
+
+**When a proof fails**, read the reason it prints. Fix the app when the app is wrong, and the flow when the flow is.
+Never weaken a check to make it pass, and say so when you can't fix it.
+
+**Hand it over**
+
+- Give the person the player it names (`proof/out/<run>/index.html`), one file with everything inside, and reply from
+  the `summary.md` beside it, never from memory of the run. Say which version was proved, as it stands there. When that
+  is "not known", pass `--commit` next time.
+- Read "What the file carries" first. If it says "Not safe to send", don't: hide what was found with `mask` in the
+  config's `use`, and record again. Mask what a reader has no business seeing.
+- `--title "Checkout with PayPal" --link <address of the change>` says at the top what the proofs are about.
+- When a player exists and one thing changed, record only that and put it in:
+  `npm run prove -- <flow> --into <player folder>`. Say what was recorded again and what is from before.
+
+Everything else: `node_modules/proof-recipe/docs/reference.md`.
