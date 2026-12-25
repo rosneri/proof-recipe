@@ -24,14 +24,16 @@ export function looksRandom(word: string): boolean {
 
 const uuid = /^([0-9a-f]{4})[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Words before a part that lets someone in: /reset/Kd82nVb5XqZt. */
-const lettingIn = /^(reset|password|verify|verification|confirm|confirmation|activate|activation|invite|invites|invitation|invitations|magic|token|tokens|unsubscribe|join|share|shared|login|signin|sign-in|callback|session|sessions)$/i;
+/** Words before a part that lets someone in: /reset/Kd82nVb5XqZt, /accept-invite/8h2kq5w9zt. */
+const lettingIn = /^(accept|approve|magiclink|recover|recovery|reset|password|verify|verification|confirm|confirmation|activate|activation|invite|invites|invitation|invitations|magic|token|tokens|unsubscribe|join|share|shared|login|signin|sign-in|callback|session|sessions)$/i;
 
 /** Whether this part of a path lets someone in, by itself or by the word before it. */
 function isToken(part: string, before: string | undefined): boolean {
   if (looksRandom(part)) return true;
-  if (/^[A-Za-z0-9_-]{10,}$/.test(part) && kinds(part) === 3 && changes(part) >= 4) return true;
-  return before !== undefined && lettingIn.test(before) && part.length >= 6 && /\d/.test(part) && !/^\d{4}$/.test(part);
+  if (/^[A-Za-z0-9_-]{8,}$/.test(part) && kinds(part) === 3 && changes(part) >= 4) return true;
+  const words: string[] = before?.replace(/([a-z])([A-Z])/g, "$1-$2").split(/[-_.]/) ?? [];
+  // "step-2" is not one, and nor is a year.
+  return words.some((word) => lettingIn.test(word)) && part.length >= 6 && /\d/.test(part) && !/^(\d{4}|[A-Za-z]{3,}-\d{1,3})$/.test(part);
 }
 
 function pathPart(part: string, at = 0, all: string[] = []): string {

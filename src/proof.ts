@@ -157,7 +157,9 @@ function sessionOf(
     secrets: [...secretsOf(options.scenario?.value), ...fromEnvironment(namesSecret)],
     safeParams: options.safeParams,
   });
-  const signIns = new SignedIn(browser, baseURL, options.signedIn, told.guard);
+  const signIns = new SignedIn(browser, baseURL, options.signedIn, told.guard, told.passwordsIn);
+  told.hear(browser);
+  let asked = false;
   let shown: string | undefined = options.shown;
 
   async function begin(name: string): Promise<Opened> {
@@ -165,7 +167,7 @@ function sessionOf(
 
     // Playwright fills in everything the config's `use` says about a context.
     const context: BrowserContext = await browser.newContext(state === undefined ? {} : { storageState: state });
-    if (state !== undefined) told.signedIn(name, signIns.wasKept(name));
+    if (state !== undefined) told.signedIn(name, signIns.passwordOf(name));
 
     // A button that never comes should not use up the whole test. Loading a page may take longer.
     if (!limits.actionTimeout) {
@@ -200,7 +202,18 @@ function sessionOf(
     return one.page;
   }
 
+  /** Whether the test is written with `proof`, also when it broke before it got one. */
+  function isProof(): boolean {
+    if (asked) return true;
+    const body: unknown = (testInfo as unknown as { fn?: unknown; _test?: { fn?: unknown } }).fn;
+    return testInfo.errors.length > 0 && /^[^)]*\bproof\b/.test(String(body));
+  }
+
   async function finish(): Promise<void> {
+    if (!isProof()) {
+      for (const each of await Promise.allSettled(opened.values())) if (each.status === "fulfilled") await each.value.context.close().catch(() => undefined);
+      return told.drop();
+    }
     const failure: Error | undefined = await told.settle();
     await told.hold();
     const all: PromiseSettledResult<Opened>[] = await Promise.allSettled(opened.values());
@@ -212,7 +225,7 @@ function sessionOf(
     }
   }
 
-  return { proof: told.proof, actors: { open }, context: async () => (await actor(onlyActor)).context, finish };
+  return { get proof() { asked = true; return told.proof; }, actors: { open }, context: async () => (await actor(onlyActor)).context, finish };
 }
 
 interface Fixtures {

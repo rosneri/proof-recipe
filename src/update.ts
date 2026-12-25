@@ -250,7 +250,7 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
 
   return {
     player: {
-      run: { ...header, madeWith, ...(others !== undefined && { otherFailures: others }), flows },
+      run: { ...header, madeWith, ...(base.run.unfinished && { unfinished: base.run.unfinished }), ...(others !== undefined && { otherFailures: others }), flows },
       diagrams: placed.map((each) => each.diagram),
       pages: pick(base.pages, incoming?.pages ?? []),
       media: pick(base.media, incoming?.media ?? []),

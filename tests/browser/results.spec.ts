@@ -13,7 +13,8 @@ test("a check is green only when it tested something and all of it held", async 
   test.setTimeout(120_000);
   const proven = await prove("what-counts", { env: { PROOF_MIN_HOLD: "1", PROOF_TAIL_HOLD: "1" } });
   const flows = proven.run?.flows ?? [];
-  expect(flows.length, proven.said).toBe(33);
+  expect(flows.length, proven.said).toBe(41);
+
   for (const flow of flows) expect.soft(flow.verdict, `${flow.title}: ${flow.error}`).toBe(flow.title.split(":")[0]);
   expect(proven.status).toBe(1);
   const said = Object.fromEntries(flows.map((flow) => [flow.title.replace(/^\w+: /, ""), flow]));
@@ -27,6 +28,10 @@ test("a check is green only when it tested something and all of it held", async 
   for (const title of ["a value that is wrong", "a value that is wrong, caught"]) {
     expect.soft(said[title]?.events.at(-1), title).toMatchObject({ kind: "fail", text: "The total is 42", why: { sentence: "Expected the value to be 42. Saw 41." } });
   }
+  expect.soft(said["things in another order"]?.error).toContain("Everything expected is there, but in another order.");
+  expect.soft(said["a property that is another one"]?.error).toContain('Expected the property status to be "paid". Saw "open".');
+  expect.soft(said["something that never goes away"]?.error).toContain("Waited 100 ms for “#plan” to go away. It was still there.");
+  expect.soft(said["nobody waits for a helper with a check"]?.error).toContain('An "await" is missing before proof.check("The order is shipped")');
   expect.soft(said["the same words about another person's page"]?.error).toContain('Saw "Hello Ada"');
   const help = said["a page the flow opened by itself"]?.events.at(-1);
   expect.soft(help).toMatchObject({ text: "Help is there", notFilmed: true });
@@ -56,13 +61,15 @@ test.describe("a run that ends in every way", () => {
 
   test("gives each proof its result, and counts each once", () => {
     const flows = counted(ended.run!.flows);
+    expect(flows.some((flow) => flow.title.startsWith("only a page")), "a test without proof is left alone").toBe(false);
+    expect(of("failed: its body is written elsewhere").error).toContain("The shop could not be filled");
     const known: Record<string, string> = { "proved on the 2nd try": "proved", "skipped with a reason": "skipped", "skipped as not working yet": "skipped" };
     for (const flow of flows) expect.soft(flow.verdict, `${flow.title}: ${flow.error}`).toBe(known[flow.title] ?? flow.title.split(":")[0]);
-    expect(flows).toHaveLength(14);
-    expect(headlineOf(ended.run!.flows)).toBe("2 proved, 8 failed, 1 did not run, 2 skipped, 1 failed as expected");
+    expect(flows).toHaveLength(16);
+    expect(headlineOf(ended.run!.flows)).toBe("2 proved, 9 failed, 2 did not run, 2 skipped, 1 failed as expected");
     expect(ended.status).toBe(1);
     expect(ended.run!.otherFailures).toBe(1);
-    expect(ended.said).toContain("2 proved, 8 failed, 1 did not run, 2 skipped, 1 failed as expected.");
+    expect(ended.said).toContain("2 proved, 9 failed, 2 did not run, 2 skipped, 1 failed as expected.");
     expect(ended.said).toContain("1 other test failed.");
   });
 
@@ -110,11 +117,11 @@ test.describe("a run that ends in every way", () => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(pathToFileURL(join(ended.folder!, "index.html")).href);
-    await expect(page).toHaveTitle(/^2 proved, 8 failed/);
+    await expect(page).toHaveTitle(/^2 proved, 9 failed/);
     const current = page.locator("section.current");
     await expect(current.locator("h2")).toHaveText("failed: known, but it broke outside a check");
     await expect(current.locator(".came")).toContainText("✕ Failed at");
-    await expect(page.locator(".focusbar")).toContainText("2 proved, 8 failed");
+    await expect(page.locator(".focusbar")).toContainText("2 proved, 9 failed");
     await expect(current.locator(".mk.picked")).toHaveClass(/fail/);
     // Next, the one that was tried twice: its first try is one click away.
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
@@ -128,7 +135,7 @@ test.describe("a run that ends in every way", () => {
 
   test("summary.md says the result first, then each failure with its reason", () => {
     const text = readFileSync(join(ended.folder!, "summary.md"), "utf8");
-    expect(text.startsWith("# 2 proved, 8 failed, 1 did not run, 2 skipped, 1 failed as expected\n")).toBe(true);
+    expect(text.startsWith("# 2 proved, 9 failed, 2 did not run, 2 skipped, 1 failed as expected\n")).toBe(true);
     expect(text.indexOf("## Not proved")).toBeLessThan(text.indexOf("## Every proof"));
     expect(text).toContain("Not covered: Paying by card; The email she gets");
   });

@@ -194,3 +194,38 @@ test("a mask that is written wrong is refused, in words", async ({ context }) =>
   expect(() => new Masks(".s" as unknown as Mask[])).toThrow('mask takes a list, such as mask: [".recovery-code"].');
 });
 
+
+test("a password is covered from the first frame it is shown in, also with a transition and on the next page", async ({ context }) => {
+  const { page: one } = await opened(context, `<style>*{transition:all 2s;border:0 !important;outline:0;caret-color:transparent;color:red}</style><input type=password>`, []);
+  await one.fill("input", "Maple-Rocket-52!");
+  const firstFrame = await one.evaluate(
+    () =>
+      new Promise((done) => {
+        const field = document.querySelector("input")!;
+        field.type = "text";
+        requestAnimationFrame(() => done(getComputedStyle(field).getPropertyValue("-webkit-text-security")));
+      }),
+  );
+  expect(firstFrame).toBe("disc");
+  const next = `<p>Password: Maple-Rocket-52!</p><script>requestAnimationFrame(() => { window.covered = CSS.highlights.get("proof-masked")?.size ?? 0; })</script>`;
+  await context.route("http://app.test/next", (route) => route.fulfill({ contentType: "text/html", body: next }));
+  for (let time = 0; time < 5; time += 1) {
+    await one.goto("http://app.test/next");
+    expect(await one.waitForFunction(() => (window as unknown as { covered?: number }).covered).then((each) => each.jsonValue())).toBe(1);
+  }
+});
+
+test("a masked value is covered while it is typed", async ({ context }) => {
+  const { page: one } = await opened(context, `<style>*{border:0 !important;outline:0;caret-color:transparent;color:red}</style><input>`, [{ value: "kr_prod_81Hs", name: "key" }]);
+  await one.locator("input").pressSequentially("kr_p");
+  expect(await colours(one)).toBe(0);
+});
+
+test("what a masked element says is covered wherever else it stands, but not the plain words of a masked card", async ({ context }) => {
+  const { page: one } = await opened(context, `<div class=s><h2>Recovery code</h2><b>${secret}</b></div><p id=copied style="color:red"></p>`, [".s"]);
+  await one.evaluate((text) => (document.getElementById("copied")!.textContent = `Copied ${text}`), secret);
+  const covered = () => one.evaluate(() => [...CSS.highlights.get("proof-masked")!].filter((each) => document.getElementById("copied")!.contains(each.startContainer)).map(String));
+  await expect.poll(covered).toEqual([secret]);
+  await one.evaluate(() => (document.getElementById("copied")!.textContent = "Recovery code"));
+  await expect.poll(covered).toEqual([]);
+});

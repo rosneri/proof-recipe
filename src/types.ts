@@ -128,8 +128,10 @@ export interface PlacedScenario extends Scenario {
 export interface Carries {
   /** Who was signed in, by the name the flow gives them. */
   signedIn: string[];
-  /** Those of them who started with a sign-in kept from an earlier run, whose password nobody typed this time. */
+  /** Those of them who started with a kept sign-in whose password is not among the values that were searched for. */
   keptSignIns?: string[];
+  /** Others whose browser held a session, which may be a sign-in. */
+  sessions?: string[];
   /** The masks that were set, and the ones that hid something. */
   masks: string[];
   matched: string[];

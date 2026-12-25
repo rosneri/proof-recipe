@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { exportPageOf } from "../../src/export";
@@ -17,6 +17,7 @@ test.beforeAll(async () => {
   test.setTimeout(120_000);
   site = await startSite((_request, response, path) => {
     if (path === "/total") response.end("12");
+    else if (path === "/clock") html(response, `<h1>Live orders</h1><p></p><script>setInterval(() => (document.querySelector("p").textContent = Date.now()), 30)</script>`);
     else if (path === "/receipt") html(response, `<h1>Receipt</h1><p id="total">12</p>`);
     else html(response, `<h1>${path === "/ada" ? "Ada" : "Grace"}</h1><p id="state">new</p><button onclick="state.textContent='saved'">Save</button><a href="/receipt" target="_blank">Receipt</a>`);
   });
@@ -117,4 +118,16 @@ test("a page the flow closed keeps its recording", () => {
   const [clip] = of("a closed context keeps its film").clips!;
   expect(clip?.file).toBeTruthy();
   expect(clip?.missing).toBeUndefined();
+});
+
+test("a page that moves by itself is not mistaken for the one the flow is on", () => {
+  const flow = of("nobody touches a page that moves by itself");
+  expect(flow.events.map((event) => [event.kind, flow.clips![event.page!]!.label])).toEqual([["step", "ada"], ["hint", "ada"], ["snapshot", "ada"], ["check", "ada"]]);
+  expect(readFileSync(join(proven.folder!, flow.events[2]!.html!), "utf8")).toContain("Ada");
+});
+
+test("a check on a page that a hook opened says that it was not filmed", () => {
+  const [check] = of("its page is not filmed").events;
+  expect(check).toMatchObject({ kind: "check", notFilmed: true });
+  expect(check!.valuesOnly).toBeUndefined();
 });

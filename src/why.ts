@@ -96,7 +96,12 @@ function actionOf(message: string): string | undefined {
   if (method === "waitForURL") return `Waited ${time(Number(limit))} for an address that never came.`;
   if (method === "goto") return `The page did not load in ${time(Number(limit))}.`;
   if (!target) return undefined;
-  return `Could not ${acts[method] ?? method} ${thingOf(target)}: ${stuck(message, time(Number(limit)))}.`;
+  const state: string | undefined = method === "waitFor" ? / to be (visible|hidden|attached|detached)$/m.exec(message)?.[1] : undefined;
+  const within: string = time(Number(limit));
+  if (state === "hidden" || state === "detached") return `Waited ${within} for ${thingOf(target)} to go away. It was still there.`;
+  if (state !== undefined) return `Waited ${within} for ${thingOf(target)}: ${obstacleOf(message)}.`;
+  const reads: boolean = /^(innerText|textContent|innerHTML|inputValue|getAttribute|allInnerTexts|allTextContents|evaluate|evaluateAll|boundingBox|is[A-Z]\w+)$/.test(method);
+  return `Could not ${reads ? "read" : acts[method] ?? method} ${thingOf(target)}: ${stuck(message, time(Number(limit)))}.`;
 }
 
 const unseen: Record<string, string> = {
@@ -149,6 +154,14 @@ function assertionOf(message: string): Compared | undefined {
     const [, status] = /←\s*(\d{3}[^\n]*)/.exec(message) ?? [];
     if (status) return { sentence: `Expected the answer ${not ? "not " : ""}to be a success. It was ${cut(status, 80)}.`, expected: not ? "no success" : "a success (200 to 299)", seen: cut(status) };
   }
+  if (matcher === "toHaveProperty") {
+    const path: string = line(message, "Expected path") ?? "";
+    const wanted: string | undefined = line(message, "Expected value");
+    const got: string | undefined = line(message, "Received value");
+    const about = `Expected the property ${path.replace(/^"|"$/g, "") || "it asks for"} ${not ? "not " : ""}to be `;
+    if (wanted !== undefined) return { sentence: `${about}${cut(wanted.replace(/^not /, ""), 90)}. ${got === undefined ? "There is no such property" : `Saw ${cut(got, 90)}`}.`, expected: cut(wanted), ...(got !== undefined && { seen: cut(got) }) };
+    return { sentence: `${about}there. It was${not ? "" : " not"}.` };
+  }
   const target: string | undefined = line(message, "Locator");
   const thing: string = target ? thingOf(target) : "the value";
   const missing: boolean = /element\(s\) not found/.test(message);
@@ -176,8 +189,12 @@ function assertionOf(message: string): Compared | undefined {
   if (expected === undefined) {
     if (/toPass/.test(matcher)) return { sentence: "It never held." };
     // A comparison printed line by line: the first line that differs says the most.
-    const wanted: string | undefined = /^-\s+(?!Expected\b)(.+?),?$/m.exec(message)?.[1];
-    const got: string | undefined = /^\+\s+(?!Received\b)(.+?),?$/m.exec(message)?.[1];
+    const lines = (sign: string): string[] => [...message.matchAll(new RegExp(`^\\${sign}\\s+(?!(?:Expected|Received)\\s+[-+]\\s*\\d)(.+?),?$`, "gm"))].map((each) => each[1]!);
+    const [wants, gets] = [lines("-"), lines("+")];
+    // The same line in both is one that moved.
+    const wanted: string | undefined = wants.find((each) => !gets.includes(each)) ?? (gets.every((each) => wants.includes(each)) ? undefined : wants[0]);
+    const got: string | undefined = gets.find((each) => !wants.includes(each));
+    if (!wanted && !got && wants.length > 0) return { sentence: `Everything expected is there, but in another order. The first one out of place is ${cut(wants[0]!, 80)}.` };
     if (!wanted && !got) return undefined;
     return {
       sentence: `Expected ${cut(wanted ?? "nothing more", 80)}. Saw ${cut(got ?? "nothing there", 80)}.`,

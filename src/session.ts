@@ -6,6 +6,8 @@ import type { Known } from "./sealed.js";
 /** What would let someone in as an actor: cookies, stored tokens, sign-in headers, tokens in addresses. */
 export class Session {
   private readonly known = new Map<string, Known>();
+  /** The browsers that held one of them: whoever used it may have been signed in. */
+  readonly heldBy = new Set<BrowserContext>();
   /** Cookies that don't look like a sign-in, by name. */
   readonly notSearched = new Set<string>();
 
@@ -33,7 +35,10 @@ export class Session {
     try {
       for (const { name, value, httpOnly } of await context.cookies()) {
         const plain: string = decoded(value);
-        if (looksRandom(value) || looksRandom(plain) || (httpOnly && value.length >= 8)) this.add(value, `cookie "${name}"`);
+        if (looksRandom(value) || looksRandom(plain) || (httpOnly && value.length >= 8)) {
+          this.add(value, `cookie "${name}"`);
+          this.heldBy.add(context);
+        }
         else this.notSearched.add(`cookie "${name}"`);
       }
     } catch {
@@ -42,7 +47,11 @@ export class Session {
     for (const page of context.pages()) {
       try {
         const stored: [string, string][] = await soon(unheard(() => page.evaluate(() => [...Object.entries({ ...localStorage }), ...Object.entries({ ...sessionStorage })] as [string, string][])));
-        for (const [name, value] of stored) for (const each of textsIn(value)) if (looksRandom(each) || namesSecret(name)) this.add(each, `"${name}" in the browser's storage`);
+        for (const [name, value] of stored) for (const [each, field] of textsIn(value, name)) {
+          if (!looksRandom(each) && !namesSecret(field)) continue;
+          this.add(each, `"${name}" in the browser's storage`);
+          if (each.length >= 16) this.heldBy.add(context);
+        }
       } catch {
         // A page without storage of its own, or one that has closed.
       }
@@ -68,16 +77,19 @@ function decoded(value: string): string {
   }
 }
 
-/** The texts in a stored value: itself, or the ones inside its JSON. */
-function textsIn(value: string): string[] {
+/** Every text in a stored value with the name of its field, also when it holds JSON that holds JSON. */
+function textsIn(value: string, name: string, deep = 0): [string, string][] {
+  if (deep > 4 || !/^\s*[[{"]/.test(value)) return [[value, name]];
+  let held: unknown;
   try {
-    const texts: string[] = [];
-    JSON.parse(value, (_, each: unknown) => {
-      if (typeof each === "string") texts.push(each);
-      return each;
-    });
-    return texts;
+    held = JSON.parse(value);
   } catch {
-    return [value];
+    return [[value, name]];
   }
+  const inside = (each: unknown, called: string): [string, string][] => {
+    if (typeof each === "string") return textsIn(each, called, deep + 1);
+    if (typeof each !== "object" || each === null) return [];
+    return Object.entries(each).flatMap(([field, one]) => inside(one, Array.isArray(each) ? called : field));
+  };
+  return inside(held, name);
 }

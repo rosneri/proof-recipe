@@ -146,7 +146,8 @@ finished. If the run is killed, that is what you keep.
    exports `standIn = true`, and the player says that too.
 9. **The version is the app's, not this folder's.** Say it with `--commit` (or `PROOF_COMMIT`), or
    where the app's folder is with `--app` (or `PROOF_APP`). Otherwise, for an app on this machine, it
-   is the commit of the folder the app runs in, with a note when that had uncommitted changes. When
+   is the commit of the folder the app runs in, with a note when that had uncommitted changes, or when the
+   app was started before that commit was there. When
    none of these works the player says "not known".
 
 ## Use it as a package
@@ -352,7 +353,8 @@ test.use({ mask: [
 ] });
 ```
 
-What is typed into a password field is always hidden. The mask is on before the first frame is
+Of an element with several texts in it, only those with a digit or an @ are covered elsewhere on the page: a
+masked card has ordinary headings too. What is typed into a password field is always hidden. The mask is on before the first frame is
 kept, and changes only how the page looks: a hidden field can still be filled. A selector that is written
 wrong stops the proof, one that matched nothing is reported, and a value too short or too common to
 hide in texts is listed by name. The words drawn inside a picture, a video or a canvas can't be hidden by
@@ -371,7 +373,8 @@ That word is about the proofs of that run only.
 To look at a player you already have: `npm run search -- path/to/player`.
 
 Passwords and keys in the environment (`MEMBER_PASSWORD`, `API_KEY`) are searched for too, also when a kept
-sign-in was used and nobody typed them. Without one, the player says whose password it could not search for.
+sign-in was used and nobody typed them. When none of them is the one it was made with, the player says whose
+password it could not search for.
 A run that was cut off says that it was not searched.
 
 Pictures and recordings can't be searched, only masked. Playwright's own output (its reports, traces and
@@ -393,7 +396,7 @@ signedIn: {
 `actors.open("member")` then starts signed in. Signing in happens on a page that isn't filmed, and what it
 leaves in the browser is kept in `.auth/` for an hour (`freshFor`), per address and account, so another
 deployment or another account never gets the wrong one. When the app sends a person to its sign-in page
-anyway, the tool signs in once more. Each act of a sign-in may take 10 seconds, and one that fails is given as the
+anyway, the tool signs in once more. Each act of a sign-in may take 10 seconds, loading a page 20, and one that fails is given as the
 reason, with the page it was left on. `.auth/` is readable only by you and has its own `.gitignore`. A path to a
 storage state you saved yourself works too; the proof stops with the reason when it is for another
 address or has run out.

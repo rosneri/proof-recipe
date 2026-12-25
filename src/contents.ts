@@ -64,6 +64,7 @@ export function contentsOf(run: ProofRun): Contents {
   const saved: number = flows.flatMap((flow) => flow.events.filter((event) => event.html !== undefined)).length;
   const pictures: number = flows.flatMap((flow) => flow.events.flatMap((event) => [event.shot, ...(event.also ?? []).map((each) => each.shot)].filter((each) => each !== undefined))).length;
   const signedIn: string[] = all(flows, (flow) => flow.carries?.signedIn);
+  const sessions: string[] = all(flows, (flow) => flow.carries?.sessions).filter((name) => !signedIn.includes(name));
   const masks: string[] = all(flows, (flow) => flow.carries?.masks);
   const matched = new Set(all(flows, (flow) => flow.carries?.matched));
   const unused: string[] = masks.filter((name) => !matched.has(name));
@@ -75,10 +76,8 @@ export function contentsOf(run: ProofRun): Contents {
   const unknown: number = flows.filter((flow) => !flow.triedAgain && flow.events.length > 0 && flow.searched !== "known").length;
   const looked: string = run.unfinished && flows.every((flow) => flow.searched === undefined)
     ? "Not searched for secrets, because the run had not finished."
-    : unknown === 0 && recordings === 0 && pictures === 0
-      ? "No known secrets found in the text."
     : unknown === 0
-      ? "No known secrets found in the text; pictures and recordings not searched."
+      ? `No ${harmless.size > 0 ? "other " : ""}known secrets found in the text${recordings === 0 && pictures === 0 ? "" : "; pictures and recordings not searched"}.`
       : `Pictures and recordings are not searched. ${unknown === flows.length ? "The" : `For ${many(unknown, "proof")}, the`} run's own secrets were not known here, so the text was only searched for what is shaped like a token.`;
   return {
     size: [
@@ -91,15 +90,16 @@ export function contentsOf(run: ProofRun): Contents {
     bad,
     warnings: [
       ...(dark.length > 0 ? [`No recording of ${dark.length === 1 ? `“${dark[0]!.title}”` : many(dark.length, "proof")}: ${dark[0]!.clips![0]!.missing ?? "it was not filmed."}`] : []),
+      ...(sessions.length > 0 && signedIn.length === 0 && masks.length === 0 ? ["Someone may have been signed in, and no masks are set. Look at what the pages show before you send it."] : []),
       ...(signedIn.length > 0 && masks.length === 0 ? ["Signed in, and no masks set. Look at what the pages show before you send it."] : []),
       ...(unused.length > 0 ? [`${unused.length === 1 ? "A mask" : "Masks"} that matched nothing: ${names(unused)}.`] : []),
       ...(notHidden.length > 0 ? [`Covered where it is typed or masked, but too short or too common to take out of every text: ${names(notHidden)}. Look for it before you send this.`] : []),
       ...told(flows, (flow) => flow.lookLike).map((each) => `Something shaped like a token: ${each}`),
     ],
     facts: [
-      signedIn.length > 0 ? `Signed in: ${names(signedIn)}.` : silent.length === 0 ? "Nobody was signed in." : "Who was signed in is not known.",
+      signedIn.length > 0 ? `Signed in: ${names(signedIn)}.` : sessions.length > 0 ? `The browser held a session, which may be a sign-in: ${names(sessions)}.` : silent.length === 0 ? "Nobody was signed in." : "Who was signed in is not known.",
       ...(signedIn.length > 0 && silent.length > 0 ? [`For ${many(silent.length, "proof")} made before 1.0.0 it is not known who was signed in.`] : []),
-      ...(keptIn.length > 0 ? [`A sign-in from an earlier run was used, so this password was not known, and not searched for: ${names(keptIn)}.`] : []),
+      ...(keptIn.length > 0 ? [`A kept sign-in was used, so its password was not known, and not searched for: ${names(keptIn)}.`] : []),
       ...(masks.length > unused.length ? [`Masked: ${names(masks.filter((name) => matched.has(name)))}.`] : []),
       ...(safe.length > 0 ? [`Address parameters shown with their values: ${names(safe)}.`] : []),
       ...(bad.length > 0 ? [] : [looked]),

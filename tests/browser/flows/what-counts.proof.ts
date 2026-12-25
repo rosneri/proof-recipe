@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { expect as playwrights } from "@playwright/test";
 import { expect, test } from "../../../src/proof";
+import { pollsForever, refundIsOffered } from "./page-object";
 
 /** Every way a check can be written. Each test's name says how it must end. */
 
@@ -243,4 +244,45 @@ test("failed: a caught check", async ({ actors, proof }) => {
 
 test("unchecked: no checks", async ({ actors }) => {
   await (await actors.open("ada")).locator("#go").click();
+});
+
+test("failed: a caught check, and later another one with the same words", async ({ actors, proof }) => {
+  const ada = await actors.open("ada");
+  for (const id of ["#wish", "#plan"]) await proof.check("It says something", expect(ada.locator(id)).toHaveText(/\w/, { timeout: 100 })).catch(() => undefined);
+});
+
+test("proved: a check that is tried again, with its step", async ({ actors, proof }) => {
+  const ada = await actors.open("ada");
+  await expect(async () => {
+    await proof.step("Reload until it is there");
+    await ada.evaluate(() => document.getElementById("plan")!.append("!"));
+    await proof.check("The plan is marked twice", expect(ada.locator("#plan")).toHaveText("Free!!", { timeout: 50 }));
+  }).toPass();
+});
+
+test("failed: a page object that compares a promise with Playwright's own expect", async ({ actors, proof }) => {
+  const ada = await actors.open("ada");
+  await proof.check("A refund is offered", () => refundIsOffered(ada));
+});
+
+test("failed: nobody waits for a helper with a check", async ({ proof }) => {
+  await proof.check("Two is two", expect(2).toBe(2));
+  void pollsForever(proof);
+});
+
+test("proved: the one after it", async ({ proof }) => {
+  await proof.check("Three is three", expect(3).toBe(3));
+});
+
+test("failed: things in another order", async ({ proof }) => {
+  await proof.check("They are sorted", expect([8, 12, 9]).toEqual([8, 9, 12]));
+});
+
+test("failed: a property that is another one", async ({ proof }) => {
+  await proof.check("It is paid", expect({ status: "open" }).toHaveProperty("status", "paid"));
+});
+
+test("failed: something that never goes away", async ({ actors, proof }) => {
+  const ada = await actors.open("ada");
+  await proof.check("The plan is gone", ada.locator("#plan").waitFor({ state: "hidden", timeout: 100 }));
 });

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page, TestInfo } from "@playwright/test";
-import { thingOf } from "./why.js";
+import { plain, thingOf } from "./why.js";
 
 /**
  * Sees every assertion and wait a test makes, so a check can tell whether it tested anything.
@@ -103,9 +103,37 @@ export function refused(error: unknown): Promise<never> {
   return broken;
 }
 
+/** Says that the comparison that is running now compares something that is always there. */
+export function comparedNothing(what: string): void {
+  const tested: Tested | undefined = current?.getStore()?.own.at(-1);
+  if (tested && !tested.done) tested.nothing ??= what;
+}
+
 /** One of Playwright's own steps, as far as this looks. */
 interface Step {
-  complete: (result: { error?: unknown; softError?: unknown }) => void;
+  complete: (result: Ended) => void;
+}
+
+interface Ended {
+  error?: unknown;
+  softError?: unknown;
+  /** What it would say about what it compared. */
+  message?: unknown;
+}
+
+/** What a comparison that ended says it was given, when that is always there. */
+function nothingIn(result: Ended | undefined): string | undefined {
+  if (typeof result?.message !== "function") return undefined;
+  let text = "";
+  try {
+    text = plain(String((result.message as () => string)()));
+  } catch {
+    return undefined;
+  }
+  const given: string | undefined = /^Received(?: \w+)?:\s+(?:not )?(.+)$/m.exec(text)?.[1];
+  if (given === undefined) return undefined;
+  if (/^Promise \{\}/.test(given)) return "a promise, not the value it gives";
+  return /^(Locator \{|locator\(|getBy[A-Z])/.test(given) ? "the element itself, not anything it shows" : undefined;
 }
 
 interface StepData {
@@ -146,6 +174,10 @@ function shortly(value: unknown): string {
   return text === undefined ? "a value" : text.length > 60 ? `${text.slice(0, 59)}…` : text;
 }
 
+function isPlain(value: unknown): value is object {
+  return typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
+}
+
 /** `Expect "toHaveText"` on `locator('#plan')` → `“#plan” to have text "Pro"`. */
 function wordsOf({ category, title, params }: StepData): string {
   // Older versions of Playwright write the locator behind the matcher's name.
@@ -158,7 +190,7 @@ function wordsOf({ category, title, params }: StepData): string {
   const words: string = matcher.replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).replace("to have uRL", "to have address").replace("uRL", "address");
   const expected: unknown = params?.expected;
   // An assertion with nothing to compare has only its options here.
-  const compared: boolean = expected !== undefined && !(typeof expected === "object" && expected !== null && Object.keys(expected).every((key) => key === "timeout"));
+  const compared: boolean = expected !== undefined && !(isPlain(expected) && Object.keys(expected).every((key) => key === "timeout"));
   return `${target ?? "a value"} ${words}${compared ? ` ${shortly(expected)}` : ""}`;
 }
 
@@ -200,6 +232,10 @@ export class StepWatch {
     step.complete = (result) => {
       this.running.delete(each);
       const error: unknown = result?.error ?? result?.softError;
+      if (tested && data.category === "expect" && !tested.nothing && !data.params?.locator) {
+        const nothing: string | undefined = nothingIn(result);
+        if (nothing) tested.nothing = nothing;
+      }
       if (tested) this.end(tested, error);
       if (tested && !claim && error && result?.softError) this.softFailure(error);
       complete.call(step, result);

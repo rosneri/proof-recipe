@@ -14,6 +14,8 @@ Some proofs that passed will fail now. Each message says what to write.
 - A check that was `false`, that tests nothing, or that gives back something other than `true`, such as a
   count. From another assertion library, or a helper of your own, give back `true`.
 - A proof with no checks, one whose failed check was caught (`.catch`, `try`), or one that never started.
+- A check that failed and was caught, when a later one with the same words tests something else.
+- A helper with a check in it that nobody waits for.
 - Work inside a step. It used to be skipped; now it runs, and can fail.
 - A forgotten `await` on a check, a step, or an assertion inside a check.
 - A proof marked with `test.fail` that broke outside a check.
@@ -43,6 +45,7 @@ Some proofs that passed will fail now. Each message says what to write.
 
 **What can change for you: results**
 
+- A test that never asks for `proof` is not a proof, also when it uses this package's `page`.
 - Results: skipped proofs are no longer counted as failed. A chosen proof that never started is
   listed as "Did not run", and fails the command.
 - Tests in a project named `setup` are treated like any other: they are in the player if they use `proof`.

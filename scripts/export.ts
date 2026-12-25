@@ -1,5 +1,5 @@
 import { chromium } from "@playwright/test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { exportRun } from "../src/export.js";
@@ -11,7 +11,9 @@ function latest(root: string): string | undefined {
   return readdirSync(root)
     .map((name) => join(root, name))
     .filter((path) => existsSync(join(path, "run.json")))
-    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+    // An export writes into the folder it exports, so when a folder was last written to says nothing.
+    .map((path) => ({ path, at: (JSON.parse(readFileSync(join(path, "run.json"), "utf8")) as ProofRun).startedAt }))
+    .sort((a, b) => b.at.localeCompare(a.at))[0]?.path;
 }
 
 async function main(): Promise<number> {
@@ -36,6 +38,11 @@ async function main(): Promise<number> {
     process.stderr.write("--size takes an even WIDTHxHEIGHT, e.g. 1920x1080\n");
     return 2;
   }
+  const fps = Number(values.fps);
+  if (!(fps >= 1 && fps <= 60)) {
+    process.stderr.write("--fps takes a number from 1 to 60, e.g. 25\n");
+    return 2;
+  }
   const run = JSON.parse(readFileSync(join(folder, "run.json"), "utf8")) as ProofRun;
   const executablePath: string | undefined = process.env.PROOF_CHROMIUM;
   const browser = await chromium.launch(executablePath ? { executablePath } : {});
@@ -47,7 +54,7 @@ async function main(): Promise<number> {
       slow: !values["no-slow"],
       width: Number(size[1]),
       height: Number(size[2]),
-      fps: Number(values.fps),
+      fps,
       log: (line) => process.stdout.write(`${line}\n`),
     });
     if (written.length === 0) {

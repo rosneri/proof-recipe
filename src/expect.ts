@@ -1,5 +1,5 @@
 import { expect as playwrights } from "@playwright/test";
-import { following, refused } from "./watch.js";
+import { comparedNothing, following, refused } from "./watch.js";
 
 /**
  * Playwright's `expect`, which also tells a check what it was handed. A check gets the promise of an
@@ -63,3 +63,20 @@ function told(from: Expect): Expect {
 }
 
 export const expect: Expect = told(playwrights);
+
+/**
+ * A page object often takes `expect` from Playwright itself. The versions that keep their comparisons
+ * where they can be reached tell it here; the later ones tell it when the comparison is over (see `watch`).
+ */
+const shared = (globalThis as Record<symbol, { matchers?: Record<string, (...args: unknown[]) => unknown> } | undefined>)[Symbol.for("$$jest-matchers-object")]?.matchers;
+for (const [name, compare] of Object.entries(shared ?? {})) {
+  if (!comparing.test(name) || typeof compare !== "function") continue;
+  shared![name] = Object.assign(
+    function (this: { promise?: string }, ...args: unknown[]): unknown {
+      const nothing: string | undefined = this?.promise ? undefined : hollow(args[0]);
+      if (nothing) comparedNothing(nothing);
+      return compare.apply(this, args);
+    },
+    compare,
+  );
+}

@@ -89,7 +89,7 @@ describe("what a file carries", () => {
     const kept = run();
     kept.flows[0]!.carries!.keptSignIns = ["ada"];
     const { facts, warnings } = contentsOf(kept);
-    expect([...facts, ...warnings].join(" ")).toContain("this password was not known, and not searched for: ada.");
+    expect([...facts, ...warnings].join(" ")).toContain("its password was not known, and not searched for: ada.");
   });
 
   it("finds a value that a page splits over elements", () => {

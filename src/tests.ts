@@ -1,5 +1,6 @@
 import type { Suite, TestCase } from "@playwright/test/reporter";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { recordName } from "./parts.js";
 
 /** Which tests of a run are proofs, and why one of them has nothing to show. */
@@ -34,6 +35,8 @@ function linesOf(file: string): string[] {
 export function isProof(test: TestCase, all: TestCase[], recorded: ReadonlySet<TestCase> = new Set()): boolean {
   if (recorded.has(test)) return true;
   if (test.results.some((result) => result.attachments.some((each) => each.name === recordName))) return true;
+  // It ran to its end without ever asking for `proof`.
+  if (test.results.some((result) => result.status === "passed")) return false;
   const file: string = specFileOf(test);
   // Made by `variations()`.
   if (test.location.file !== file) return true;
@@ -41,11 +44,25 @@ export function isProof(test: TestCase, all: TestCase[], recorded: ReadonlySet<T
     ...all.filter((other) => other.location.file === file && other.location.line > test.location.line).map((other) => other.location.line),
     Number.POSITIVE_INFINITY,
   );
-  return /\bproof\b/.test(
-    linesOf(file)
-      .slice(test.location.line - 1, next - 1)
-      .join("\n"),
-  );
+  const written: string = linesOf(file)
+    .slice(test.location.line - 1, next - 1)
+    .join("\n")
+    // A title can have any word in it.
+    .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, "");
+  if (/\bproof\b/.test(written)) return true;
+  // Its body is a function from elsewhere: test("…", renames).
+  return !/=>|\bfunction\b|\basync\b/.test(written) && [file, ...importedBy(file)].some((each) => /\bproof\b/.test(linesOf(each).join("\n")));
+}
+
+/** The files next to it that a spec file takes things from. */
+function importedBy(file: string): string[] {
+  return linesOf(file).flatMap((line) => {
+    const from: string | undefined = /(?:from|require\(|import\()\s*["'](\.[^"']+)["']/.exec(line)?.[1];
+    if (from === undefined) return [];
+    const path: string = resolve(dirname(file), from);
+    const bare: string = path.replace(/\.[cm]?js$/, "");
+    return [path, ...[".ts", ".tsx", ".mts", ".js", ".mjs", "/index.ts", "/index.js"].map((end) => `${bare}${end}`)].filter((each) => existsSync(each) && statSync(each).isFile()).slice(0, 1);
+  });
 }
 
 export interface Around {
@@ -68,7 +85,8 @@ export function reasonOf(test: TestCase, { all, ended, maxFailures }: Around): s
   if (ended === "interrupted") return "The run was stopped before it started.";
   if (ended === "timedout") return "The run ran out of time before it started.";
   if (maxFailures > 0 && failed.length >= maxFailures) return `The run stops after ${maxFailures === 1 ? "the first failure" : `${maxFailures} failures`}.`;
-  const before: TestCase | undefined = failed.find((each) => each.parent === test.parent);
+  // One that failed and passed on its next try still stopped the tests after it the first time.
+  const before: TestCase | undefined = all.filter((each) => each !== test && each.parent === test.parent && each.results.some((result) => result.status === "failed" || result.status === "timedOut")).at(-1);
   if (before) return `A test before it in the same group failed: ${before.title}.`;
   return undefined;
 }

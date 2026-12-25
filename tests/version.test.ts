@@ -41,6 +41,13 @@ const server = createServer((_, response) => response.end("ok")).listen(0, "127.
     expect(versionOf({ baseUrl: "https://shop.test", appFolder: folder }).commit).toBe(commit);
   });
 
+  it.runIf(process.platform === "linux" || process.platform === "darwin")("says when the app was started before that commit", async () => {
+    await new Promise((done) => setTimeout(done, 2_500));
+    execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-qam", "next"]);
+    expect(versionOf({ baseUrl: `http://localhost:${port}` }).commitNote).toBe("from the folder the app ran in on this computer. The app was started before this commit was there, so it may still run an earlier one");
+    execFileSync("git", ["-C", folder, "reset", "-q", "HEAD~1"]);
+  });
+
   it("counts a new file as an open change, and asks the app's own repo from inside a git hook", () => {
     const git = (...args: string[]): string => execFileSync("git", ["-C", folder, ...args], { encoding: "utf8" });
     git("checkout", "-q", "app.mjs");

@@ -1,5 +1,6 @@
 import { expect, test } from "../../../src/proof";
 import { test as plain } from "@playwright/test";
+import { greets } from "./page-object";
 
 /** Every way a proof can end. Each test's name says how. */
 
@@ -97,6 +98,19 @@ test.describe.serial("in order", () => {
   test("unrun: the second", async ({ proof }) => {
     await proof.check("Two is two", () => expect(2).toBe(2));
   });
+});
+
+test.describe("whose hook breaks", () => {
+  test.beforeAll(() => {
+    throw new Error("the shop could not be filled");
+  });
+  test("failed: its body is written elsewhere", greets);
+  test("unrun: and so is this one's", greets);
+});
+
+test("only a page, so this is no proof", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("h1")).toBeVisible();
 });
 
 plain("a test without the tool that fails", () => {

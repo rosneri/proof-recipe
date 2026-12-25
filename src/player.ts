@@ -1153,12 +1153,12 @@ export function pageOf({ run, diagrams, pages, media, pictures }: PlayerData): s
 <style>${style}</style></head><body>
 <header><h1>${headline}</h1>
 <p class="mute">${escaped(`${run.against} · ${run.baseUrl ? `${run.baseUrl} · ` : ""}${versionText(run)} · ${run.startedAt}`)}</p>${versions.length > 1 ? `
-<p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}${others > 0 ? `
-<p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}
+<p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}
 <nav class="verdicts" id="verdicts"></nav>
 <button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
 <div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what"><span id="focuswhat"></span> <span class="mute">· ${headline}</span>${unsafe ? ` <b class="bad">Not safe to send</b>` : ""}</span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
-<div class="filenote">${run.unfinished ? `<p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}${kept === undefined ? "" : `<p>Kept from earlier runs: ${escaped(kept)}</p>`}${unsafe ? `
+<div class="filenote">${others > 0 ? `
+<p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}${run.unfinished ? `<p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}${kept === undefined ? "" : `<p>Kept from earlier runs: ${escaped(kept)}</p>`}${unsafe ? `
 <p class="bad unsafe">Not safe to send: a secret of the run is in this file.</p>` : ""}
 <details class="carries"${unsafe ? " open" : ""}><summary>What this file carries: ${escaped(contents.size)}${contents.warnings.length > 0 ? ` · ${contents.warnings.length} to look at` : ""}</summary><ul>${list(contents.bad, "bad")}${list(contents.warnings, "warn")}${list(contents.facts, "")}</ul></details></div>
 <main id="flows"></main>

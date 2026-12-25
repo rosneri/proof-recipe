@@ -74,11 +74,20 @@ export function runFails(flows: ProvenFlow[]): boolean {
   return counted(flows).some((flow) => !flow.old && (verdicts[flow.verdict] ?? verdicts.failed).fails);
 }
 
-/** A check that failed and then held, by the same name and on the same page, was being retried: the last answer is the one. */
+/**
+ * A check that failed and then held was being retried, and the last answer is the one. It is the same check when it
+ * has the same name, page and step, and tests the same thing: a loop gives many checks one name.
+ */
 export function withoutRetries(events: ProofEvent[]): ProofEvent[] {
-  return events.filter(
-    (event, index) => event.kind !== "fail" || !events.slice(index + 1).some((later) => later.kind === "check" && later.text === event.text && later.page === event.page),
-  );
+  let step = "";
+  const said: string[] = events.map((event) => (event.kind === "step" ? (step = event.text) : step));
+  const isAgain = (failed: ProofEvent, at: number, later: ProofEvent, laterAt: number): boolean =>
+    later.kind === "check" &&
+    later.text === failed.text &&
+    later.page === failed.page &&
+    said[at] === said[laterAt] &&
+    (failed.tested ?? []).every((each) => later.tested?.includes(each));
+  return events.filter((event, at) => event.kind !== "fail" || !events.some((later, laterAt) => laterAt > at && isAgain(event, at, later, laterAt)));
 }
 
 export interface Ended {

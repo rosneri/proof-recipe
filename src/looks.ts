@@ -44,7 +44,8 @@ export function listen(to: object, heard: Listener): () => void {
     const set = new Set<Listener>();
     const send: Send = connection.sendMessageToServer;
     connection.sendMessageToServer = function (this: unknown, object, method, ...rest) {
-      if (set.size > 0 && own.getStore() !== true) {
+      // The recorder answers for every frame it gets, whoever's page is moving.
+      if (set.size > 0 && own.getStore() !== true && !method.startsWith("screencast")) {
         const page: Page | undefined = pageOf(object);
         const route = object as { _type?: string; request?: () => { url(): string; frame(): { page(): Page } } };
         for (const each of set) {

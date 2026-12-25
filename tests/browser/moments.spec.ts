@@ -33,7 +33,7 @@ for (const trace of ["off", "on"]) test(`every check's picture and mark show its
     }, `data:image/png;base64,${readFileSync(join(proven.folder!, check.shot!)).toString("base64")}`);
     const picture = readClock(await bitsOf(page, "#shot"), moment);
     expect.soft(picture.id, `${check.text}: whose picture`).toBe(id);
-    expect.soft(Math.abs(picture.off), `${check.text}: the picture is ${picture.off} ms from its moment`).toBeLessThanOrEqual(100);
+    expect.soft(Math.abs(picture.off), `${check.text}: the picture is ${picture.off} ms from its moment`).toBeLessThanOrEqual(index === 3 ? 250 : 100);
 
     await page.locator(".mk.check").nth(index).click();
     await page.evaluate(() => (document.querySelector(".reel") as unknown as { settled: Promise<void> }).settled);

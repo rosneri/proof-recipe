@@ -1,5 +1,5 @@
 import type { TestInfo } from "@playwright/test";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { seal, sealedName, sealingKey, type Known } from "./sealed.js";
 import type { ProofRecord } from "./types.js";
@@ -51,6 +51,11 @@ export class Parts {
   known(all: Known[]): void {
     const key: string | undefined = process.env[sealingKey];
     if (this.folder && key) writeFileSync(join(this.folder, sealedName), seal(all, key));
+  }
+
+  /** There is no proof after all. */
+  drop(): void {
+    if (this.folder) rmSync(this.folder, { recursive: true, force: true });
   }
 
   async done(record: ProofRecord): Promise<void> {

@@ -20,6 +20,10 @@ describe("addresses", () => {
     ["Went to /cb?token=a(b)c.", "Went to /cb?token=…."],
     ["/reset/Kd82nVb5XqZt", "/reset/…"],
     ["/invite/a8f3k2", "/invite/…"],
+    ["/reset-password/k3j9x2m7qpz", "/reset-password/…"],
+    ["/accept-invite/8h2kq5w9zt", "/accept-invite/…"],
+    ["/invites/accept/p4z8v1nn6w", "/invites/accept/…"],
+    ["/i/Kv7pQ2xT", "/i/…"],
   ])("%s", (from, to) => {
     expect(clean(from)).toBe(to);
     expect(clean(to)).toBe(to);
@@ -27,7 +31,7 @@ describe("addresses", () => {
 
   it.each([
     "/blog/my-first-post-of-2024", "/iphone-15-vs-iphone-16-review", "and/or, 3/4 of it", "/account/settings", "a / b", "https://app.test/crew/ada", "Ada </b> x", "./src/a.ts", "/ProfileSettingsPage/edit",
-    "/releases/v1.63.0", "/2024/12/24/notes", "/api/v2/InvoiceLineItems", "/reset/password", "/share/2024", "/invoices/7",
+    "/releases/v1.63.0", "/2024/12/24/notes", "/api/v2/InvoiceLineItems", "/reset/password", "/verify/step-2", "/accept-invite/thanks", "/share/2024", "/invoices/7",
   ])("leaves %s", (text) => expect(clean(text)).toBe(text));
 
   it("shows a parameter the flow calls safe", () => {

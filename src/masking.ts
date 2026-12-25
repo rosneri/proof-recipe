@@ -253,7 +253,8 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     return parts.join(" > ");
   }
   /** A password field shows dots by itself. */
-  const hidesField = (el) => el.type !== "password" && (secretFields.has(el) || Boolean(holds(readOf(el))) || (el.localName === "input" && values.some((each) => each.typed && each.value === el.value)));
+  const partly = (el) => /^(input|textarea)$/.test(el.localName) && el.value.length > 2 && values.some((each) => !each.typed && each.value.startsWith(el.value));
+  const hidesField = (el) => partly(el) || el.type !== "password" && (secretFields.has(el) || Boolean(holds(readOf(el))) || (el.localName === "input" && values.some((each) => each.typed && each.value === el.value)));
   /** A code typed one letter to a box. */
   function cellsOf(root) {
     const cells = [...root.querySelectorAll("input[maxlength='1']")];
@@ -291,6 +292,8 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
       if (held) say({ matched: held.name });
       const path = pathOf(el);
       if (path) rules += rulesFor(path);
+      // The page's own transition would fade the letters out. Dots come at once, and a field keeps its size.
+      if (path && /^(input|textarea)$/.test(el.localName)) rules += path + " { -webkit-text-security: disc !important }\\n";
      }
     }
     for (const el of around) {
@@ -301,7 +304,8 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     if (rules !== fieldRules) { fieldRules = rules; fieldSheet.replaceSync(rules); }
   }
 
-  const shownByMasked = new Set();
+  /** By its text, what a masked element said. */
+  const shownByMasked = new Map();
   /** What the masked elements say, so it can be kept out of the texts too. */
   function read() {
     for (const { selector, name } of selectors) for (const root of roots) for (const el of root.querySelectorAll(selector)) {
@@ -309,9 +313,12 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
       const inside = [el, ...el.querySelectorAll("input, textarea")].flatMap((each) => /^(input|textarea)$/.test(each.localName) && !/^(checkbox|radio|hidden)$/.test(each.type) ? [each.value] : []);
       const texts = textsOf(el.shadowRoot || el).nodes.map(({ node }) => node.data.trim());
       const drawnBy = ["::before", "::after"].flatMap((part) => (/^"(.*)"$/.exec(getComputedStyle(el, part).content) || []).slice(1));
+      const one = new Set(texts.filter(Boolean)).size < 2;
       for (const value of [el.textContent.trim(), ...texts, ...inside, ...drawnBy]) {
         if (!value || value.length > 2000) continue;
-        if (hideable(value)) shownByMasked.add(value);
+        // A masked card has headings and buttons in it too, whose words stand all over the page.
+        const telling = one || inside.includes(value) || /[\\p{N}@]/u.test(value);
+        if (telling && hideable(value) && !values.some((each) => !each.typed && each.value === value)) { shownByMasked.delete(value); shownByMasked.set(value, { value, name, typed: true }); }
         say({ value, name });
       }
     }
@@ -337,16 +344,17 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     activate();
   }
   /** A password that is a common word would cover that word all over the page. One you name is covered as it is. */
-  function used() { return values.filter((each) => !each.typed || hideable(each.value)); }
+  function used() { return [...values.filter((each) => !each.typed || hideable(each.value)), ...shownByMasked.values()]; }
 
   function look() {
     if (!active) return;
     letGo();
     for (const root of roots) dress(root);
+    read();
+    if (shownByMasked.size > 200) for (const each of [...shownByMasked.keys()].slice(0, shownByMasked.size - 200)) shownByMasked.delete(each);
     cover();
     tips = [...roots].flatMap((root) => tipsOf(root).flatMap(([el, part, name]) => { say({ matched: name }); const path = pathOf(el); return path ? [[path, part]] : []; }));
     coverFields();
-    read();
   }
   /** A field can be filled by a script without a word, so fields are looked at before every frame. */
   function everyFrame() {
@@ -401,7 +409,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
     const el = event.composedPath()[0];
     // A text field can be drawn as dots too.
     if (el && el.localName === "input" && (el.type === "password" || secretFields.has(el) || !/^(none)?$/.test(getComputedStyle(el).webkitTextSecurity || ""))) password(el);
-    if (active) { coverFields(); read(); }
+    if (active) look();
   };
   /** A page written anew (\`document.open\`) loses its listeners, so they are put on again. */
   function listen() {
@@ -445,7 +453,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
         return selectors.some(({ selector }) => el.matches(selector));
       },
       places: placesIn,
-      values: () => [...used().map((each) => each.value), ...shownByMasked],
+      values: () => used().map((each) => each.value),
       sheets,
     },
   });
@@ -512,13 +520,40 @@ export class Masks {
   private readonly typed = new Map<string, Secret>();
   private readonly found = new Map<string, Secret>();
   readonly matched = new Set<string>();
-  /** The contexts someone typed a password in. */
-  readonly typedIn = new Set<BrowserContext>();
+  private readonly contexts = new Set<BrowserContext>();
+  private readonly telling = new Map<BrowserContext, Promise<{ dispose(): Promise<void> } | undefined>>();
+  /** The contexts someone typed a password in, with the last text of each field. */
+  private readonly typedBy = new Map<BrowserContext, Map<string, string>>();
 
   constructor(masks: Mask[] = []) {
     // Playwright takes a list whose second entry is an object for a value and its options, and hands on the first.
     if (!Array.isArray(masks)) throw new Error('mask takes a list, such as mask: [".recovery-code"]. If you gave one, Playwright read it as something else: import test from proof-recipe, or write the list inside another one, mask: [[…]].');
     this.rules = (masks as unknown[]).flat().map(ruleOf);
+  }
+
+  /** The contexts someone typed a password in. */
+  get typedIn(): BrowserContext[] {
+    return [...this.typedBy.keys()];
+  }
+
+  /** What was typed into the password fields of a context. */
+  passwordsIn(context: BrowserContext): string[] {
+    return [...(this.typedBy.get(context)?.values() ?? [])];
+  }
+
+  /** What the pages told so far, for the next one to hide from its first frame. */
+  private get knownNow(): (Secret & { typed: true })[] {
+    return [...this.typed.values(), ...[...this.found.values()].slice(-200)].map((each) => ({ ...each, typed: true }));
+  }
+
+  /** A page that opens later gets them before it is drawn, not after it has asked. */
+  private tellNext(): void {
+    for (const context of this.contexts) {
+      const before = this.telling.get(context);
+      const script = `(({ values, key }) => { const known = window[Symbol.for(key)]; if (known && known.on === document) known.more({ selectors: [], values }); })(${JSON.stringify({ values: this.knownNow, key: masksOnPage })})`;
+      this.telling.set(context, context.addInitScript({ content: script }).catch(() => undefined));
+      void before?.then((one) => one?.dispose()).catch(() => undefined);
+    }
   }
 
   get names(): string[] {
@@ -554,12 +589,16 @@ export class Masks {
     const wrong: string | undefined = browser ? await wrongSelector(browser, selectors) : undefined;
     if (wrong !== undefined) throw new Error(`The mask ${JSON.stringify(wrong)} is not a CSS selector the browser can read, so nothing would be hidden. Nothing was recorded.`);
     await context.exposeBinding(teller, ({ context: from }, told: Told) => {
-      if (told.ask) return [...this.typed.values()].map((each) => ({ ...each, typed: true }));
-      if (told.typed !== undefined) this.typedIn.add(from);
+      if (told.ask) return this.knownNow;
+      if (told.typed !== undefined && told.field !== undefined) this.typedBy.set(from, (this.typedBy.get(from) ?? new Map<string, string>()).set(told.field, told.typed));
       this.heard(told);
+      if (told.typed !== undefined || told.value !== undefined) this.tellNext();
       return undefined;
     });
     await context.addInitScript({ content: this.script });
+    this.contexts.add(context);
+    context.on("close", () => this.contexts.delete(context));
+    if (this.knownNow.length > 0) this.tellNext();
     for (const page of context.pages()) await this.now(page);
     // Some documents never run that script: a frame that may run none, a window another page writes.
     const follow = (page: Page): void => {

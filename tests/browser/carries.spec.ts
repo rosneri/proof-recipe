@@ -31,6 +31,11 @@ test.beforeEach(async () => {
   site = await startSite((request, response, path) => {
     const sid: string | undefined = /sid=([^;]+)/.exec(request.headers.cookie ?? "")?.[1];
     if (request.method === "POST") {
+      loggedOut = false;
+      if (path === "/sign-in" && request.headers.referer?.endsWith("/spa")) {
+        signIns += 1;
+        return html(response, "ok");
+      }
       setCookie(response);
       return html(response, "ok");
     }
@@ -43,13 +48,41 @@ test.beforeEach(async () => {
       response.writeHead(302, { location: "/sign-in" });
       return response.end();
     }
+    if (path === "/me") {
+      const isIn = request.headers.authorization === "Bearer tab-t0ken-91Kd82Lx55" && !loggedOut;
+      response.writeHead(isIn ? 200 : 401).end();
+      return;
+    }
+    if (path.startsWith("/echo?")) return html(response, `<h1>Account</h1><p>${path.slice(6)}</p>`);
+    if (path === "/spa") return html(response, spa);
     return html(response, `<title>Code ${secret.code}</title><h1>Account</h1><p>Your code <b class="code">${secret.code}</b></p><p id="key">Key ${secret.key}</p><script>fetch(location.origin + "/api/x?key=${secret.key}&code=${secret.code}")</script>`);
   });
 });
 let guarded = false;
+let loggedOut = false;
+
+/** Draws itself in the browser, and finds out there whether someone is signed in. */
+const spa = `<div id=app></div><script>
+const app = document.getElementById("app");
+const show = async () => {
+  const token = sessionStorage.getItem("token");
+  const answer = await fetch("/me", { headers: { authorization: "Bearer " + token } });
+  if (answer.ok) return (app.innerHTML = "<h1>Account</h1>");
+  setTimeout(() => {
+    app.innerHTML = "<label>Email <input></label><label>Password <input type=password></label><button>Sign in</button>";
+    app.querySelector("button").onclick = async () => {
+      await fetch("/sign-in", { method: "POST", body: app.querySelector("[type=password]").value });
+      sessionStorage.setItem("token", "tab-t0ken-91Kd82Lx55");
+      show();
+    };
+  }, 100);
+};
+show();
+</script>`;
 
 test.afterEach(async () => {
   guarded = false;
+  loggedOut = false;
   await site.close();
 });
 
@@ -111,9 +144,11 @@ test("a sign-in is saved for one address and one account, and made again when it
 
   const again: Proven = await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "ada@app.test" } });
   expect(signIns, "it was used again").toBe(1);
-  expect(again.said).toContain("this password was not known, and not searched for: ada.");
+  expect(again.said).toContain("its password was not known, and not searched for: ada.");
   const told: Proven = await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "ada@app.test", ADA_PASSWORD: "pa55-word-9" } });
   expect(told.said, "the environment told it").not.toContain("not searched for: ada.");
+  const another: Proven = await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "ada@app.test", DB_PASSWORD: "postgres-Local-1" } });
+  expect(another.said, "that is another password").toContain("not searched for: ada.");
   await prove("sign-ins", { baseURL: site.origin, use: signIn, env: { ACCOUNT: "eve@app.test" } });
   expect(signIns, "another account signs in by itself").toBe(2);
   await prove("sign-ins", { baseURL: site.origin.replace("127.0.0.1", "localhost"), use: signIn, env: { ACCOUNT: "ada@app.test" } });
@@ -162,4 +197,31 @@ test("a list of masks holds every one of them, however it is written", async () 
     ["one of the config", ["code", "key"]],
   ]);
   for (const { file, text } of everyText(proven.folder!)) for (const value of [secret.code, secret.key]) expect(text.includes(value), `${value} in ${file}`).toBe(false);
+});
+
+test("a sign-in that lives in the tab is kept, and made again when the page itself finds that it has run out", async () => {
+  const use = `signedIn: { ada: { account: "ada-in-a-tab@app.test", signIn: async (page) => { await page.goto("/spa"); await page.getByLabel("Email").fill("ada"); await page.getByLabel("Password").fill("pa55-word-9"); await page.getByRole("button").click(); await page.getByRole("heading", { name: "Account" }).waitFor(); } } }`;
+  const env = { WHERE: "/spa" };
+  const first: Proven = await prove("sign-ins", { baseURL: site.origin, use, env });
+  expect(first.status, first.said).toBe(0);
+  expect(signIns).toBe(1);
+  expect((await prove("sign-ins", { baseURL: site.origin, use, env })).status).toBe(0);
+  expect(signIns, "it was used again").toBe(1);
+  loggedOut = true;
+  const renewed: Proven = await prove("sign-ins", { baseURL: site.origin, use, env });
+  expect(renewed.status, renewed.said).toBe(0);
+  expect(signIns, "and made again").toBe(2);
+});
+
+test("someone who was signed in another way is not called signed out", async () => {
+  const work: string = mkdtempSync(join(tmpdir(), "proof-state-"));
+  const path: string = join(work, "ada.json");
+  const token = "k2V9x7Qm4Lp8Rt6Wz3Nc";
+  const kept = JSON.stringify({ auth: JSON.stringify({ token }), theme: "dark" });
+  writeFileSync(path, JSON.stringify({ cookies: [], origins: [{ origin: site.origin, localStorage: [{ name: "persist:root", value: kept }] }] }));
+  const proven: Proven = await prove("sign-ins", { baseURL: site.origin, use: `storageState: ${JSON.stringify(path)}`, env: { WHERE: `/echo?${token}` } });
+  expect(proven.said).toContain("The browser held a session, which may be a sign-in: ada.");
+  expect(proven.said).not.toContain("Nobody was signed in");
+  // The page says the token out loud, which is only known from two layers deep.
+  expect(proven.said).toContain("Not safe to send");
 });
