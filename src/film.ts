@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { existsSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { unheard } from "./looks.js";
 
 /** One page's recording. */
@@ -27,6 +27,18 @@ function sizeOf(jpeg: Buffer): Size | undefined {
   return undefined;
 }
 
+/** How large the pictures in a recording are: the video track's PixelWidth and PixelHeight, close to its start. */
+function sizeOfFile(path: string): Size | undefined {
+  const head = Buffer.alloc(4_096);
+  const file: number = openSync(path, "r");
+  const read: number = readSync(file, head, 0, head.length, 0);
+  closeSync(file);
+  const sides = /\xb0[\x81\x82]([^]{1,2}?)\xba([\x81\x82])([^]{2})/.exec(head.subarray(0, read).toString("latin1"));
+  if (!sides) return undefined;
+  const number = (letters: string): number => [...Buffer.from(letters, "latin1")].reduce((total, byte) => total * 256 + byte, 0);
+  return { width: number(sides[1]!), height: number(sides[2] === "\x81" ? sides[3]!.slice(0, 1) : sides[3]!) };
+}
+
 function lineOf(error: unknown): string {
   return String(error instanceof Error ? error.message : error).split("\n")[0] ?? "";
 }
@@ -39,6 +51,8 @@ export class Film {
   missing: string | undefined;
   /** The size of the recording. */
   private picture: Size | undefined;
+  /** The last few pictures of the page the browser drew, for `still`. A recording holds 25 in a second, and may miss one. */
+  private readonly latest: { ms: number; data: Buffer }[] = [];
   private starting: Promise<void> | undefined;
   private stopping: Promise<void> | undefined;
 
@@ -75,7 +89,10 @@ export class Film {
   }
 
   private async begin(): Promise<void> {
-    const size: Size | undefined = this.size ?? this.page.viewportSize() ?? (await this.measured());
+    const window: Size | undefined = this.page.viewportSize() ?? (await this.measured());
+    // A window smaller than what was asked for is filmed as it is, without a grey border.
+    const smaller: boolean = window !== undefined && this.size !== undefined && window.width <= this.size.width && window.height <= this.size.height;
+    const size: Size | undefined = smaller ? window : (this.size ?? window);
     const first: Size | undefined = await this.roll(size);
     this.picture = size ?? first;
     // Playwright's own trace films the page small, and whoever comes second gets that size with a
@@ -103,11 +120,37 @@ export class Film {
       onFrame: (frame) => {
         if (!heard && typeof (frame as { timestamp?: unknown }).timestamp !== "number") this.startedAt = Date.now() + opening.untimed;
         heard = true;
+        // Older versions don't say when it was drawn, which is a few milliseconds before it arrives.
+        this.latest.push({ ms: (frame as { timestamp?: number }).timestamp ?? Date.now() - 8, data: frame.data });
+        if (this.latest.length > 30 || (this.latest.length > 2 && this.latest[1]!.ms < Date.now() - 1_000)) this.latest.shift();
         seen(sizeOf(frame.data));
       },
     });
     // A page that draws nothing sends no frame.
     return Promise.race([first, new Promise<undefined>((resolve) => setTimeout(resolve, 300))]);
+  }
+
+  /**
+   * The page as it was drawn when something on it was pressed, when the browser drew it just before: the
+   * recording may not have it. `since` is when what was pressed came to its place. "unseen" means that it
+   * was never drawn there before it was pressed. Asked a moment later, when the pictures have arrived.
+   */
+  still(pressed: number, since: number | "unseen" | undefined): Buffer | "unseen" | undefined {
+    const before = this.latest.filter(({ ms }) => ms <= pressed).at(-1);
+    // A change that was drawn is drawn within a few frames. With no picture of it, there was nothing to see.
+    const drawn: boolean = since !== "unseen" && (since === undefined || since < pressed - 100 || (before !== undefined && before.ms >= since));
+    if (!drawn) return "unseen";
+    return before && before.ms > pressed - 150 ? before.data : undefined;
+  }
+
+  /** The first picture drawn from a moment on. */
+  after(ms: number): Buffer | undefined {
+    return this.latest.find((each) => each.ms >= ms)?.data;
+  }
+
+  /** When the page was last drawn anew. */
+  get drawnAt(): number | undefined {
+    return this.latest.at(-1)?.ms;
   }
 
   /** Ends it and writes the file. Never throws: a proof stands without its film, and says why. */
@@ -130,6 +173,7 @@ export class Film {
         await this.page.screencast.stop();
       }
       if (!existsSync(this.path)) this.missing = "The recorder left no file.";
+      else this.picture = sizeOfFile(this.path) ?? this.picture;
     } catch (error) {
       this.missing = `The recorder stopped: ${lineOf(error)}`;
     }

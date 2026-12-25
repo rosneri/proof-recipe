@@ -90,7 +90,7 @@ function listOf(chosen, here) {
   parts.forEach(([title, all]) => {
     const list = document.createElement("ul");
     list.append(...all.map(({ item, index }) => rowOf(item, index, chosen, here)));
-    if (parts.length > 1) holder.append(text("h3", title + " · " + all.length));
+    if (parts.length > 1) holder.append(text("h3", title + " · " + all.reduce((sum, { item }) => sum + entriesOf(item).length, 0)));
     holder.append(list);
   });
   return holder;
@@ -117,7 +117,7 @@ const keysOf = () => [
   ["Space", "Play or pause"],
   ["← →", "Previous or next check"],
   ["Shift + ← →", "One frame back or forward"],
-  ["↑ ↓", "Previous or next proof"],
+  ...(focus ? [["↑ ↓", "Previous or next proof"]] : []),
   ["[ ]", "Previous or next variation"],
   ["F", focus ? "All proofs on one page" : "One proof at a time"],
   ["P", "Full screen, to present it. Esc ends it"],
@@ -156,32 +156,64 @@ function readNow() {
 }
 // What is being read stays where it is, whatever is built or changes its height above it.
 let anchor = null;
-/** Where the page was put on purpose. The last proofs can't come to the top, and are the ones meant all the same. */
-let put = -1;
+/** The proof the page was put on, until someone scrolls. The last ones can't come to the top, and are meant all the same. */
+let meant = -1, put = 0, tall = 0;
+function putOn(index) {
+  items[index].shell.scrollIntoView({ behavior: "instant" });
+  meant = index;
+  put = window.scrollY;
+  tall = document.documentElement.scrollHeight;
+}
+/** How far into its proof someone has read, for when the window gets another width and everything another height. */
+let reading = null, turning = 0;
+function noteReading() {
+  if (focus || !items[at]) return;
+  const place = items[at].shell.getBoundingClientRect();
+  reading = { at, above: -place.top, part: -place.top / (place.height || 1), width: window.innerWidth };
+}
+function readOn() {
+  at = reading.at;
+  if (meant >= 0) { putOn(meant); return; }
+  const { shell } = items[at];
+  window.scrollTo({ top: topOf(shell) + (reading.part > 0 ? reading.part * shell.offsetHeight : reading.above), behavior: "instant" });
+}
+window.addEventListener("resize", () => {
+  if (focus || presenting() || !reading || window.innerWidth === reading.width) return;
+  clearTimeout(turning);
+  readOn();
+  turning = setTimeout(() => { readOn(); turning = 0; holdOn(); moved(); noteReading(); }, 500);
+});
 const topOf = (shell) => shell.getBoundingClientRect().top + window.scrollY;
 function stayPut() {
-  if (focus || !anchor) return;
+  if (focus || !anchor || presenting()) return;
+  if (turning) { readOn(); return; }
+  if (meant >= 0) { putOn(meant); return; }
   const top = topOf(anchor.shell);
   if (Math.abs(top - anchor.top) < 1) return;
   const was = window.scrollY;
   window.scrollBy({ top: top - anchor.top, behavior: "instant" });
   // A browser scrolls by whole pixels, so what is left over counts the next time.
   anchor.top += window.scrollY - was;
-  if (Math.abs(was - put) < 2) put = window.scrollY;
 }
 function holdOn() { const { shell } = items[at]; anchor = { shell, top: topOf(shell) }; }
 const heights = new ResizeObserver(stayPut);
 items.forEach((item) => heights.observe(item.shell));
 window.addEventListener("scroll", () => {
-  if (focus || presenting() || !settledIn) return;
-  stayPut();
-  if (Math.abs(window.scrollY - put) < 2) return;
-  put = -1;
+  if (focus || presenting() || !settledIn || turning || (reading && window.innerWidth !== reading.width)) return;
+  if (meant >= 0) {
+    if (Math.abs(window.scrollY - put) < 2) return;
+    // The page changed its height, and the browser moved it.
+    if (tall !== document.documentElement.scrollHeight) { putOn(meant); return; }
+    meant = -1;
+    holdOn();
+  } else stayPut();
   const now = readNow();
-  if (now === at) return;
-  at = now;
-  moved();
-  holdOn();
+  if (now !== at) {
+    at = now;
+    moved();
+    holdOn();
+  }
+  noteReading();
 }, { passive: true });
 function moved() {
   if (presenting()) spotlight();
@@ -193,7 +225,6 @@ function moved() {
   place.textContent = before + 1 + (own > 1 ? "–" + (before + own) : "") + " of " + items.reduce((sum, each) => sum + entriesOf(each).length, 0);
   goBack.disabled = at === 0;
   goOn.disabled = at === items.length - 1;
-  if (!focus) return;
   const entry = entryOf(item);
   document.title = titleFor(item);
   if (settledIn) try { history.replaceState(null, "", "#" + encodeURI((entry || item).slug)); } catch {}
@@ -215,14 +246,13 @@ function showItem(to, entry) {
   if (now && now.player) now.player.open();
   moved();
   if (focus) window.scrollTo(0, 0);
-  else { item.shell.scrollIntoView({ behavior: "instant" }); put = window.scrollY; holdOn(); }
+  else { putOn(at); holdOn(); noteReading(); }
   if (settledIn && !document.querySelector("dialog[open]")) { const title = item.view.querySelector("h2"); if (title && !presenting()) title.focus({ preventScroll: true }); }
   if (now && now.player) readyUp(now.player);
 }
 /** Reads the recording once the page has been drawn, so Play answers at once. */
 function readyUp(player) { setTimeout(() => { const entry = entryOf(items[at]); if (entry && entry.player === player) player.load(); }, 250); }
 function setFocus(on) {
-  if (!focus && on) at = readNow();
   focus = on && items.length > 0;
   document.body.classList.toggle("focus", focus);
   spread.textContent = focus ? "All on one page" : "One at a time";
@@ -319,7 +349,9 @@ function follow(hash) {
   try { wanted = decodeURIComponent(hash.replace(/^#/, "")); } catch { return false; }
   if (!wanted) return false;
   const [whole, mark] = wanted.split("@");
-  const [, name, ofTry] = /^(.*?)(?:\/try-(\d+))?$/.exec(whole);
+  // A variation may be called "Try 2" itself.
+  const own = items.some((item) => entriesOf(item).some((each) => each.slug === whole));
+  const [, name, ofTry] = own ? [whole, whole] : /^(.*?)(?:\/try-(\d+))?$/.exec(whole);
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
     const entry = entriesOf(item).find((each) => each.slug === name) || (item.slug === name ? null : undefined);
@@ -330,12 +362,12 @@ function follow(hash) {
     if (!mark || !now || !now.player) return true;
     const [, kind, number] = /^(check|step)-(\d+)$/.exec(mark) || [];
     const event = kind && (kind === "check" ? checksOf(now.flow) : now.flow.events.filter((each) => each.kind === "step"))[number - 1];
-    if (event) { now.player.toEvent(event); if (now.of) now.player.node.scrollIntoView(); }
+    if (event) { now.player.toEvent(event); if (now.of) now.view.scrollIntoView(); }
     else if (!kind && Number.isFinite(Number(mark))) { now.player.load(); now.player.seekTo(Number(mark)); }
     else toast("This recording has no " + mark.replace("-", " "));
     return true;
   }
-  toast("This file has no proof called " + whole.replaceAll("-", " "));
+  toast("This file has no proof called " + whole.replaceAll("-", " "), 8000);
   return false;
 }
 window.addEventListener("hashchange", () => follow(location.hash));
@@ -343,6 +375,8 @@ window.addEventListener("hashchange", () => follow(location.hash));
 // ---- Keys, wherever the focus is ----
 /** The last one that was clicked in: an earlier try stands below its proof. */
 let used = null;
+/** Gives a player the keys, as a click in it would. */
+function handTo(player) { used = player; byPointer = true; }
 document.addEventListener("pointerdown", (click) => { used = [...players].find((player) => player.node.contains(click.target)) || null; }, true);
 function currentPlayer(target) {
   if (presented) return presented;
@@ -352,7 +386,9 @@ function currentPlayer(target) {
   return entry && entry.player;
 }
 document.addEventListener("keydown", (key) => {
-  if (key.altKey || key.ctrlKey || key.metaKey || document.querySelector("dialog[open]")) return;
+  // Many keyboards have [ and ] behind Option or AltGr, which counts as Ctrl and Alt.
+  const typed = /^[[\]?]$/.test(key.key) && key.altKey === (key.ctrlKey || key.altKey);
+  if (key.metaKey || (!typed && (key.altKey || key.ctrlKey)) || document.querySelector("dialog[open]")) return;
   const target = key.target;
   if (/^(SELECT|TEXTAREA)$/.test(target.tagName) || (target.tagName === "INPUT" && target.type !== "range")) return;
   const player = currentPlayer(target);
@@ -369,7 +405,7 @@ document.addEventListener("keydown", (key) => {
     ArrowUp: focus && !key.shiftKey && (() => showItem(at - 1)),
     ArrowDown: focus && !key.shiftKey && (() => showItem(at + 1)),
     f: () => { if (!presenting()) setFocus(!focus); },
-    p: player && (() => present(player.entry)),
+    p: () => { if (player) present(player.entry); else toast("Pick a variation to show it in full screen"); },
     l: () => showList(),
     c: () => { if (player) copyMoment(player.entry); else toast("Pick a variation to copy a link to it"); },
     "?": () => showKeys(),
@@ -393,6 +429,8 @@ document.getElementById("verdicts").append(items.length > 1 ? listOf(() => {}) :
 document.body.classList.add("ready");
 if (items.length) {
   document.body.classList.toggle("focus", focus);
+  // Where the page was is found by its address, not by how far down it was.
+  try { history.scrollRestoration = "manual"; } catch {}
   setFocus(focus);
   follow(location.hash);
 }

@@ -32,6 +32,30 @@ test("a window opened after a password was typed", async ({ page, proof }) => {
   await proof.check("It saw no error", expect(receipt.getByTestId("errors")).toHaveText("none"));
 });
 
+test.describe("small films", () => {
+  test.use({ recordingSize: { width: 800, height: 450 } });
+
+  test("what was pressed is on screen", async ({ page, proof }) => {
+    await page.goto("/rows");
+    await proof.step("Press them all");
+    for (const row of [0, 3, 12, 1, 14, 7]) await page.getByRole("button", { name: `Row ${row}`, exact: true }).click();
+    await page.getByRole("button", { name: "Agree" }).click();
+    await page.frameLocator("iframe").getByRole("button", { name: "Row 9" }).click();
+    const opening = page.waitForEvent("popup");
+    await page.getByRole("button", { name: "Window" }).click();
+    const receipt = await opening;
+    await receipt.getByRole("button", { name: "Row 2" }).click();
+    await proof.check("All were pressed", expect(page.getByRole("status")).toHaveText("8"));
+  });
+});
+
+test("a page that took long is seen once it is there", async ({ page, proof }) => {
+  await page.goto("/busy");
+  await proof.step("Go on");
+  await page.getByRole("link").click();
+  await proof.check("It came", expect(page.getByRole("heading")).toHaveText("Slow page"));
+});
+
 test("each check is seen on what it checked", async ({ page, proof }) => {
   await page.goto("/count");
   await proof.step("Count");

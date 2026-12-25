@@ -4,7 +4,8 @@
  */
 export const proofSource: string = String.raw`
 const options = { hold: remembered("hold", true), html: remembered("html", true), caption: remembered("overlay", true), clicks: remembered("clicks", true) };
-const kinds = { overview: true, check: true, fail: true, snapshot: true, step: false, hint: false };
+const kinds = { fail: true };
+Object.entries({ overview: true, check: true, snapshot: true, step: false, hint: false }).forEach(([kind, on]) => { kinds[kind] = remembered("mark-" + kind, on); });
 const severities = ["critical", "major", "minor"];
 const chosen = new Set(severities.filter((level) => remembered("sev-" + level, true)));
 const severityOf = (event) => event.severity || "major";
@@ -83,13 +84,13 @@ function moreOf(entry, player) {
       const before = run.flows[at];
       let shown = null;
       const button = action("Try " + before.tries + ": " + came(before).label, "", () => {
-        if (shown) { shown.player && shown.player.close(); shown.view.remove(); shown = null; }
+        if (shown) { shown.player && shown.player.close(); shown.view.remove(); shown = null; used = null; }
         else {
           shown = { flow: before, number: at, name: "Try " + before.tries, group: true, of: entry, slug: entry.slug + "/try-" + before.tries };
           const view = proofView(shown);
           view.classList.add("earlier");
           holder.append(view);
-          if (shown.player) shown.player.open();
+          if (shown.player) { shown.player.open(); handTo(shown.player); }
           view.scrollIntoView({ block: "nearest" });
         }
         button.setAttribute("aria-expanded", String(shown !== null));
@@ -123,7 +124,7 @@ function moreOf(entry, player) {
       player.node.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
     };
     view.addEventListener("click", go);
-    view.addEventListener("keydown", (key) => { if (key.key === "Enter" || key.key === " ") { key.stopPropagation(); go(key); } });
+    view.addEventListener("keydown", (key) => { if (key.key === "Enter" || (key.key === " " && !byPointer)) { key.stopPropagation(); go(key); } });
     holder.append(tabs, view);
     more.append(holder);
     buttons[0].click();
@@ -138,12 +139,13 @@ function moreOf(entry, player) {
 }
 
 /** What a proof opens on: what it shows, over a real picture of it, with one Play button. */
-function cardOf(entry, play, lengthText) {
+function cardOf(entry, play, lengthText, jump) {
   const { flow, group } = entry;
   const card = box("lead");
   const checks = checksOf(flow);
+  const broke = flow.events.filter((event) => event.kind === "fail" && event.outside);
   // Where it broke, or else where it ended up.
-  const still = checks.filter((event) => event.kind === "fail" && event.shot).pop() || checks.filter((event) => event.shot).pop() || flow.events.filter((event) => event.shot).pop();
+  const still = [...broke, ...checks.filter((event) => event.kind === "fail")].filter((event) => event.shot).pop() || checks.filter((event) => event.shot).pop() || flow.events.filter((event) => event.shot).pop();
   if (still) { const image = picture(still.shot, "The page at: " + still.text, true); image.className = "still"; card.append(image); }
   const words = box("words");
   if (group && flow.scenario && flow.scenario.groupDescription) words.append(text("p", flow.scenario.groupDescription, "about"));
@@ -151,18 +153,17 @@ function cardOf(entry, play, lengthText) {
   const said = flow.scenario ? flow.scenario.description || (steps.length ? "This variation: " + steps.join(", then ") + "." : "") : flow.description;
   if (said) words.append(text("p", said, "about what"));
   const listed = (kicker, items) => { const list = document.createElement("ul"); list.append(...items); words.append(text("p", kicker, "kicker"), list); };
+  const toGo = (event) => { const item = document.createElement("li"); const go = action("", "go", () => jump(event)); go.append(sign(event), text("span", event.text)); item.append(go); return item; };
+  if (broke.length) listed("It broke outside a check", broke.map(toGo));
   if (checks.length) {
     const failing = checks.filter((event) => event.kind === "fail").length;
     const held = checks.length - failing;
     listed(failing ? (held ? held + " of " + many(checks.length, "check") + " held" : checks.length === 1 ? "The check did not hold" : "None of " + many(checks.length, "check") + " held") : checks.length === 1 ? "The check held" : "All " + checks.length + " checks held",
       // The failure first: it is what someone opens this for.
-      [...checks.filter((event) => event.kind === "fail"), ...checks.filter((event) => event.kind === "check")].map((event) => {
-        const item = document.createElement("li");
-        item.append(sign(event), text("span", event.text));
-        return item;
-      }));
+      [...checks.filter((event) => event.kind === "fail"), ...checks.filter((event) => event.kind === "check")].map(toGo));
   }
   if ((flow.notCovered || []).length) listed("Not covered", flow.notCovered.map((what) => text("li", what)));
+  if (flow.events.length && !(flow.clips || []).length && !flow.video) words.append(text("p", "No page was opened, so there is nothing to see. The checks are on the timeline.", "detail"));
   // The load is cut from the video, so a slow one is said here.
   if (flow.loadSeconds >= 5) words.append(text("p", "The first page took " + flow.loadSeconds.toFixed(1) + " s to show. That wait is not in the video.", "detail"));
   const start = action("", "start", play);
@@ -180,8 +181,10 @@ function playerOf(entry) {
   const timeOf = (event) => timed.get(event);
   const holds = told.get(flow).clock.holds;
   /** Not shown among the checks: a try that did not hold is on the way to the answer. */
-  const counts = (event) => wanted(event) && !isRetried(flow, event);
   const hasSeverity = flow.events.some((event) => isCheck(event) && event.severity);
+  // What was chosen in another proof means nothing in one that never says how much a check matters.
+  const held = (event) => !hasSeverity || wanted(event);
+  const counts = (event) => held(event) && !isRetried(flow, event);
   const intro = { kind: "overview", text: "The overview" };
   const momentOf = (event) => (event === intro ? 0 : timeOf(event));
   let peek = false, picked = null, pageFile = null, open = false;
@@ -190,8 +193,8 @@ function playerOf(entry) {
   const player = box("player");
   player.setAttribute("role", "group");
   player.setAttribute("aria-label", "Recording of " + entry.name);
-  const reel = reelOf(flow, film);
-  const deck = deckOf(reel, holds, (index) => !options.hold || (holds[index].event === undefined ? !options.clicks : !wanted(flow.events[holds[index].event])));
+  const reel = reelOf(flow, (file) => (/\.webm$/.test(file) ? film(file) : pictureOf(file)));
+  const deck = deckOf(reel, holds, (index) => !options.hold || (holds[index].event === undefined ? !options.clicks : !held(flow.events[holds[index].event])));
   player.deck = deck;
   const filmed = reel.clips.some((clip) => clip.file);
   if (!filmed) player.style.setProperty("--ar", "3.2");
@@ -225,7 +228,7 @@ function playerOf(entry) {
   loading.setAttribute("role", "status");
   loading.hidden = true;
   const total = text("span", "", "length");
-  const card = cardOf(entry, () => { deck.time = 0; begin(); play.focus({ preventScroll: true }); }, total);
+  const card = cardOf(entry, () => { deck.time = 0; begin(); play.focus({ preventScroll: true }); }, total, (event) => { toEvent(event); toFilm(); });
   screen.append(reel, page, loading, card);
   const words = card.words;
   // On a narrow screen the words would cover the whole picture, so they stand below the player.
@@ -242,7 +245,7 @@ function playerOf(entry) {
   const pageLabel = text("span", "Page as HTML");
   const pageOpen = action("Open ↗", "", () => savedPage(pageFile).then((html) => window.open(html === undefined ? pageFile : URL.createObjectURL(new Blob([stilled(html)], { type: "text/html" })), "_blank", "noopener")));
   pageOpen.title = "Open this capture in its own tab, to inspect it";
-  const pageVideo = action("Show the video", "", () => { peek = true; paint(); });
+  const pageVideo = action("Show the video", "", () => { peek = !peek; paint(); });
   pagebar.append(pageLabel, pageOpen, pageVideo);
   caption.append(box("lines", captionStep, captionSaid), pagebar, captionEnd);
 
@@ -295,6 +298,8 @@ function playerOf(entry) {
   function showSettings(on) {
     settings.hidden = !on;
     gear.setAttribute("aria-expanded", String(on));
+    // Where there is little room above the controls, as on a phone, it scrolls inside rather than out of the window.
+    settings.style.maxHeight = Math.max(180, Math.min(window.innerHeight * 0.7, controls.getBoundingClientRect().top - (presenting() ? 0 : bar.offsetHeight) - 14)) + "px";
     if (on) settings.querySelector("button").focus({ preventScroll: true });
   }
   settings.addEventListener("keydown", (key) => { if (key.key === "Escape") { key.stopPropagation(); showSettings(false); gear.focus({ preventScroll: true }); } });
@@ -312,7 +317,7 @@ function playerOf(entry) {
     ...(holds.some((hold) => hold.touch !== undefined) ? [toggle("Point at each click", () => options.clicks, () => { options.clicks = !options.clicks; remember("clicks", options.clicks); })] : []),
     toggle("Say the step and check under the video", () => options.caption, () => { options.caption = !options.caption; remember("overlay", options.caption); }),
     toggle("Show the page as HTML when stopped on it", () => options.html, () => { options.html = !options.html; remember("html", options.html); peek = false; }),
-    grouped("On the timeline", ...[["Overview", "overview"], ["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].map(([label, kind]) => toggle(label, () => kinds[kind], () => { kinds[kind] = !kinds[kind]; }))),
+    grouped("On the timeline", ...[["Overview", "overview"], ["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].map(([label, kind]) => toggle(label, () => kinds[kind], () => { kinds[kind] = !kinds[kind]; remember("mark-" + kind, kinds[kind]); }))),
     ...(hasSeverity ? [grouped("Checks to show and hold on", ...severities.map((level) => toggle(level[0].toUpperCase() + level.slice(1), () => chosen.has(level), () => { if (chosen.has(level)) chosen.delete(level); else chosen.add(level); remember("sev-" + level, chosen.has(level)); })))] : []),
     grouped("One frame", action("‹ Back", "", () => nudge(-1)), action("Forward ›", "", () => nudge(1))),
     grouped("This moment", action(linkable() ? "Copy a link" : "Copy where it is", "", () => { showSettings(false); copyMoment(entry); })),
@@ -334,7 +339,14 @@ function playerOf(entry) {
     draw();
   });
   const list = box("list");
-  side.append(box("bar", heading, foldAll), list);
+  const unseen = box("unseen");
+  side.append(box("bar", heading, foldAll), unseen, list);
+  /** A check that a setting leaves out is not gone without a word. */
+  function sayUnseen() {
+    const count = checksOf(flow).filter((event) => !held(event)).length;
+    unseen.hidden = count === 0;
+    unseen.replaceChildren(text("span", many(count, "check") + " hidden by your settings"), action("Show", "", () => { severities.forEach((level) => { chosen.add(level); remember("sev-" + level, true); }); players.forEach((each) => each.refresh()); }));
+  }
   const shut = new Set();
   const opened = new Set();
   const rows = [];
@@ -386,6 +398,7 @@ function playerOf(entry) {
     return copy;
   }
   function draw() {
+    sayUnseen();
     list.replaceChildren();
     rows.length = 0;
     steps.forEach((step, at) => {
@@ -473,10 +486,12 @@ function playerOf(entry) {
     for (const kind of ["click", "auxclick", "submit"]) inside.addEventListener(kind, (event) => { if (kind === "submit" || (event.target.closest && event.target.closest("a, area, button, input"))) event.preventDefault(); }, true);
   });
   function showPage(event) {
-    const on = event !== null;
+    const on = event !== null && !peek;
     screen.classList.toggle("html", on);
     page.hidden = !on;
-    pagebar.hidden = !on;
+    pagebar.hidden = event === null;
+    pageOpen.hidden = pageLabel.hidden = !on;
+    pageVideo.textContent = peek ? "Show the page as HTML" : "Show the video";
     if (!on) return;
     if (pageFile !== event.html) {
       const file = (pageFile = event.html);
@@ -538,7 +553,7 @@ function playerOf(entry) {
     captionEnd.of = ended;
     const stopped = !opening && deck.paused && picked && Math.abs(momentOf(picked) - now) < 0.05 ? picked : null;
     // Nothing is in the way of a check that is being read.
-    reel.pointAt(holds, options.clicks && !opening && !stopped && !(deck.holding && deck.holding.event !== undefined) ? now : null, calm());
+    reel.pointAt(holds, opening ? null : now, calm(), options.clicks && !stopped && !(deck.holding && deck.holding.event !== undefined));
     // The other pages this check looked at, as they were at that moment.
     const others = stopped && stopped.also ? stopped : null;
     if (alsoOf !== others) {
@@ -551,7 +566,7 @@ function playerOf(entry) {
     }
     // The page replaces the video only when stopped on its moment, never while playing or paused somewhere after it.
     const nearest = stopped && stopped.html ? stopped : deck.paused && !opening ? latest(now, (event) => event.html) : null;
-    showPage(!opening && deck.paused && options.html && !peek && nearest && nearest.html && now - momentOf(nearest) < 1.5 * frame ? nearest : null);
+    showPage(!opening && deck.paused && options.html && nearest && nearest.html && now - momentOf(nearest) < 1.5 * frame ? nearest : null);
     standing = opening ? intro : stopped;
     showStanding();
     if (at !== last && at >= 0) {
@@ -714,7 +729,7 @@ function playerOf(entry) {
     keepPace: () => { speed.value = String(pace); deck.rate = pace; },
     refresh: () => { switches.forEach((each) => each()); layMarks(); draw(); },
     /** The first time it is seen it is on its card. Later it is where it was left. */
-    open: () => { placeWords(); fit(); layMarks(); if (deck.paused) deck.time = deck.time; paint(); },
+    open: () => { placeWords(); fit(); layMarks(); if (deck.paused) { deck.time = deck.time; reel.again(); } paint(); },
     stop: () => deck.pause(),
     close: () => { deck.pause(); sized.disconnect(); window.removeEventListener("resize", resized); players.delete(self); },
   };

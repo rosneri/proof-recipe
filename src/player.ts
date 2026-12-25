@@ -187,7 +187,6 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
   const shots: Record<string, number> = Object.fromEntries(pictures.map(({ file, data }) => [file, once.place(data)]));
   const slim: InlinedPage[] = pages.map(({ file, html }) => ({ file, html: html.replace(heavy, (data) => `proof-stored:${once.place(data)};`) }));
   const { now, kept } = headlinesOf(run);
-  const headline: string = escaped(now);
   const others: number = run.otherFailures ?? 0;
   const versions: string[] = [...new Set(run.flows.map((flow) => (flow.recorded ?? run).commit))].map((commit) => (commit === notKnown ? "one not known" : commit));
   const short = shortly(counted(run.flows).filter((flow) => kept === undefined || !isKept(flow, run)));
@@ -212,7 +211,8 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
       ...(flow.again !== undefined && { again: { command: flow.again, version: `It ran against ${whereText(at)}${run.madeWith ? `, with proof-recipe ${run.madeWith}` : ""}.` } }),
     };
   });
-  const about = { headline: kept === undefined ? now : `${now} · from earlier runs: ${kept}`, short: short.text, tone: short.tone, title, flows, where: wheres.all, diagrams: diagramsOf(run), pictures: shots, pages: slim.map(({ file }) => file), media: media.map(({ file }) => file) };
+  const headline: string = kept === undefined ? now : `${now} · from earlier runs: ${kept}`;
+  const about = { headline, short: short.text, tone: short.tone, title, flows, where: wheres.all, diagrams: diagramsOf(run), pictures: shots, pages: slim.map(({ file }) => file), media: media.map(({ file }) => file) };
 
   const contents = contentsOf(run);
   const unsafe: boolean = isUnsafe(run);
@@ -225,7 +225,7 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
 <link rel="icon" href="${iconOf(short.tone)}">
 <style>${style}</style></head><body>
 <nav id="topbar" aria-label="Proofs" hidden></nav>
-<header><h1>${headline}</h1>
+<header><h1>${escaped(headline)}</h1>
 <p class="mute">${escaped(whereText(run))} · <time datetime="${escaped(run.startedAt)}">${escaped(dayText(run.startedAt))}</time></p>${versions.length > 1 ? `
 <p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}
 <div id="verdicts"></div></header>
@@ -234,6 +234,7 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
 <p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}${kept === undefined ? "" : `
 <p class="mute">Kept from earlier runs: ${escaped(kept)}</p>`}${others > 0 ? `
 <p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}</div>
+<noscript><style>.noscripts{animation:none!important}</style></noscript>
 <p class="noscripts">The recordings don't play here, because this place runs no scripts. Download this file and open it in a browser to watch them.</p>
 <main id="flows">${plainOf(run.flows, opening)}</main>
 <footer><details class="carries"${unsafe ? " open" : ""}><summary>What this file carries: ${escaped(contents.size)}${contents.warnings.length > 0 ? ` · ${contents.warnings.length} to look at` : ""}</summary><ul>${list(contents.bad, "bad")}${list(contents.warnings, "warn")}${list(contents.facts, "")}</ul></details></footer>

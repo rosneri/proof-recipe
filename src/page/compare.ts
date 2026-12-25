@@ -111,7 +111,8 @@ function claimView(claim) {
   });
   tabs.addEventListener("keydown", (key) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[key.key];
-    if (!step) return;
+    // After a mouse click on a tab the arrows go from check to check, as everywhere.
+    if (!step || key.shiftKey || byPointer) return;
     key.stopPropagation();
     key.preventDefault();
     const at = buttons.findIndex(({ entry }) => entry === claim.now);

@@ -45,11 +45,6 @@ function readingTime({ text, why }: ProofEvent): number {
   return Math.round(Math.min(longest, Math.max(shortest, 0.8 + letters / pace)) * 10) / 10;
 }
 
-/** A double click, or a second one on the same spot, is pointed at once. */
-function isAgain(one: Touch, before: Touch | undefined): boolean {
-  return before !== undefined && before.page === one.page && before.kind === one.kind && one.at - before.at < 1 && Math.hypot(one.x - before.x, one.y - before.y) < 0.01;
-}
-
 type Watched = Pick<ProvenFlow, "events" | "touches" | "cuts">;
 
 export function clockOf({ events, touches = [], cuts = [] }: Watched): Clock {
@@ -60,12 +55,15 @@ export function clockOf({ events, touches = [], cuts = [] }: Watched): Clock {
     holds.push({ at, seen: at + held, for: long, ...what });
     held += long;
   };
-  const pointed: number[] = touches.flatMap((touch, index) => (touch.at <= 0 || isAgain(touch, touches[index - 1]) ? [] : [index]));
+  const pointed: number[] = touches.flatMap((touch, index) => (touch.at <= 0 ? [] : [index]));
   const long: number = pointed.length > many ? pointingAtMany : pointing;
   const pointAt = (until: number): void => {
     while (pointed.length > 0 && touches[pointed[0]!]!.at <= until) {
       const touch: number = pointed.shift()!;
-      hold(Math.max(0, touches[touch]!.at - frame), long, { touch });
+      const { at } = touches[touch]!;
+      // Never before its page is on screen.
+      const cut: number = Math.max(0, ...cuts.filter((each) => each.at <= at).map((each) => each.at));
+      hold(Math.max(cut, at - frame), long, { touch });
     }
   };
   // A try that failed before its check held is on the way to the answer, not one.

@@ -54,7 +54,7 @@ function masked(flows: ProvenFlow[], hid: string[]): string {
   const recorded: ProvenFlow[] = flows.filter((flow) => !flow.triedAgain && flow.events.length > 0);
   const told: string[] = hid.map((name) => {
     const count: number = recorded.filter((flow) => flow.carries?.matched?.includes(name)).length;
-    return count === recorded.length || count === 0 ? name : `${name} (in ${count} of ${recorded.length} proofs)`;
+    return count === recorded.length || count === 0 ? name : `${name} (only on the pages of ${many(count, "proof")})`;
   });
   return `Masked: ${names(told)}.`;
 }

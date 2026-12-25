@@ -9,6 +9,8 @@ export const reelStyle: string = `
 .reel{position:relative;width:100%;aspect-ratio:var(--ar,1.7778);background:#000;overflow:hidden}
 .reel>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;border-radius:0}
 .reel>video[hidden]{display:none}
+.reel>.still{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.reel>.still[hidden]{display:none}
 .reel>.nofilm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;margin:0;padding:24px;color:#a3adb5;background:#0c0e10}
 .reel>.nofilm[hidden]{display:none}
 .reel>.pointing{position:absolute;pointer-events:none;overflow:hidden}
@@ -20,7 +22,7 @@ export const reelStyle: string = `
 `;
 
 export const reelSource: string = `
-/** With a frame length given, a recording is always shown at the middle of one of its frames. A lazy one asks for its recordings once it is opened. */
+/** \`source\` gives the address of a file, or a promise of it. With a frame length given, a recording is always shown at the middle of one of its frames. A lazy one asks for its recordings once it is opened. */
 function reelOf(flow, source, frame, lazy) {
   const root = document.createElement("div");
   root.className = "reel";
@@ -38,6 +40,8 @@ function reelOf(flow, source, frame, lazy) {
     video.hidden = true;
     video.preload = "auto";
     root.append(video);
+    // Chrome may keep showing an old frame of a video that nobody waits for frames of.
+    if (video.requestVideoFrameCallback) { const waits = () => video.requestVideoFrameCallback(waits); waits(); }
     return video;
   });
   root.append(none);
@@ -140,6 +144,8 @@ function reelOf(flow, source, frame, lazy) {
     shown: { get: () => shown },
     pinned: { get: () => pinned, set: (index) => { pinned = index; settle(); if (playing) run(); } },
     settled: { get: () => sought },
+    /** The picture over the recording has loaded, if there is one. */
+    stilled: { get: () => stilled },
     /** Whether what is on screen has loaded, or never will. */
     ready: { get: () => !views[shown] || views[shown].readyState > 0 },
   });
@@ -157,24 +163,49 @@ function reelOf(flow, source, frame, lazy) {
   hand.innerHTML = '<path d="M1 1v13.2l3.3-3 2.1 5 2.4-1-2.1-4.9h4.4z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>';
   pointing.append(field, ring, hand);
   root.append(pointing);
+  // Where the recording doesn't show a moment itself, a picture of it lies over the recording while it stands still.
+  const stills = new Map();
+  let laid = null, stilled = Promise.resolve();
+  function stillOf(file) {
+    if (!stills.has(file)) {
+      const image = document.createElement("img");
+      image.className = "still";
+      image.alt = "";
+      image.hidden = true;
+      root.insertBefore(image, pointing);
+      stills.set(file, { image, loaded: Promise.resolve(source(file)).then((from) => { image.src = from; return image.decode(); }).catch(() => { image.remove(); }) });
+    }
+    return stills.get(file);
+  }
+  const stillAt = (hold) => {
+    const one = hold && (hold.touch !== undefined ? (flow.touches || [])[hold.touch] : flow.events[hold.event].still ? flow.events[hold.event] : null);
+    return one && one.shot && one.page === shown ? one.shot : null;
+  };
+  function lay(file) {
+    if (laid === file) return;
+    if (laid) stillOf(laid).image.hidden = true;
+    laid = file;
+    stilled = file ? stillOf(file).loaded : Promise.resolve();
+    if (file) stillOf(file).image.hidden = false;
+  }
   const eased = (part) => (part < 0.5 ? 2 * part * part : 1 - 2 * (1 - part) * (1 - part));
   /**
    * Shows the click of this moment of the viewer's clock, if there is one: the pointer goes there while
-   * the recording stands still, and the ring stays a little after it. \`holds\` are the clock's.
+   * the recording stands still. \`holds\` are the clock's. It isn't drawn unless \`points\`.
    */
-  root.pointAt = (holds, seen, still) => {
-    const after = 0.35;
+  root.pointAt = (holds, seen, still, points) => {
     const touches = flow.touches || [];
     let now = -1;
-    if (seen !== null) holds.forEach((hold, index) => { if (hold.touch !== undefined && hold.seen <= seen && seen < hold.seen + hold.for + after) now = index; });
-    const touch = now < 0 ? undefined : touches[holds[now].touch];
+    if (seen !== null) holds.forEach((hold, index) => { if (hold.seen <= seen + 1e-6 && seen < hold.seen + hold.for) now = index; });
+    lay(now >= 0 && (points || holds[now].touch === undefined) ? stillAt(holds[now]) : null);
+    const touch = !points || now < 0 || holds[now].touch === undefined ? undefined : touches[holds[now].touch];
     const video = views[shown];
     pointing.hidden = !touch || touch.page !== shown || !video || !video.videoWidth;
     if (pointing.hidden) return;
     const scale = Math.min(root.clientWidth / video.videoWidth, root.clientHeight / video.videoHeight);
     const width = video.videoWidth * scale, height = video.videoHeight * scale;
     Object.assign(pointing.style, { width: width + "px", height: height + "px", left: (root.clientWidth - width) / 2 + "px", top: (root.clientHeight - height) / 2 + "px" });
-    const part = Math.min(1, (seen - holds[now].seen) / holds[now].for);
+    const part = Math.max(0, (seen - holds[now].seen) / holds[now].for);
     field.hidden = touch.kind !== "type";
     ring.hidden = !field.hidden;
     hand.toggleAttribute("hidden", ring.hidden);
@@ -191,8 +222,10 @@ function reelOf(flow, source, frame, lazy) {
     hand.style.left = (before.x + (touch.x - before.x) * gone) * width + "px";
     hand.style.top = (before.y + (touch.y - before.y) * gone) * height + "px";
   };
+  /** Safari's engine empties a paused recording that was out of sight, until it is sought anew. */
+  root.again = () => { const video = views[shown]; if (video && video.readyState && !playing) video.currentTime = Math.max(0, local(shown, position) - 1e-4); };
   root.open = () => { lazy = false; load(shown); };
-  root.play = () => { if (playing) return; playing = true; cuts.forEach((cut) => load(cut.page)); settle().then(() => { if (playing) run(); }); wall = performance.now(); say("play"); requestAnimationFrame(loop); };
+  root.play = () => { if (playing) return; playing = true; cuts.forEach((cut) => load(cut.page)); flow.events.forEach((event) => event.still && event.shot && stillOf(event.shot)); (flow.touches || []).forEach((touch) => touch.shot && stillOf(touch.shot)); settle().then(() => { if (playing) run(); }); wall = performance.now(); say("play"); requestAnimationFrame(loop); };
   root.pause = () => { if (!playing) return; playing = false; if (views[shown]) views[shown].pause(); say("pause"); };
   show(pageAt(0));
   return root;

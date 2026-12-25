@@ -14,6 +14,11 @@ export interface InlinedPicture {
 /** As wide as the player ever shows one. */
 const widest = 1000;
 
+/** How a data: address of this file begins. */
+export function dataOf(file: string): string {
+  return `data:image/${file.endsWith(".jpg") ? "jpeg" : "png"};base64,`;
+}
+
 /** Runs in an empty page of its own. */
 async function smaller(browser: Browser, pngs: string[]): Promise<string[]> {
   const page = await browser.newPage();
@@ -51,7 +56,7 @@ export async function inlinedPictures(folder: string, files: string[], browser: 
       const key: string = createHash("sha1").update(png).digest("hex");
       const known = byContent.get(key);
       if (known) known.files.push(file);
-      else byContent.set(key, { data: `data:image/png;base64,${png.toString("base64")}`, files: [file] });
+      else byContent.set(key, { data: `${dataOf(file)}${png.toString("base64")}`, files: [file] });
     } catch {
       continue;
     }

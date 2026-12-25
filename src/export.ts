@@ -6,7 +6,7 @@ import { reelSource, reelStyle } from "./reel-view.js";
 import { clockOf, clockText } from "./clock.js";
 import { saidOf, verdicts } from "./result.js";
 import { shortVersionText, whereText } from "./version.js";
-import { filmsOf, type InlinedVideo } from "./media.js";
+import { filmsOf, stillsOf, type InlinedVideo } from "./media.js";
 import { readPlayer } from "./player.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
 import { webmOf, type EncodedFrame } from "./webm.js";
@@ -275,7 +275,7 @@ function paint(time) {
       list.scrollTop = box.offsetTop + box.offsetHeight > list.clientHeight ? before.offsetTop : 0;
     }
     const rows = now < 0 ? [] : flow.trail.filter((entry) => entry.step === steps[now].number && entry.matched !== "time");
-    $("rows-title").textContent = flow.trailStandIn ? "Made-up server rows (stand-in)" : "On the server in this step";
+    $("rows-title").textContent = flow.trailStandIn ? "Made-up server rows (stand-in)" : rows.length > 0 && rows.every((row) => row.source === "test") ? "Noted by the test in this step" : "On the server in this step";
     $("server").hidden = !flow.trailRead && rows.length === 0;
     $("rows").replaceChildren(...rows.slice(0, settings.rows).map(rowOf));
     if (rows.length > settings.rows) $("rows").append(el("div", "", "+ " + (rows.length - settings.rows) + " more"));
@@ -331,7 +331,8 @@ window.show = async (time, seen, card) => {
   paint(seen);
   // Nothing is in the way of a check that is being read.
   const reading = settings.holds.some((hold) => hold.event !== undefined && hold.seen <= seen + 1e-6 && seen < hold.seen + hold.for);
-  video.pointAt(settings.holds, reading ? null : seen, false);
+  video.pointAt(settings.holds, seen, false, !reading);
+  await video.stilled;
   await frame();
 };
 
@@ -431,7 +432,7 @@ async function filmed(
     await context.route(`${origin}/**`, (route) => {
       const path: string = new URL(route.request().url()).pathname;
       const film: Uint8Array | undefined = path.startsWith("/film/") ? films.get(decodeURIComponent(path.slice(6))) : undefined;
-      if (film) return route.fulfill({ body: Buffer.from(film), contentType: "video/webm", headers: { "accept-ranges": "none" } });
+      if (film) return route.fulfill({ body: Buffer.from(film), contentType: path.endsWith(".webm") ? "video/webm" : path.endsWith(".jpg") ? "image/jpeg" : "image/png", headers: { "accept-ranges": "none" } });
       if (path.startsWith("/film/")) return route.fulfill({ status: 404 });
       return route.fulfill({ body: html, contentType: "text/html; charset=utf-8" });
     });
@@ -544,7 +545,7 @@ export async function exportRun(
   for (const flow of chosen) {
     const name: string | undefined = exportNameOf(flow);
     const recordings = new Map<string, Uint8Array>();
-    for (const file of filmsOf([flow])) {
+    for (const file of [...filmsOf([flow]), ...stillsOf(flow)]) {
       const recording: Uint8Array | undefined = recordingOf(folder, file);
       if (recording) recordings.set(file, recording);
     }

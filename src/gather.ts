@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { partsOf, recordName } from "./parts.js";
 import { sealedName, unseal, type Known } from "./sealed.js";
 import { snapsFolder, shotsFolder } from "./shots.js";
-import type { Clip, ProofEvent, ProofRecord } from "./types.js";
+import type { Clip, ProofEvent, ProofRecord, Touch } from "./types.js";
 
 /** Brings the files of one try of a proof into the run folder. */
 
@@ -80,6 +80,11 @@ export function gathered(run: string, parts: string, testId: string, result: Tes
     return { ...rest, ...(alsoTo && { also: alsoTo }), ...(shotTo !== undefined && { shot: shotTo }), ...(htmlTo !== undefined && { html: htmlTo }) };
   });
 
+  const touches: Touch[] | undefined = record.touches?.map(({ shot, ...touch }) => {
+    const to: string | undefined = place(shot, shotsFolder, /^proof-shot-/);
+    return { ...touch, ...(to !== undefined && { shot: to }) };
+  });
+
   const clips: Clip[] | undefined = record.clips?.map(({ file, ...clip }, index) => {
     if (file === undefined) return clip;
     const from: string | undefined = find(file);
@@ -104,7 +109,7 @@ export function gathered(run: string, parts: string, testId: string, result: Tes
   const opening: string | undefined = clips?.[record.cuts?.[0]?.page ?? 0]?.file;
   const video: string | undefined = opening ?? films[0];
   return {
-    record: { ...record, events, ...(clips && { clips }) },
+    record: { ...record, events, ...(touches && { touches }), ...(clips && { clips }) },
     ...(known && { known }),
     ...(video !== undefined && { video }),
     extraVideos: films.filter((each) => each !== video),

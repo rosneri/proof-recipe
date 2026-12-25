@@ -33,6 +33,8 @@ export interface ProofEvent {
   takenAt?: string;
   /** The shown page's screenshot at that moment, relative to the run folder (shots/…). */
   shot?: string;
+  /** The recording does not show this moment, because the page had only just come: `shot` does. */
+  still?: true;
   /** The shown page captured as one HTML file at that moment, relative to the run folder (snaps/…). */
   html?: string;
   /** On a check or fail: what was tested, in words. */
@@ -91,6 +93,8 @@ export interface Touch {
   y: number;
   width?: number;
   height?: number;
+  /** The page at that moment, relative to the run folder (shots/…), when the recording may not have it. */
+  shot?: string;
 }
 
 /** A page an actor landed on: a load, a redirect's end, or an in-app route change. */

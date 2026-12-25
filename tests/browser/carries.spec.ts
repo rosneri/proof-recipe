@@ -113,7 +113,7 @@ test("no planted secret is left in any text it writes or prints", async () => {
   expect(run!.flows[3]!.scenario!.params).toEqual({ email: "ada@app.test", password: "[hidden]", apiKey: "[hidden]" });
   expect(made.said).toContain("Signed in: user.");
   expect(made.said).toContain("A mask that matched nothing: .never.");
-  expect(made.said).toContain("Masked: recovery code (in 3 of 4 proofs), API key (in 3 of 4 proofs).");
+  expect(made.said).toContain("Masked: recovery code (only on the pages of 3 proofs), API key (only on the pages of 3 proofs).");
   expect(made.said).toContain("No known secrets found in the text; pictures and recordings not searched.");
   expect(made.said).toContain('Not searched for, because they don\'t look like a sign-in: cookie "theme".');
 });

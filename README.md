@@ -310,8 +310,8 @@ times stay as they are.
 **Nothing covers what is checked.** The step and the check of the moment are said once, under the recording.
 At each click and each field that is typed in, the recording stands still for a moment and a pointer or a frame
 shows the place. The player draws them: nothing is added to your page or its evidence, and your app does not
-wait. What is typed is never read. A field inside a frame from another site is not pointed at. The settings
-turn it off.
+wait. What is typed is never read. When the recording didn't catch the page as it was at that moment, because
+it had only just scrolled or come, a picture the browser drew then is shown in its place. The settings turn it off.
 
 Keys, wherever the focus is (`?` lists them):
 
@@ -320,7 +320,7 @@ Keys, wherever the focus is (`?` lists them):
 | Space | Play or pause. On a button you came to with Tab, it presses the button |
 | ← → | Previous or next check |
 | Shift + ← → | One frame back or forward |
-| ↑ ↓ | Previous or next proof |
+| ↑ ↓ | Previous or next proof, when one is shown at a time |
 | [ ] | Previous or next variation |
 | F | One proof at a time, or all on one page |
 | P | Full screen, for presenting: the caption, the timeline and the keys stay |
@@ -342,8 +342,8 @@ file still shows the results, the steps, the checks and a picture, and says to d
 
 Say how much a check matters with `proof.check("…", expect(…), { severity: "critical" })`
 (`"critical"`, `"major"` or `"minor"`; no severity counts as `"major"`). When a proof has any, its
-settings can leave out Critical, Major or Minor: those lose their marks and rows, and playing doesn't stop
-at them. A failed check always stays.
+settings can leave out Critical, Major or Minor: those lose their marks and rows, playing doesn't stop
+at them, and the steps say how many are hidden. A failed check always stays.
 
 ## Updating chosen proofs in a player
 

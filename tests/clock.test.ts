@@ -37,10 +37,10 @@ describe("the clock a proof is watched by", () => {
     expect(next(1.01)).toBe(1);
   });
 
-  it("stands still at each click, once for a double one, before what it led to", () => {
+  it("stands still at each click, before what it led to", () => {
     const click = (at: number, x: number, more: Partial<Touch> = {}): Touch => ({ at, page: 0, kind: "click", x, y: 0.5, ...more });
-    const { holds, moments } = clockOf({ events: [{ at: 0, kind: "step", text: "Save it" }, { at: 1, kind: "check", text: "Saved" }], touches: [click(0.5, 0.2), click(0.6, 0.2), click(0.7, 0.4)] });
-    expect(holds.map(({ touch, event, seen }) => [touch, event, Math.round(seen * 10) / 10])).toEqual([[0, undefined, 0.5], [2, undefined, 1.4], [undefined, 1, 2.5]]);
+    const { holds, moments } = clockOf({ events: [{ at: 0, kind: "step", text: "Save it" }, { at: 1, kind: "check", text: "Saved" }], touches: [click(0.5, 0.2), click(0.7, 0.4)] });
+    expect(holds.map(({ touch, event, seen }) => [touch, event, Math.round(seen * 10) / 10])).toEqual([[0, undefined, 0.5], [1, undefined, 1.4], [undefined, 1, 2.5]]);
     expect(moments[1]).toBeCloseTo(2.5);
   });
 

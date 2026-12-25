@@ -161,3 +161,94 @@ test("on a phone, a tap on a check brings its recording back into view", async (
   await expect(current(page).locator(".screen")).toBeInViewport({ ratio: 0.9 });
   await context.close();
 });
+
+test("after a mouse click on a variation or in a diagram, the keys go on as everywhere", async ({ page }) => {
+  await page.goto(address);
+  const claim = page.locator(".claim").first();
+  const name: string = example.run.flows.find((flow) => flow.scenario)!.scenario!.group;
+  await page.locator("#topbar button").first().click();
+  await page.locator("dialog").getByRole("button", { name }).first().click();
+  const tab = claim.getByRole("tab").nth(1);
+  await tab.click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(claim.locator(".proof:not([hidden]) .mk.picked")).toHaveCount(1);
+  // With the keyboard the tabs are gone through with the arrows.
+  await page.keyboard.press("Shift+Tab");
+  await tab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tab).toHaveAttribute("aria-selected", "false");
+
+  await page.goto(`${address}#one-more-proof-1`);
+  await current(page).locator(".diagrams .seek").last().click();
+  await page.keyboard.press("Space");
+  expect(await playing(page)).toBe(true);
+});
+
+test("a link to an earlier try gives it the keys, with its name in view", async ({ page }) => {
+  await page.goto(`${address}#proved-on-its-second-try/try-1@check-2`);
+  const earlier = page.locator(".earlier");
+  await expect(earlier.getByRole("heading", { name: "Try 1" })).toBeInViewport();
+  await page.keyboard.press("Space");
+  expect(await playing(page, ".earlier")).toBe(true);
+  expect(await page.locator(".shell.current .player").first().evaluate((node) => (node as unknown as { deck: { paused: boolean } }).deck.paused)).toBe(true);
+});
+
+test("on one page the last proof stays the one being read: back and forth, from a link, after a reload and a turn", async ({ page }) => {
+  await page.goto(`${address}#one-more-proof-14`);
+  await page.keyboard.press("f");
+  const settled = async (): Promise<void> => {
+    await page.waitForFunction(() => [...document.querySelectorAll(".shell")].every((shell) => shell.querySelector(".player")));
+    await page.waitForTimeout(700);
+  };
+  await settled();
+  await expect(page.locator(".place")).toHaveText("20 of 20");
+  await page.keyboard.press("f");
+  await expect(page.locator(".place")).toHaveText("20 of 20");
+  await page.keyboard.press("f");
+  await page.reload();
+  await settled();
+  await expect(page.locator(".place")).toHaveText("20 of 20");
+
+  await page.goto("about:blank");
+  await page.goto(`${address}#one-more-proof-7`);
+  await settled();
+  await page.mouse.move(400, 400);
+  await page.mouse.wheel(0, 150);
+  await page.waitForTimeout(200);
+  await expect(page.locator(".place")).toHaveText("13 of 20");
+  for (const [width, height] of [[390, 844], [844, 390], [1280, 720]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(900);
+    await expect(page.locator(".place"), `${width}`).toHaveText("13 of 20");
+  }
+  // The address and the tab name what is being read.
+  expect(page.url()).toMatch(/#one-more-proof-7$/);
+  await expect(page).toHaveTitle(/one more proof, 7/);
+});
+
+test("a filter never hides a check without a word, and only where checks say how much they matter", async ({ page }) => {
+  await page.addInitScript(() => ["critical", "major", "minor"].forEach((level) => localStorage.setItem(`proof-player.sev-${level}`, "0")));
+  await page.goto(`${address}#one-more-proof-1`);
+  const all: number = signIn.events.filter((event) => event.kind === "check").length;
+  if (signIn.events.some((event) => event.severity)) {
+    await expect(current(page).locator(".unseen")).toContainText(`${all} checks hidden`);
+    await current(page).locator(".unseen button").click();
+  }
+  await expect(current(page).locator(".mk.check")).toHaveCount(all);
+  await expect(current(page).locator(".unseen")).toBeHidden();
+});
+
+test("which marks are on the timeline is remembered, and what is said is seen in full screen", async ({ page }) => {
+  await page.goto(`${address}#one-more-proof-1`);
+  await current(page).getByRole("button", { name: "Settings" }).click();
+  await current(page).getByRole("switch", { name: "Steps" }).click();
+  await page.reload();
+  await expect(current(page).locator(".mk.step").first()).toBeAttached();
+  await page.keyboard.press("p");
+  await page.keyboard.press("c");
+  const toast = page.locator("#toast");
+  await expect(toast).toBeVisible();
+  expect(await toast.evaluate((node) => { const box = node.getBoundingClientRect(); (node as HTMLElement).style.pointerEvents = "auto"; return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node; })).toBe(true);
+});

@@ -49,7 +49,7 @@ try {
   const after: Page = await browser.newPage(wide);
   await after.goto(`file://${copy}/index.html`);
   await after.locator("#spread").click();
-  expectThat((await after.locator("h1").innerText()) === "1 proved", "update: the headline is about the proof just recorded");
+  expectThat((await after.locator("h1").innerText()) .startsWith("1 proved · from earlier runs: "), "update: the headline is about the proof just recorded");
   expectThat((await after.locator(".filenote").innerText()).includes("Kept from earlier runs: 6 proved, 1 skipped, 1 failed as expected"), "update: the kept proofs are counted apart");
   expectThat(existsSync(`${copy}.replaced/.gitignore`) && !existsSync(`${copy}/replaced`), "update: the previous player is kept outside the folder that is shared");
   await after.close();

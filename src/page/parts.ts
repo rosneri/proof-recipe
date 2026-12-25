@@ -108,7 +108,7 @@ function sign(event) { return signed(signOf(event), event.kind === "fail" ? "bad
 const resultSign = (flow) => signed(came(flow).sign, came(flow).tone, came(flow).label);
 /** A try that did not hold, of a check that then did. */
 const isRetried = (flow, event) => told.get(flow).retried.includes(flow.events.indexOf(event));
-const checksOf = (flow) => flow.events.filter((event) => isCheck(event) && !isRetried(flow, event));
+const checksOf = (flow) => flow.events.filter((event) => isCheck(event) && !event.outside && !isRetried(flow, event));
 /** "24 Dec 2026, 18:28 (3 days ago)" in the viewer's own time. */
 function dated(iso) {
   const at = new Date(iso);
@@ -123,11 +123,11 @@ let byPointer = false;
 document.addEventListener("pointerdown", () => { byPointer = true; }, true);
 document.addEventListener("keydown", (key) => { if (key.key === "Tab") byPointer = false; }, true);
 let toastTimer = 0;
-function toast(message) {
+function toast(message, long) {
   const node = document.getElementById("toast");
   node.textContent = message;
   node.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { node.hidden = true; }, 2500);
+  toastTimer = setTimeout(() => { node.hidden = true; }, long || 2500);
 }
 `;

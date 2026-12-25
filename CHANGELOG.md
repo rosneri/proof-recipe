@@ -3,7 +3,7 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
-## Not published yet
+## 2.0.0
 
 Clear to watch: someone who has never seen the tool understands a proof in two minutes.
 
@@ -37,6 +37,9 @@ Clear to watch: someone who has never seen the tool understands a proof in two m
 
 - The recording stands on what a check saw. It could stand up to a tenth of a second before it.
 - A window opened after a password was typed could see an error from the masks.
+- The recording could still show the page before when a slow page came at last. The check's own picture is shown there.
+- A window smaller than `recordingSize` is filmed at its own size, without a grey border.
+- Some browsers kept an old picture on screen when a check was picked right after the player opened.
 - A check that was tried again and then held is one check, not a failure beside it.
 - Diagrams: arrowheads that were missing in all but the first drawing, cropped pictures, failed checks that were left
   out of a full card, and failed reads that were folded away as "1 read".

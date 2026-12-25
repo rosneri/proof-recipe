@@ -1,6 +1,6 @@
 # 7 proved, 1 skipped, 1 failed as expected
 
-Against local (http://127.0.0.1:4178), commit b576166 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T09:18:03.472Z.
+Against local (http://127.0.0.1:4178), commit 3980ad7 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T10:31:46.728Z.
 
 <!-- Notes above this line are kept when the player is updated. -->
 
@@ -57,7 +57,7 @@ sequenceDiagram
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
   p0->>p1: profile.read
-  p0->>p1: opens /account via /welcome
+  p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ She lands on her profile
   Note right of p0: ✓ The header greets her by name
   p2-->>p2: new_sign_in_email_sent · write
@@ -89,7 +89,7 @@ sequenceDiagram
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
   p0->>p1: profile.read
-  p0->>p1: opens /account via /welcome
+  p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
   Note over p0,p2: 2 · Type the name #quot;Ada L.#quot; and save (0:06)
@@ -120,7 +120,7 @@ sequenceDiagram
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
   p0->>p1: profile.read
-  p0->>p1: opens /account via /welcome
+  p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
   Note over p0,p2: 2 · Type the name #quot;Ada Lovelace#quot; and save (0:06)
@@ -151,7 +151,7 @@ sequenceDiagram
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
   p0->>p1: profile.read
-  p0->>p1: opens /account via /welcome
+  p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
   Note over p0,p2: 2 · Type the name #quot;Augusta Ada King, Countess of Lovelace#quot; and save (0:06)
@@ -181,7 +181,7 @@ sequenceDiagram
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
   p0->>p1: profile.read
-  p0->>p1: opens /account via /welcome
+  p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile form shows
   Note over p0,p1: 2 · Fill in the form (0:04)
   Note right of p0: ✓ The name is typed
@@ -210,7 +210,7 @@ sequenceDiagram
   p0->>p2: session.create · write
   p2->>p2: sign_in_email.queue · system
   p0->>p2: profile.read
-  p0->>p2: opens /account via /welcome
+  p0->>p2: opens /account via /welcome, /start
   Note right of p0: ✓ Ada's profile shows
   Note over p0,p3: 2 · Ada renames herself (0:04)
   p0->>p2: profile.update · write
@@ -221,7 +221,7 @@ sequenceDiagram
   p1->>p2: session.create · write
   p2->>p2: sign_in_email.queue · system
   p1->>p2: crew.list
-  p1->>p2: opens /admin/crew via /welcome
+  p1->>p2: opens /admin/crew via /welcome, /start
   Note right of p1: ✓ Grace lands on the crew list
   Note right of p1: ✓ The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name
   Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (0:21)
@@ -259,7 +259,7 @@ sequenceDiagram
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
   p0->>p1: profile.read
-  p0->>p1: opens /account via /welcome
+  p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile shows
   Note over p0,p1: 2 · Change the name and tap Save (0:04)
   p0->>p1: profile.update · write
@@ -286,7 +286,7 @@ sequenceDiagram
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
   p0->>p1: profile.read
-  p0->>p1: opens /account via /welcome
+  p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The form is ready, with the name typed
   Note over p0,p1: 2 · Reload the page (0:06)
   p0->>p1: profile.read

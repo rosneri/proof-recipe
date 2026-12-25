@@ -89,8 +89,13 @@ interface Band {
 }
 
 /** The flow's steps as the player groups them: events before the first step form their own. */
+/** Whose recording is shown, or who else did it: a proof of values alone has nobody. */
+function nameOfShown(flow: ProvenFlow): string {
+  return flow.shown && flow.shown !== "none" ? flow.shown : (flow.actors?.[0] ?? (flow.shown === "none" ? "the test" : "user"));
+}
+
 function bandsOf(flow: ProvenFlow): Band[] {
-  const shown: string = flow.shown ?? flow.actors?.[0] ?? "user";
+  const shown: string = nameOfShown(flow);
   const bands: Band[] = [];
   const early: boolean = [...flow.trail, ...(flow.visits ?? [])].some((each) => each.step < 0);
   if (early || (flow.events[0] && flow.events[0].kind !== "step")) {
@@ -161,7 +166,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
       iso === undefined ? at * 1000 : (seconds(iso, at) as number) * 1000;
 
     for (const visit of (flow.visits ?? []).filter((each) => each.step === band.number)) {
-      const via: string = visit.redirects?.length ? ` via ${routeOf(visit.redirects[0] ?? "", origin)}` : "";
+      const via: string = visit.redirects?.length ? ` via ${visit.redirects.map((url) => routeOf(url, origin)).join(", ")}` : "";
       timed.push({
         item: {
           kind: "message",
@@ -261,7 +266,7 @@ export function pagesOf(flow: ProvenFlow): PageLane[] {
   const origin: string | undefined = firstOrigin(visits);
   const bands: Band[] = bandsOf(flow);
   const actorOf = lookedAt(flow);
-  const shown: string = flow.shown ?? flow.actors?.[0] ?? "user";
+  const shown: string = nameOfShown(flow);
   const counting = new Set(withoutRetries(flow.events));
   const order: string[] = [...new Set([...(flow.actors ?? []), ...visits.map((visit) => visit.actor)])];
 
