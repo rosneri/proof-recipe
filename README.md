@@ -70,8 +70,8 @@ under [Setup](#setup). Inside this repo, import from `../../src/proof` instead.
   and the failing step is marked.
 - **One portable file.** `index.html` carries the videos inside. Send it, attach it, open it from disk.
 - **Several people in one flow.** Each actor records itself; the shown one is the main video.
-- **Server lane (optional).** Every request carries a W3C `traceparent`, so server work lands under
-  the step that caused it.
+- **Server lane (optional).** With a trail set up, the app's requests carry a W3C `traceparent`, so
+  server work lands under the step that caused it.
 - **Diagrams for free.** A sequence diagram and a page map of every flow, drawn from the run.
 - **Variations.** One claim, several versions (another payment method, a refusal), compared in the player.
 - **Page captures.** The page as HTML at chosen moments, the failing check by default.
@@ -111,8 +111,12 @@ one file, `PROOF_INLINE=0` keeps the `.webm` recordings and HTML captures beside
    card. Every event is stamped in seconds from that start (accurate to about one frame); what was
    said before it sits at 0. For a proof about the load itself, set
    `test.use({ videoFrom: "opened" })`. This needs Playwright 1.59 or later.
-5. **Each step gets a trace id.** Every request to `baseURL` carries a W3C `traceparent`
-   header, with a new trace per step, so server work can be matched to the step that caused it.
+5. **Each step gets a trace id, when there is a lane to fill.** With a trail set (`PROOF_TRAIL`),
+   the app's own requests to `baseURL` carry a W3C `traceparent` header, with a new trace per step.
+   The browser adds that one header itself: cross-site checks, redirects and the cache work as they
+   do without the tool. An API on another address is tagged when you list it with
+   `test.use({ stampAlso: ["https://api.example.com"] })` and it accepts the header; if it doesn't,
+   its requests go untagged and the lane says so.
 6. **A custom reporter assembles the run** in `onEnd` (videos are complete only after their
    contexts close): optionally reads the server lane, inlines the recordings as base64, and
    writes the player, `summary.md` and `run.json`.
@@ -122,8 +126,9 @@ one file, `PROOF_INLINE=0` keeps the `.webm` recordings and HTML captures beside
 
 ## Use it as a package
 
-Every push to `main` is checked, built and published to the `release` branch, so another repo can
-depend on it and take updates by refreshing its lockfile:
+Every push to `main` is checked and built, and published to the `release` branch when its version
+number is new ([what changed](CHANGELOG.md)). Another repo can depend on it and take updates by
+refreshing its lockfile:
 
 ```sh
 pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn the same way
@@ -287,15 +292,20 @@ await proof.snapshot("Cart before paying");
 and choose which other moments are captured with `test.use({ htmlMoments })`: `"fails"` (the
 failing check, the default), `"checks"` (every check and the failure), `"all"` (every step, hint
 and check) or `false` (only `proof.snapshot`). `test.use({ htmlMask: ["[data-secret]"] })`
-blanks what must not be stored; password fields are always written as dots, and hidden inputs,
-scripts and meta tags are dropped.
+blanks what must not be stored; password fields are always written as dots.
 
-Each capture is one file that opens without the app. Styles are inlined; images and fonts are
-fetched with the test's cookies and inlined; typed values, ticked boxes and open `<details>` are
+Saving a page never touches the app: it sends no request, opens no link and does not scroll. It
+takes what the page shows, from what the browser has already loaded. What isn't on screen is left
+out: hidden blocks and fields, unchosen options, closed `<details>`, scripts, comments, link
+addresses. (What you would see by scrolling is kept.) Something shown that the browser can't give
+back is named in the player, never asked for again.
+
+Each capture is one file that opens without the app, and a still: its links and forms do nothing,
+it runs no script and contacts no server. Styles, images and fonts are inlined; typed values, ticked boxes and open `<details>` are
 written into the markup; open shadow roots become declarative shadow DOM. Every iframe,
 cross-origin ones too, is captured the same way into a sandboxed `srcdoc`. What HTML can't hold
 is photographed where it sits and placed as an image with a dashed outline: a WebGL canvas, a
-video, an `<embed>` or `<object>`, or a frame that can't be read. A capture takes about 0.1 s on
+video, an `<embed>` or `<object>`, or a frame that can't be read, if it is in the window. A capture takes about 0.1 s on
 a small page; the proof's hold covers it.
 
 In the player, a mark with a capture says so in its tooltip, and its row in the timeline has an
@@ -377,7 +387,7 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
   fixture is not recorded; use `actors.open`.
 - **One worker.** Proofs run serially so holds and clocks are honest and shared test data doesn't
   race.
-- **Cross-origin requests** are not stamped (only `baseURL`'s origin), so CORS is untouched.
+- **Requests to other sites** are not tagged (only `baseURL`'s origin, and what `stampAlso` lists).
 - **Clock skew.** Time placement has the 1 s resolution of the `Date` header and a ±5 s window;
   trace ids are exact, so prefer them.
 - **Sessions on other origins.** An app served from another origin (e.g. a dev server) keeps its
@@ -392,7 +402,8 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/reporter.ts` | Copies videos, reads the lane, writes `index.html`, `summary.md`, `run.json` |
 | `src/player.ts` | The self-contained HTML player |
 | `src/export.ts`, `src/webm.ts` | The video export: export layout, frame stepping, WebCodecs, WebM muxer |
-| `src/capture.ts` | The page as one HTML file, with photos for what HTML can't hold |
+| `src/capture.ts`, `src/loaded.ts` | The page as one HTML file, from what the browser already loaded, with photos for what HTML can't hold |
+| `src/tag.ts` | Tags the app's requests for the server lane, without routing them |
 | `src/place.ts` | Puts server rows under steps; server clock offset |
 | `src/diagram.ts` | Each flow's sequence diagram and page map: data, Mermaid and SVG |
 | `src/scenarios.ts` | Groups the variations of a claim and finds where they fork |
@@ -402,7 +413,7 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (Harbor, a small app it starts itself: no app of yours needed) |
 | `examples/` | Trail sources (HTTP, stand-in), a server-side sketch, and `selftest/`: the self-test's player, committed |
 | `skills/` | Claude Code skill that installs and integrates proof-recipe into an existing project |
-| `tests/` | Vitest unit tests (including that the skill's commands and paths exist) |
+| `tests/` | Vitest unit tests (including that the skill's commands and paths exist), and `tests/browser/`: what only a real browser can show |
 
 ## Contributing
 
@@ -410,6 +421,7 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 npm install
 npm run typecheck
 npm test                 # unit tests (vitest)
+npm run test:browser     # the recorder against small local sites, in a real browser
 npm run selftest         # end to end, no app needed
 npm run example          # refresh examples/selftest/ (commit what it changes)
 ```
@@ -434,7 +446,7 @@ running anything. When you change the self-test, the recorder or the player (`fl
 changes. A recording is never byte-identical, so it rewrites the player only when what the
 self-test *proved* changed (compared by `fingerprint.json`); a rerun with nothing changed leaves
 git clean. `npm test` fails if `inputs.json` shows the example is behind those sources. Pushes to
-`main` are typechecked, tested, built and published to the `release` branch.
+`main` are typechecked, tested, built, and published to the `release` branch when `package.json` has a new version.
 
 ## License
 

@@ -276,7 +276,10 @@ function flowSection(flow, number, inGroup, group) {
   const lane = (!flow.trailRead ? "server not read" : flow.trail.length - noted + " on the server") + (noted ? " · " + noted + " from the test" : "");
   const foldAll = text("button", "Fold all");
   foldAll.type = "button";
-  bar.append(text("span", "Timeline · " + lane), foldAll);
+  const untagged = flow.untagged || [];
+  const about = text("span", "Timeline · " + lane + (untagged.length ? " · some requests not tagged" : ""));
+  if (untagged.length) about.title = "Server work for these is matched by time only: " + untagged.join("; ");
+  bar.append(about, foldAll);
   const list = document.createElement("div");
   list.className = "list";
   side.append(bar, list);
@@ -356,6 +359,7 @@ function flowSection(flow, number, inGroup, group) {
         node.append(text("span", event.kind, "k"), document.createTextNode(event.text));
         if (hasSeverity && event.kind === "check") node.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
         if (event.html) node.append(text("span", "HTML", "pg"));
+        else if (event.missing) { const none = text("span", "HTML not kept", "pg"); none.title = event.missing.join("; "); node.append(none); }
         node.addEventListener("click", () => seek(event.at));
         node.dataset.at = event.at;
         evNodes.push(node);
@@ -491,6 +495,13 @@ function flowSection(flow, number, inGroup, group) {
   const options = { overlay: remembered("overlay", true), slow: remembered("slow", true), html: remembered("html", true) };
   let peek = false;
   let pageFile = null;
+  // A capture is a still. New ones carry this themselves; ones made by older versions don't.
+  const pageStill = "<meta http-equiv=\\"Content-Security-Policy\\" content=\\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\\">";
+  function keepStill() {
+    const inside = page.contentDocument;
+    if (!inside) return;
+    for (const kind of ["click", "auxclick", "submit"]) inside.addEventListener(kind, (event) => { if (kind === "submit" || (event.target.closest && event.target.closest("a, area, button, input"))) event.preventDefault(); }, true);
+  }
   const pageStyle = "<style>html{background:#fff}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}[data-proof-photo]{outline:2px dashed #d6127e;outline-offset:-2px}[data-proof-focus]{outline:2px solid #4c9ffe!important;outline-offset:1px}</style>";
   function viewportOf(file) {
     const found = /data-proof-viewport="(\\d+)x(\\d+)"/.exec(pages[file] || "");
@@ -524,7 +535,7 @@ function flowSection(flow, number, inGroup, group) {
       });
     } catch {}
   }
-  page.addEventListener("load", () => { restore(); forwardKeys(); });
+  page.addEventListener("load", () => { restore(); forwardKeys(); keepStill(); });
   function showPage(event) {
     const on = event !== null;
     screen.classList.toggle("html", on);
@@ -534,15 +545,17 @@ function flowSection(flow, number, inGroup, group) {
     if (pageFile !== event.html) {
       pageFile = event.html;
       const html = pages[event.html];
-      if (html !== undefined) { page.removeAttribute("src"); page.srcdoc = html.replace(/<head([^>]*)>/i, (head) => head + pageStyle); }
+      if (html !== undefined) { page.removeAttribute("src"); page.srcdoc = html.replace(/<head([^>]*)>/i, (head) => head + pageStill + pageStyle); }
       else { page.removeAttribute("srcdoc"); page.src = event.html; }
     }
-    pageLabel.textContent = "Page as HTML · " + event.kind + " at " + event.at.toFixed(2) + " s";
+    const missing = event.missing || [];
+    pageLabel.textContent = "Page as HTML · " + event.kind + " at " + event.at.toFixed(2) + " s" + (missing.length ? " · " + missing.length + (missing.length === 1 ? " part" : " parts") + " not kept" : "");
+    pageLabel.title = missing.length ? "Not kept: " + missing.join("; ") : "";
     fitPage();
   }
   pageOpen.addEventListener("click", () => {
     const html = pages[pageFile];
-    const url = html === undefined ? pageFile : URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    const url = html === undefined ? pageFile : URL.createObjectURL(new Blob([html.replace(/<head([^>]*)>/i, (head) => head + pageStill)], { type: "text/html" }));
     window.open(url, "_blank", "noopener");
   });
   pageVideo.addEventListener("click", () => { peek = true; paint(); player.focus(); });

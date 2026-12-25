@@ -1,10 +1,12 @@
-import type { BrowserContext, Page, Route, TestInfo } from "@playwright/test";
+import type { BrowserContext, Page, TestInfo } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { capturePage } from "./capture.js";
+import { rememberLoaded, type Loaded } from "./loaded.js";
 import { htmlName, shotName } from "./shots.js";
+import { tagRequests, type Tagging } from "./tag.js";
 import type {
   PageVisit,
   ProofEvent,
@@ -18,6 +20,9 @@ import type {
 
 /** The attachment the narrator writes its record to, read by the reporter. */
 export const recordName = "proof.json";
+
+/** Set by the reporter for the workers it starts: this run has a trail, so requests are worth tagging. */
+export const hasTrail = "PROOF_HAS_TRAIL";
 
 export interface CheckOptions {
   /** How much the check matters: "critical", "major" (the default) or "minor". */
@@ -70,6 +75,8 @@ export interface TrackOptions<T> {
 export interface NarratorOptions {
   /** Requests to this origin carry a W3C traceparent, one trace per step. Leave out for none. */
   origin?: string;
+  /** Other addresses to tag, such as an API on its own host. Only those that accept the header are. */
+  alsoTag?: string[];
   /** Screenshot the shown page at each step, hint and check. Default: true. */
   screenshots?: boolean;
   /** Also capture the page as HTML at these moments. Default: "fails". */
@@ -129,7 +136,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   const sent = new Map<number, string>();
   const screenshots: boolean = options.screenshots ?? true;
   const moments: HtmlMoments = options.html ?? "fails";
-  const assets = new Map<string, string>();
+  const loaded = new Map<BrowserContext, Loaded>();
+  let tagging: Promise<Tagging> | undefined;
   let shownContext: BrowserContext | undefined;
   let zero: number | undefined;
   /** When the shown actor's first page opened. A deferred video starts later than this. */
@@ -156,17 +164,19 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     return moments === "all";
   }
 
-  async function capture(name: string): Promise<string | undefined> {
+  async function capture(name: string, missing: string[]): Promise<string | undefined> {
     const page: Page | undefined = shownPage();
     if (!page) return undefined;
     try {
-      const html: string = await capturePage(page, { mask: options.mask ?? [], assets });
+      const files: Loaded | undefined = loaded.get(page.context());
+      const html: string = await capturePage(page, { mask: options.mask ?? [], missing, ...(files && { loaded: files }) });
       // Attached from a file: a body-only attachment has no path for the reporter to copy.
       const path: string = testInfo.outputPath(name);
       await writeFile(path, html);
       await testInfo.attach(name, { path, contentType: "text/html" });
       return name;
-    } catch {
+    } catch (error) {
+      missing.push(`the page itself: ${firstLine(error instanceof Error ? error.message : String(error))}`);
       return undefined;
     }
   }
@@ -203,8 +213,14 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const event: ProofEvent = { at: seconds(), kind, text, takenAt: new Date(last).toISOString(), ...(severity !== undefined && { severity }) };
     const index: number = events.length;
     const shot: string | undefined = await shoot(shotName(index));
-    const html: string | undefined = capturesHtml(kind) ? await capture(htmlName(index)) : undefined;
-    events.push({ ...event, ...(shot !== undefined && { shot }), ...(html !== undefined && { html }) });
+    const missing: string[] = [];
+    const html: string | undefined = capturesHtml(kind) ? await capture(htmlName(index), missing) : undefined;
+    events.push({
+      ...event,
+      ...(shot !== undefined && { shot }),
+      ...(html !== undefined && { html }),
+      ...(missing.length > 0 && { missing }),
+    });
   }
 
   function currentStep(): number {
@@ -251,12 +267,6 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     });
   }
 
-  async function stamped(route: Route): Promise<void> {
-    await route.continue({
-      headers: { ...route.request().headers(), traceparent: traceparentOf(traceId) },
-    });
-  }
-
   async function watch(
     name: string,
     context: BrowserContext,
@@ -264,6 +274,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   ): Promise<void> {
     if (!actors.includes(name)) {
       actors.push(name);
+      loaded.set(context, rememberLoaded(context));
       for (const page of context.pages()) follow(name, page);
       context.on("page", (page) => follow(name, page));
     }
@@ -278,7 +289,13 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       else context.once("page", open);
     }
     const origin: string | undefined = options.origin;
-    if (origin) await context.route((url) => url.origin === origin, stamped);
+    if (!origin) return;
+    tagging ??= tagRequests(context.browser(), {
+      origin,
+      ...(options.alsoTag && { also: options.alsoTag }),
+      traceparent: () => traceparentOf(traceId),
+    });
+    await tagging;
   }
 
   async function check(text: string, assertion: Promise<unknown>, checkOptions: CheckOptions = {}): Promise<void> {
@@ -372,6 +389,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   async function finish(shown: string): Promise<ProofRecord> {
+    const tagged: Tagging | undefined = await tagging;
+    await tagged?.stop();
+    const untagged: string[] = [...(tagged?.refused ?? [])].map(([address, why]) => `${address}: ${why}`);
     const record: ProofRecord = {
       shown,
       ...(options.scenario && { scenario: options.scenario }),
@@ -384,6 +404,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       traces: [...traces],
       lane: [...lane],
       visits: [...visits],
+      ...(untagged.length > 0 && { untagged }),
     };
     await testInfo.attach(recordName, {
       body: JSON.stringify(record),

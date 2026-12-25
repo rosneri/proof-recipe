@@ -17,7 +17,7 @@ import { pagesOf } from "./diagram.js";
 import { exportRun } from "./export.js";
 import { inlined, inlinedPages, inlinedShots } from "./media.js";
 import { playerOf } from "./player.js";
-import { recordName } from "./narrator.js";
+import { hasTrail, recordName } from "./narrator.js";
 import { placedShots } from "./shots.js";
 import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
@@ -96,6 +96,8 @@ export default class ProofReporter implements Reporter {
     this.against = options.against ?? process.env.PROOF_AGAINST ?? "local";
     this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
     this.trail = options.trail ?? process.env.PROOF_TRAIL;
+    // The workers inherit this. Tagging has no use without a lane to fill.
+    process.env[hasTrail] = this.trail ? "1" : "0";
     this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
     this.video = options.video ?? process.env.PROOF_VIDEO === "1";
     this.into = options.into ?? process.env.PROOF_INTO;

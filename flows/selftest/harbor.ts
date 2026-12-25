@@ -34,12 +34,12 @@ const styles = `body{font:20px system-ui;margin:0;color:#1d2433}header{display:f
 padding:14px 40px;background:#16324f;color:#fff}main{padding:28px 40px;max-width:720px}label{display:block;margin:12px 0 4px}
 input:not([type=checkbox]){font:inherit;padding:6px 8px;width:320px;max-width:100%;box-sizing:border-box}
 button{font:inherit;padding:6px 16px;margin:12px 8px 0 0}nav button{margin:0 8px 16px 0}
-#outcome,#problem{min-height:1.5em}#problem{color:#b3261e}`;
+header a{color:inherit}#outcome,#problem{min-height:1.5em}#problem{color:#b3261e}`;
 
 function page(title: string, who: string, body: string): string {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
 <meta name="viewport" content="width=device-width"><style>${styles}</style></head><body>
-<header><strong>Harbor</strong><span>Signed in as <span id="who">${who}</span></span></header><main>${body}</main></body></html>`;
+<header><strong>Harbor</strong><span>Signed in as <span id="who">${who}</span> · <a href="/sign-out">Sign out</a></span></header><main>${body}</main></body></html>`;
 }
 
 function signInPage(): string {
@@ -168,6 +168,10 @@ export async function startHarbor(): Promise<Harbor> {
     }
 
     if (path === "/") return redirect(response, "/start");
+    if (path === "/sign-out") {
+      response.writeHead(302, { location: "/sign-in", "set-cookie": "harbor=; Path=/; Max-Age=0" });
+      return void response.end();
+    }
     if (path === "/sign-in") return html(response, signInPage());
     if (path === "/welcome") return redirect(response, "/start");
     if (path === "/start") return redirect(response, me?.role === "admin" ? "/admin/crew" : "/account");

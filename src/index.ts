@@ -41,6 +41,7 @@ export {
   type SeqItem,
 } from "./diagram.js";
 export { capturePage, type CaptureOptions } from "./capture.js";
+export { rememberLoaded, type Loaded, type LoadedFile } from "./loaded.js";
 export {
   exportFlow,
   exportNameOf,

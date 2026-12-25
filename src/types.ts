@@ -14,6 +14,8 @@ export interface ProofEvent {
   shot?: string;
   /** The shown page captured as one HTML file at that moment, relative to the run folder (snaps/…). */
   html?: string;
+  /** What was on the page and could not be kept in `html`, in words. */
+  missing?: string[];
   /** On a check or fail: how much it matters, when the test said (none counts as "major"). */
   severity?: Severity;
   /** On a step: the actor who acted in it (named by the test, else the first to navigate or send). */
@@ -81,6 +83,8 @@ export interface ProofRecord {
   lane?: TrailRow[];
   /** Every page each actor landed on, in order. */
   visits?: PageVisit[];
+  /** Addresses whose requests could not be tagged for the server lane, and why. */
+  untagged?: string[];
 }
 
 /** One thing the server did, as your trail source answers it. Only `at` and `name` are required. */
@@ -124,6 +128,8 @@ export interface ProvenFlow {
   actors?: string[];
   shown?: string;
   visits?: PageVisit[];
+  /** Addresses whose requests could not be tagged for the server lane, and why. */
+  untagged?: string[];
   /** Set when the flow is one variation of a claim. */
   scenario?: PlacedScenario;
   /** Set on a proof recorded into a player after it was built: where and when this one ran. */

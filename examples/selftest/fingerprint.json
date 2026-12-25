@@ -53,6 +53,10 @@
       {
         "kind": "snapshot",
         "text": "The account page after signing in, as HTML (the avatar canvas comes back as a photo)"
+      },
+      {
+        "kind": "check",
+        "text": "Saving the page did not open its Sign out link"
       }
     ],
     "trail": [
