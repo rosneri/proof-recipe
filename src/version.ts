@@ -20,18 +20,35 @@ export interface Asked {
   appFolder?: string;
 }
 
+/** A git hook, for one, says which repo git is in. The app's is asked for by its folder. */
+const { GIT_DIR: _, GIT_WORK_TREE: __, GIT_INDEX_FILE: ___, GIT_PREFIX: ____, ...elsewhere } = process.env;
+
 function run(command: string, args: string[]): string | undefined {
   try {
-    return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 }).trim();
+    return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, env: elsewhere }).trim();
   } catch {
     return undefined;
   }
 }
 
+/** Seconds since 1970 when a program started. */
+function startOf(pid: string): number | undefined {
+  const [, days = "0", hours = "0", minutes, seconds] = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(run("ps", ["-o", "etime=", "-p", pid]) ?? "") ?? [];
+  if (minutes === undefined) return undefined;
+  return Date.now() / 1000 - (Number(days) * 86_400 + Number(hours) * 3_600 + Number(minutes) * 60 + Number(seconds));
+}
+
+/** Whether the folder came to this commit after the program in it had started. */
+function movedSince(folder: string, pid: string): boolean {
+  const moved = Number(/@\{(\d+)/.exec(run("git", ["-C", folder, "reflog", "-1", "--date=unix", "--format=%gd", "HEAD"]) ?? "")?.[1]);
+  const started: number | undefined = startOf(pid);
+  return started !== undefined && moved > started + 1;
+}
+
 function commitIn(folder: string): { commit: string; changed: boolean } | undefined {
   const commit: string | undefined = run("git", ["-C", folder, "rev-parse", "--short", "HEAD"]);
   if (!commit) return undefined;
-  return { commit, changed: Boolean(run("git", ["-C", folder, "status", "--porcelain", "--untracked-files=no"])) };
+  return { commit, changed: Boolean(run("git", ["-C", folder, "status", "--porcelain"])) };
 }
 
 /** The port, when the address is this machine. */
@@ -46,8 +63,14 @@ export function localPort(baseUrl: string): number | undefined {
   return Number(url.port || (url.protocol === "https:" ? 443 : 80));
 }
 
-/** The folder of the program that listens on `port`, on Linux. */
-function folderOnLinux(port: number): string | undefined {
+/** A program that listens, and the folder it runs in. */
+interface Listening {
+  pid: string;
+  folder: string;
+}
+
+/** The program that listens on `port`, on Linux. */
+function onLinux(port: number): Listening | undefined {
   const inodes = new Set<string>();
   for (const table of ["/proc/net/tcp", "/proc/net/tcp6"]) {
     let lines: string[] = [];
@@ -72,7 +95,7 @@ function folderOnLinux(port: number): string | undefined {
         } catch {
           // Closed since it was listed.
         }
-        if (inodes.has(link)) return readlinkSync(`/proc/${pid}/cwd`);
+        if (inodes.has(link)) return { pid, folder: readlinkSync(`/proc/${pid}/cwd`) };
       }
     } catch {
       // Someone else's program.
@@ -81,9 +104,10 @@ function folderOnLinux(port: number): string | undefined {
   return undefined;
 }
 
-function folderOnMac(port: number): string | undefined {
+function onMac(port: number): Listening | undefined {
   const pid: string | undefined = /^p(\d+)$/m.exec(run("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fp"]) ?? "")?.[1];
-  return pid && /^n(.+)$/m.exec(run("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"]) ?? "")?.[1];
+  const folder: string | undefined = pid && /^n(.+)$/m.exec(run("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"]) ?? "")?.[1];
+  return pid && folder ? { pid, folder } : undefined;
 }
 
 export function versionOf({ baseUrl, commit, appFolder }: Asked): Version {
@@ -95,9 +119,11 @@ export function versionOf({ baseUrl, commit, appFolder }: Asked): Version {
   }
   const port: number | undefined = localPort(baseUrl);
   if (port === undefined) return { commit: notKnown };
-  const folder: string | undefined = process.platform === "linux" ? folderOnLinux(port) : process.platform === "darwin" ? folderOnMac(port) : undefined;
-  const found = folder === undefined ? undefined : commitIn(folder);
-  return found ? { commit: found.commit, commitNote: `from the folder the app ran in on this computer${changedToo(found.changed)}` } : { commit: notKnown };
+  const app: Listening | undefined = process.platform === "linux" ? onLinux(port) : process.platform === "darwin" ? onMac(port) : undefined;
+  const found = app && commitIn(app.folder);
+  if (!found) return { commit: notKnown };
+  const older: string = movedSince(app.folder, app.pid) ? ". The app was started before this commit was there, so it may still run an earlier one" : "";
+  return { commit: found.commit, commitNote: `from the folder the app ran in on this computer${changedToo(found.changed)}${older}` };
 }
 
 /** "commit a1b2c3d (from the app's folder)" or "commit not known". */

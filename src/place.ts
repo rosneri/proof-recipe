@@ -8,6 +8,22 @@ export function stepAt(events: ProofEvent[], second: number): number {
   return events.filter((event) => event.kind === "step" && event.at <= second).length - 1;
 }
 
+/** How far a time from the `Date` header, which has whole seconds, can be off. */
+const coarse = 600;
+
+/**
+ * A row known to be of a step, whose shifted time falls just outside it, stands at that step's
+ * edge. Further out it is work that took longer than the step, and keeps its time.
+ */
+function within(ms: number, step: number, events: ProofEvent[], zeroAt: number): number {
+  const steps: ProofEvent[] = events.filter((event) => event.kind === "step");
+  const from: number | undefined = steps[step] && zeroAt + steps[step].at * 1000;
+  const next: number | undefined = steps[step + 1] && zeroAt + steps[step + 1]!.at * 1000 - 1;
+  if (from !== undefined && ms < from && from - ms <= coarse) return from;
+  if (next !== undefined && ms > next && ms - next <= coarse) return next;
+  return ms;
+}
+
 /**
  * Puts each server row under the step it belongs to, and says how it was matched:
  * 1. by the trace id the browser stamped on that step's requests,
@@ -37,13 +53,14 @@ export function placed(
 
   return rows.flatMap((row): TrailRow[] => {
     const ms: number = Date.parse(row.at) - offset;
-    const here = Number.isNaN(ms) ? row : { ...row, at: new Date(ms).toISOString() };
+    const standing = (step?: number): ServerRow =>
+      Number.isNaN(ms) ? row : { ...row, at: new Date(offset !== 0 && step !== undefined ? within(ms, step, events, zeroAt) : ms).toISOString() };
     const byTrace: number | undefined = row.traceId ? traced.get(row.traceId) : undefined;
-    if (byTrace !== undefined) return [{ ...here, step: byTrace, matched: "trace" }];
+    if (byTrace !== undefined) return [{ ...standing(byTrace), step: byTrace, matched: "trace" }];
     const sibling: number | undefined = row.requestId ? byRequest.get(row.requestId) : undefined;
-    if (sibling !== undefined) return [{ ...here, step: sibling, matched: "request" }];
+    if (sibling !== undefined) return [{ ...standing(sibling), step: sibling, matched: "request" }];
     if (isForeign(row) || (row.requestId && foreign.has(row.requestId))) return [];
-    return [{ ...here, step: stepAt(events, Math.max(0, (ms - zeroAt) / 1000)), matched: "time" }];
+    return [{ ...standing(), step: stepAt(events, Math.max(0, (ms - zeroAt) / 1000)), matched: "time" }];
   });
 }
 

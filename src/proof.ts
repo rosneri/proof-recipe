@@ -9,13 +9,19 @@ import {
   type PlaywrightWorkerOptions,
   type TestInfo,
 } from "@playwright/test";
-import { existsSync } from "node:fs";
 import { drawing } from "./drawn.js";
 import { hasTrail, narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
-import { descriptionOf, paramsOf, titleFieldOf } from "./scenarios.js";
+import { namesSecret } from "./address.js";
+import { fromEnvironment } from "./hidden.js";
+import { Masks, type Mask } from "./masking.js";
+import { descriptionOf, paramsOf, secretsOf, titleFieldOf } from "./scenarios.js";
+import { SignedIn, type SignIn } from "./sign-in.js";
 import type { Scenario } from "./types.js";
 
-export { expect } from "@playwright/test";
+export { expect } from "./expect.js";
+
+export type { SignIn } from "./sign-in.js";
+export type { Mask } from "./masking.js";
 
 export { recordName, type Proof, type StepOptions, type TrackOptions } from "./narrator.js";
 
@@ -58,8 +64,11 @@ export interface ProofOptions {
   shown: string | undefined;
   /** Video size; set it equal to the viewport for a sharp recording. */
   recordingSize: RecordingSize | undefined;
-  /** Actor name → Playwright storage state file, written by the setup project. */
-  signedIn: Record<string, string>;
+  /**
+   * Who starts signed in: for each actor's name, how they sign in, or the path of a Playwright
+   * storage state that a setup of your own saved.
+   */
+  signedIn: Record<string, string | SignIn>;
   /**
    * Where an actor's video begins: "loaded" (the default) once their first page has loaded, so
    * sign-in setup and the first load are left out; "opened" when the page opens, for a proof about
@@ -78,8 +87,16 @@ export interface ProofOptions {
   stampAlso: string[];
   /** Also capture the page as HTML at these moments, besides proof.snapshot. Default: "fails". */
   htmlMoments: HtmlMoments;
-  /** Selectors whose content is blanked in HTML captures. */
-  htmlMask: string[];
+  /**
+   * What must not be seen, in the recording, the pictures, the saved pages and every text:
+   * `[".recovery-code", { selector: "#balance", name: "balance" }, { value: key, name: "API key" }]`.
+   * What is typed into a password field is always hidden.
+   */
+  mask: Mask[];
+  /** The old name of `mask`. What it lists is hidden everywhere now, not only in saved pages. */
+  htmlMask: Mask[];
+  /** Parameters whose values may be shown in addresses, such as `["id"]`. All others are left out. */
+  safeParams: string[];
   /** Which variation of a claim this test is. `variations()` sets it; `value` becomes `variant`. */
   scenario: ScenarioOption | undefined;
 }
@@ -136,31 +153,31 @@ function sessionOf(
     ...(origin && { origin, alsoTag: options.stampAlso }),
     ...(scenario && { scenario }),
     html: options.htmlMoments,
-    mask: options.htmlMask,
+    mask: [options.mask, options.htmlMask].flatMap((each) => (Array.isArray(each) ? each : [each].filter((one) => new Masks(one as never)))),
+    secrets: [...secretsOf(options.scenario?.value), ...fromEnvironment(namesSecret)],
+    safeParams: options.safeParams,
   });
+  const signIns = new SignedIn(browser, baseURL, options.signedIn, told.guard, told.passwordsIn);
+  told.hear(browser);
+  let asked = false;
   let shown: string | undefined = options.shown;
 
   async function begin(name: string): Promise<Opened> {
-    const state: string | undefined = options.signedIn[name];
-    if (state !== undefined && !existsSync(state)) {
-      throw new Error(`No saved sign-in for "${name}" at ${state}: run the setup project first.`);
-    }
+    const state = await signIns.stateOf(name);
 
     // Playwright fills in everything the config's `use` says about a context.
     const context: BrowserContext = await browser.newContext(state === undefined ? {} : { storageState: state });
+    if (state !== undefined) told.signedIn(name, signIns.passwordOf(name));
 
     // A button that never comes should not use up the whole test. Loading a page may take longer.
     if (!limits.actionTimeout) {
       context.setDefaultTimeout(actionLimit);
       context.setDefaultNavigationTimeout(limits.navigationTimeout ?? 0);
     }
-    if (options.videoFrom === "loaded") {
-      let first = true;
-      context.on("page", (page) => {
-        if (first) filmFromFirstLoad(page, told);
-        first = false;
-      });
-    }
+    context.once("page", (page) => {
+      signIns.watchFirstLoad(name, page, told.startOver);
+      if (options.videoFrom === "loaded") filmFromFirstLoad(page, told);
+    });
     await told.watch(name, context, {
       shown: name === shown,
       film: { ...(options.recordingSize && { size: options.recordingSize }), late: options.videoFrom === "loaded" },
@@ -185,7 +202,18 @@ function sessionOf(
     return one.page;
   }
 
+  /** Whether the test is written with `proof`, also when it broke before it got one. */
+  function isProof(): boolean {
+    if (asked) return true;
+    const body: unknown = (testInfo as unknown as { fn?: unknown; _test?: { fn?: unknown } }).fn;
+    return testInfo.errors.length > 0 && /^[^)]*\bproof\b/.test(String(body));
+  }
+
   async function finish(): Promise<void> {
+    if (!isProof()) {
+      for (const each of await Promise.allSettled(opened.values())) if (each.status === "fulfilled") await each.value.context.close().catch(() => undefined);
+      return told.drop();
+    }
     const failure: Error | undefined = await told.settle();
     await told.hold();
     const all: PromiseSettledResult<Opened>[] = await Promise.allSettled(opened.values());
@@ -197,7 +225,7 @@ function sessionOf(
     }
   }
 
-  return { proof: told.proof, actors: { open }, context: async () => (await actor(onlyActor)).context, finish };
+  return { get proof() { asked = true; return told.proof; }, actors: { open }, context: async () => (await actor(onlyActor)).context, finish };
 }
 
 interface Fixtures {
@@ -208,7 +236,26 @@ interface Fixtures {
   variant: unknown;
 }
 
-export const test = base.extend<ProofOptions & Fixtures>({
+/** A list as Playwright takes one that may not be taken apart: with its options after it. */
+function theLongWay(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  const isWritten: boolean = value.length === 2 && Array.isArray(value[0]) && typeof value[1] === "object" && value[1] !== null && "option" in value[1];
+  return isWritten ? value : [value, { option: true }];
+}
+
+/**
+ * Playwright reads a list whose second entry is an object as a value with its options, and would drop
+ * every mask but the first. So the lists of these options are given to it the long way.
+ */
+function withLists<T extends { use: (options: never) => void; extend: (...more: never[]) => unknown }>(original: T): T {
+  const { use, extend } = original;
+  const written = (options: unknown): never => (typeof options !== "object" || options === null ? options : Object.fromEntries(Object.entries(options).map(([name, value]) => [name, name === "mask" || name === "htmlMask" ? theLongWay(value) : value]))) as never;
+  original.use = (options) => use(written(options));
+  original.extend = (...more) => withLists(extend(...more.map(written)) as T);
+  return original;
+}
+
+export const test = withLists(base.extend<ProofOptions & Fixtures>({
   shown: [undefined, { option: true }],
   recordingSize: [undefined, { option: true }],
   signedIn: [{}, { option: true }],
@@ -216,7 +263,9 @@ export const test = base.extend<ProofOptions & Fixtures>({
   stampAlso: [[], { option: true }],
   videoFrom: ["loaded", { option: true }],
   htmlMoments: ["fails", { option: true }],
+  mask: [[], { option: true }],
   htmlMask: [[], { option: true }],
+  safeParams: [[], { option: true }],
   scenario: [undefined, { option: true }],
 
   async session(
@@ -232,7 +281,9 @@ export const test = base.extend<ProofOptions & Fixtures>({
       stampAlso,
       videoFrom,
       htmlMoments,
+      mask,
       htmlMask,
+      safeParams,
       scenario,
     },
     use,
@@ -241,7 +292,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
     const session: Session = sessionOf(
       browser,
       baseURL,
-      { shown, recordingSize, signedIn, stampTraces, stampAlso, videoFrom, htmlMoments, htmlMask, scenario },
+      { shown, recordingSize, signedIn, stampTraces, stampAlso, videoFrom, htmlMoments, mask, htmlMask, safeParams, scenario },
       { actionTimeout, navigationTimeout },
       testInfo,
     );
@@ -271,7 +322,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
   ) {
     await use(scenario?.value);
   },
-});
+}));
 
 /** Everything a proof's body can ask for, with `variant` typed as the table's values. */
 export type VariationArgs<V> = Omit<

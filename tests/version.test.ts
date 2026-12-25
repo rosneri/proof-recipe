@@ -1,8 +1,10 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { madeWith } from "../src/made";
+import pkg from "../package.json";
 import { localPort, versionOf, versionText } from "../src/version";
 
 describe("which version was proved", () => {
@@ -26,6 +28,8 @@ const server = createServer((_, response) => response.end("ok")).listen(0, "127.
   });
   afterAll(() => app.kill());
 
+  it("of the tool is the one in package.json", () => expect(madeWith).toBe(pkg.version));
+
   it("is what it was told, and says so", () => {
     expect(versionText(versionOf({ baseUrl: "https://shop.test", commit: "v2.1" }))).toBe("commit v2.1 (as given when it was recorded)");
   });
@@ -35,6 +39,26 @@ const server = createServer((_, response) => response.end("ok")).listen(0, "127.
     writeFileSync(join(folder, "app.mjs"), "changed");
     expect(versionOf({ baseUrl: `http://127.0.0.1:${port}` }).commitNote).toBe("from the folder the app ran in on this computer, which had changes not committed yet");
     expect(versionOf({ baseUrl: "https://shop.test", appFolder: folder }).commit).toBe(commit);
+  });
+
+  it.runIf(process.platform === "linux" || process.platform === "darwin")("says when the app was started before that commit", async () => {
+    await new Promise((done) => setTimeout(done, 2_500));
+    execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-qam", "next"]);
+    expect(versionOf({ baseUrl: `http://localhost:${port}` }).commitNote).toBe("from the folder the app ran in on this computer. The app was started before this commit was there, so it may still run an earlier one");
+    execFileSync("git", ["-C", folder, "reset", "-q", "HEAD~1"]);
+  });
+
+  it("counts a new file as an open change, and asks the app's own repo from inside a git hook", () => {
+    const git = (...args: string[]): string => execFileSync("git", ["-C", folder, ...args], { encoding: "utf8" });
+    git("checkout", "-q", "app.mjs");
+    expect(versionOf({ baseUrl: "https://shop.test", appFolder: folder }).commitNote).not.toContain("not committed yet");
+    writeFileSync(join(folder, "new.mjs"), "new");
+    expect(versionOf({ baseUrl: "https://shop.test", appFolder: folder }).commitNote).toContain("not committed yet");
+    rmSync(join(folder, "new.mjs"));
+    // Git reads this when it is loaded, as a hook would have it.
+    const script = `import("${new URL("../src/version.ts", import.meta.url).href}").then(({ versionOf }) => console.log(versionOf({ baseUrl: "https://shop.test", appFolder: ${JSON.stringify(folder)} }).commit))`;
+    const said: string = execFileSync("npx", ["tsx", "-e", script], { encoding: "utf8", env: { ...process.env, GIT_DIR: join(process.cwd(), ".git") } });
+    expect(said.trim()).toBe(commit);
   });
 
   it("is not known when nobody says, and never this tool's own commit", () => {

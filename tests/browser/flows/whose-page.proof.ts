@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "../../../src/proof";
 
 /** Two people and a popup: every check must show the page it looked at. */
@@ -43,4 +44,29 @@ test("a closed context keeps its film", async ({ actors, proof }) => {
   await proof.check("Her name is there", expect(ada.locator("h1")).toHaveText("Ada"));
   await ada.context().close();
   await proof.check("Two is two", expect(2).toBe(2));
+});
+
+test("nobody touches a page that moves by itself", async ({ actors, proof }) => {
+  const ada = await actors.open("ada");
+  const grace = await actors.open("grace");
+  await grace.goto("/clock");
+  await ada.goto("/ada");
+  await proof.step("Ada looks around");
+  await ada.waitForTimeout(300);
+  await proof.hint("She takes her time");
+  await ada.waitForTimeout(300);
+  await proof.snapshot("Her page");
+  await proof.check("Two is two", expect(2).toBe(2));
+});
+
+test.describe.serial("a page the group shares", () => {
+  let shared: Page;
+  test.beforeAll(async ({ browser, baseURL }) => {
+    shared = await browser.newPage();
+    await shared.goto(`${baseURL}/ada`);
+  });
+  test.afterAll(() => shared.close());
+  test("its page is not filmed", async ({ proof }) => {
+    await proof.check("Her name is there", expect(shared.locator("h1")).toHaveText("Ada"));
+  });
 });

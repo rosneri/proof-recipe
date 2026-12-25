@@ -13,9 +13,9 @@ if (!target) {
   process.exitCode = 2;
 } else {
   try {
-    process.stdout.write(
-      describeUpdate(updateProofs(target, { ...(from !== undefined && { from }), ...(values.remove && { remove: values.remove }) })),
-    );
+    const update = updateProofs(target, { ...(from !== undefined && { from }), ...(values.remove && { remove: values.remove }) });
+    process.stdout.write(describeUpdate(update));
+    if (update.unsafe) process.exitCode = 1;
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

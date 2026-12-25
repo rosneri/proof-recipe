@@ -1,30 +1,89 @@
 # Changelog
 
-A new version number means a new build on the `release` branch. Until 1.0.0, the middle number
-goes up when a proof's result, or what it writes, can change.
+A new version number means a new build on the `release` branch. The first number goes up
+when a proof's result, or what you get, can change.
 
-## 0.5.0
+## 1.0.0
 
-The evidence is of the right page, at the right moment, in the right step, and names the version.
+Honest and safe: green can be believed, and you know what a player carries before you send it.
 
-**What can change for you**
+**What may turn red, and how to fix it**
+
+Some proofs that passed will fail now. Each message says what to write.
+
+- A check that was `false`, that tests nothing, or that gives back something other than `true`, such as a
+  count. From another assertion library, or a helper of your own, give back `true`.
+- A proof with no checks, one whose failed check was caught (`.catch`, `try`), or one that never started.
+- A check that failed and was caught, when a later one with the same words tests something else.
+- A helper with a check in it that nobody waits for.
+- Work inside a step. It used to be skipped; now it runs, and can fail.
+- A forgotten `await` on a check, a step, or an assertion inside a check.
+- A proof marked with `test.fail` that broke outside a check.
+- A saved sign-in that ran out or is for another address, when the flow doesn't say how to sign in again.
+- A run that wrote one of its own secrets. Mask it, or say by name that it is harmless (`--harmless`).
+- A mask that is written wrong.
+- `shown` naming someone the flow never opens, a flow name or an `--into` path that doesn't exist, and a text
+  given to `proof.step` or `proof.check` that isn't one.
+- A check that compares an element or a promise itself (`expect(page.locator("h1")).toBeTruthy()`), and an assertion
+  that is written in a check but belongs to nothing that was waited for.
+- An `--app` folder that doesn't exist.
+- A click, a fill or a wait that can't be done gives up after 10 seconds. Give a long one its `timeout`, or set
+  `actionTimeout` in your config.
+
+**What can change for you: what is hidden**
+
+- Addresses keep their path and the names of their parameters, not the values. List the ones to keep:
+  `test.use({ safeParams: ["id"] })`.
+- `htmlMask` is now `mask`, and hides in the recording, the pictures and every text too. The old name works.
+- `signedIn` takes how a person signs in, and signs them in when it has to. The setup project and
+  `flows/setup/sign-in.setup.ts` are gone from this repo; a path to a saved state still works.
+- Proofs made by earlier versions are marked "Made before honest results" and counted apart. Updating a player
+  cleans its old saved pages and addresses. What an update takes out is in `<player>.replaced/` beside the
+  player, no longer inside it.
+- `index.html` has every picture and saved page inside, each once. `shots/` and `snaps/` are only for tools.
+- `run.json` has `carries`, `found`, `searched` and `madeWith`.
+
+**What can change for you: results**
+
+- A test that never asks for `proof` is not a proof, also when it uses this package's `page`.
+- Results: skipped proofs are no longer counted as failed. A chosen proof that never started is
+  listed as "Did not run", and fails the command.
+- Tests in a project named `setup` are treated like any other: they are in the player if they use `proof`.
+- `summary.md` starts with the result ("4 proved, 1 failed"), and `run.json` has new `verdict` values
+  (`unchecked`, `unrun`, `stopped`, `skipped`, `known`). `failed` now means only failed.
+- With your own fixtures: call `told.settle()` before the contexts close, and throw what it gives back.
+
+**What can change for you: the evidence**
 
 - The video follows whoever acts. `shown` now only says whose page it begins with, and it fails the proof
   when it names someone the flow never opens.
 - Recordings are made by the tool for every page and window. In `run.json` a proof has `clips` (whose
   page, from when) and `cuts` (which one is on screen from when). `video` and `extraVideos` are still there.
 - In `run.json`, `step` in `trail` and `visits` is -1 for what came before the first step. It used to be 0.
+- A new file in the app's folder counts as a change not committed yet.
+- `--repeat-each` gives each repeat a proof of its own.
+- An update keeps the earlier proof when the new one was skipped, and replaces it when the new one failed, also when that
+  recorded nothing.
 - The commit is the app's own. It used to be the commit of the folder the proofs are in. When the app's
   can't be found it is "not known": pass `--commit`, or `--app` with the app's folder.
 - `--base-url` is shown as the place a run was against. It used to say "local".
 - Updating a player matches a proof by its project, file and full title only. After a rename both are
   kept, and say so. The headline speaks for the proofs just recorded and counts the kept ones apart.
-- `prove --into` with a wrong path stops before recording, and an update that fails fails the command.
-- `proof.step`, `proof.check` and the others refuse a text that isn't one.
 - `exportFlow` takes a map of recordings. A single recording still works for a proof with one page.
 
 **New**
 
+- `mask` hides an element or a value in everything the tool makes, before the first frame. What is typed into
+  a password field is always hidden.
+- Every player lists what it carries, and every run is searched for its own secrets before you send it.
+  `npm run search -- <player>` looks at a player you already have.
+- `proof.check` takes a function with several assertions.
+- `proof.step("…", work)` runs the work and gives back what it gives back. It used to be skipped.
+- `proof.notCovered("…")` lists what a proof does not show, next to its result.
+- A failure is marked where it happened, also outside a check, with one plain sentence about what was
+  expected and what was seen, the last picture before it, and what the app itself did wrong meanwhile.
+- A run with a failure opens on the proof that failed, at that moment.
+- With retries, the last try counts and earlier ones are one click away.
 - Checks show the page they looked at, a second page beside it when they looked at two, and what they tested.
 - Playwright's own `page` is filmed like any actor's, and an actor's browser gets everything your config's
   `use` says, such as permissions and headers.
@@ -36,38 +95,10 @@ The evidence is of the right page, at the right moment, in the right step, and n
 - Diagram arrows for server work lead to their moment.
 - A proof without a page (only the server is asked) has its timeline.
 
-## 0.4.0
+**For this repo**
 
-Green means a check held, and every result says what it is.
-
-**What can change for you**
-
-- A check that tests nothing now fails, at its line, and the message shows what to write: a click, a
-  pause, a page load, a bare element, or a value nobody compares. For another assertion library, or
-  a helper of your own, give back `true`.
-- A proof with no checks fails. So does one whose failed check was caught (`.catch`, `try`).
-- A forgotten `await` on `proof.check`, `proof.step`, or an assertion inside a check fails the proof.
-- `proof.check` that is given `false` fails. It used to pass.
-- A click, a fill or a wait that can't be done gives up after 10 seconds instead of using up the
-  whole test. Waits with no limit of their own are covered too, so give a long one its `timeout`, or
-  set `actionTimeout` in your config.
-- Results: skipped proofs are no longer counted as failed. A chosen proof that never started is
-  listed as "Did not run", and fails the command.
-- Tests in a project named `setup` are treated like any other: they are in the player if they use `proof`.
-- `summary.md` starts with the result ("4 proved, 1 failed"), and `run.json` has new `verdict` values
-  (`unchecked`, `unrun`, `stopped`, `skipped`, `known`). `failed` now means only failed.
-- `prove` stops when a flow name doesn't exist. It used to leave it out in silence.
-- With your own fixtures: call `told.settle()` before the contexts close, and throw what it gives back.
-
-**New**
-
-- `proof.check` takes a function with several assertions.
-- `proof.step("…", work)` runs the work and gives back what it gives back. It used to be skipped.
-- `proof.notCovered("…")` lists what a proof does not show, next to its result.
-- A failure is marked where it happened, also outside a check, with one plain sentence about what was
-  expected and what was seen, the last picture before it, and what the app itself did wrong meanwhile.
-- A run with a failure opens on the proof that failed, at that moment.
-- With retries, the last try counts and earlier ones are one click away.
+- Every pull request is checked, ten faults planted in the player must each be noticed, and a release first
+  makes one proof from the packed file. Releases are tagged.
 
 ## 0.3.0
 

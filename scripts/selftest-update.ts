@@ -14,7 +14,7 @@ const latest: string | undefined = before.at(-1);
 if (!latest) throw new Error("No player in out/: run the selftest first.");
 
 const target = "test-results/updated-player";
-rmSync(`${root}${target}`, { recursive: true, force: true });
+for (const old of [target, `${target}.replaced`]) rmSync(`${root}${old}`, { recursive: true, force: true });
 cpSync(`${root}out/${latest}`, `${root}${target}`, { recursive: true });
 
 const again = spawnSync(

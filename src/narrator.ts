@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, TestInfo } from "@playwright/test";
+import type { Browser, BrowserContext, Page, TestInfo } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -6,6 +6,10 @@ import { firstLine, judged, UnclearCheck, type Assertion } from "./assertion.js"
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { capturePage } from "./capture.js";
 import { rememberLoaded, type Loaded } from "./loaded.js";
+import { addressRule } from "./address.js";
+import { everyText, Hidden, type Secret } from "./hidden.js";
+import { Masks, type Mask } from "./masking.js";
+import { Session } from "./session.js";
 import { isAct, listen, unheard } from "./looks.js";
 import { Parts } from "./parts.js";
 import { traceMark } from "./place.js";
@@ -15,7 +19,7 @@ import { htmlName, shotName } from "./shots.js";
 import { errorAt, placeOf, Spoken } from "./spoken.js";
 import { tagRequests, type Tagging } from "./tag.js";
 import { nothingChecked, withoutRetries } from "./result.js";
-import { emptyClaim, StepWatch, type Claim } from "./watch.js";
+import { emptyClaim, following, StepWatch, type Claim } from "./watch.js";
 import { plain, whyOf } from "./why.js";
 import type {
   PageVisit,
@@ -104,8 +108,12 @@ export interface NarratorOptions {
   screenshots?: boolean;
   /** Also capture the page as HTML at these moments. Default: "fails". */
   html?: HtmlMoments;
-  /** Selectors whose content is blanked in HTML captures (screenshots are not changed). */
-  mask?: string[];
+  /** What must not be seen: elements by selector, or values. Hidden on the page itself and in every text. */
+  mask?: Mask[];
+  /** More values to keep out of every text, that the page need not hide. */
+  secrets?: Secret[];
+  /** Parameters whose values may be shown in addresses, such as `id`. */
+  safeParams?: string[];
   /** The variation of a claim this test is, written into the record for the reporter. */
   scenario?: Scenario;
 }
@@ -122,6 +130,19 @@ export interface Narrator {
   startVideo(page?: Page): Promise<void>;
   /** Says how long the first page took to draw, in milliseconds. A long one is named on the opening card. */
   loadedIn(milliseconds: number | undefined): void;
+  /** Puts the proof's masks on a context that is not filmed, such as one that only signs someone in. */
+  guard(context: BrowserContext): Promise<void>;
+  /** What was typed into the password fields of such a context. */
+  passwordsIn(context: BrowserContext): string[];
+  /** Forgets the pages opened so far: they were not part of the flow. */
+  startOver(): void;
+  /**
+   * Says that this actor began signed in, for the list of what the file carries. `isKnown` tells whether the
+   * password of a sign-in that was kept from before is among these values.
+   */
+  signedIn(name: string, isKnown?: (values: string[]) => boolean): void;
+  /** Follows every page of this browser, so a page some hook of the flow opened is known for one. */
+  hear(browser: Browser): void;
   /**
    * Call it when the test's body is over and before its browser closes. Marks what broke it on the
    * timeline, and gives back an error the test must still fail with: a forgotten `await`, a failed
@@ -132,6 +153,8 @@ export interface Narrator {
   hold(): Promise<void>;
   /** Attaches the record for the reporter. `shown` names the actor whose video is the proof's. */
   finish(shown: string): Promise<ProofRecord>;
+  /** Ends without a proof: the test never asked for `proof`. */
+  drop(): Promise<void>;
 }
 
 export interface WatchOptions {
@@ -162,6 +185,38 @@ function isLimit(message: string = ""): boolean {
   return /^(Error: )?Test timeout of/.test(plain(message));
 }
 
+/** Playwright names a call after the function that made it, which here is the tool's own. */
+async function asNamed<T>(called: string, work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof Error) {
+      const from: string = error.message;
+      error.message = from.replace(/^(page|locator|frame)\.\w+:/, `${called}:`);
+      if (error.stack) error.stack = error.stack.replace(from, () => error.message);
+    }
+    throw error;
+  }
+}
+
+/** Lets a check that is handed one of this page's waits know which one it is, also when it is over. */
+function followWaits(page: Page): void {
+  const own = page as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const name of ["waitForEvent", "waitForFunction", "waitForRequest", "waitForResponse", "waitForSelector"]) {
+    const wait = own[name]?.bind(page);
+    if (wait) own[name] = (...args) => following(() => asNamed(`page.${name}`, wait(...args)), { page });
+  }
+  const element = Object.getPrototypeOf(page.locator("html")) as { waitFor: ((...args: unknown[]) => Promise<void>) & { followed?: true } };
+  if (element.waitFor.followed) return;
+  const { waitFor } = element;
+  element.waitFor = Object.assign(
+    function (this: { page(): Page }, ...args: unknown[]): Promise<void> {
+      return following(() => asNamed("locator.waitFor", waitFor.apply(this, args)), { page: this.page() });
+    },
+    { followed: true as const },
+  );
+}
+
 /** The attachment name of a page's recording, counted from 0. */
 export function filmName(index: number): string {
   return `proof-film-${String(index + 1).padStart(2, "0")}.webm`;
@@ -186,10 +241,20 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   const actors: string[] = [];
   const visits: PageVisit[] = [];
   const notCovered: string[] = [];
-  const calls: { spoken: Spoken<unknown>; place: Error; name: string }[] = [];
+  const calls: { spoken: Spoken<unknown>; place: Error; name: string; done?: true }[] = [];
   /** The errors already on the timeline, as Playwright will report them at the end. */
   const told: string[] = [];
-  const problems = new Problems(() => ({ at: Date.now(), step: currentStep() }));
+  const safeParams: string[] = options.safeParams ?? [];
+  const addresses = addressRule(safeParams);
+  const masks = new Masks(options.mask);
+  const session = new Session(safeParams);
+  const contexts = new Map<BrowserContext, string>();
+  const signedIn = new Set<string>();
+  const keptSignIns = new Map<string, (values: string[]) => boolean>();
+  /** The proof is written down, and what still runs belongs to nothing. */
+  let over = false;
+  const readings: Promise<void>[] = [];
+  const problems = new Problems(() => ({ at: Date.now(), step: currentStep() }), addresses);
   const steps = new StepWatch(testInfo, (error) => void broke(error));
   /** Per step: the actor named by the test, the first to navigate or write, the first to send anything. */
   const named = new Map<number, string>();
@@ -241,7 +306,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     if (!page) return undefined;
     try {
       const files: Loaded | undefined = loaded.get(page.context());
-      const html: string = await unheard(() => capturePage(page, { mask: options.mask ?? [], missing, ...(files && { loaded: files }), ...(picture && { picture }) }));
+      const saved: string = await unheard(() => capturePage(page, { missing, ...(files && { loaded: files }), ...(picture && { picture }) }));
+      // The browser's own "can't be reached" page repeats the whole address.
+      const html: string = page.url().startsWith("chrome-error:") ? saved.replace(/>[^<]+</g, addresses) : saved;
       await writeFile(parts.path(name), html);
       await parts.keep(name, "text/html");
       return name;
@@ -293,10 +360,18 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
 
   /** Hands the test a promise that is reported if the test never waits for it. */
   function spoken<T>(name: string, place: Error, work: () => Promise<T>): Promise<T> {
-    const made = new Spoken<T>((resolve) => resolve(work()));
+    const call: { place: Error; name: string; done?: true } = { place, name };
+    const made = new Spoken<T>((resolve, reject) => {
+      // Once the test is over, its answer would only break the next one.
+      const tell = (how: () => void): void => {
+        call.done = true;
+        if (!over) how();
+      };
+      work().then((value) => tell(() => resolve(value)), (error: unknown) => tell(() => reject(error)));
+    });
+    calls.push(Object.assign(call, { spoken: made }));
     // Reported at the end instead of crashing the worker, when nobody listens.
     Promise.prototype.then.call(made, undefined, () => undefined);
-    calls.push({ spoken: made, place, name });
     return made;
   }
 
@@ -306,7 +381,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     throw errorAt(place, new Error(`Write the text for the reader first: ${call}("What a person sees"${call === "proof.check" ? ", expect(…)" : ""}). It was given ${text === "" ? "an empty text" : text === undefined ? "nothing" : `an ${typeof text}`.replace(/^an (?![aeiou])/, "a ")}.`));
   }
 
-  type More = Pick<ProofEvent, "severity" | "why" | "outside" | "tested" | "actor">;
+  type More = Pick<ProofEvent, "severity" | "why" | "outside" | "tested" | "actor" | "notFilmed">;
 
   /** Steps, hints and snapshots wait until the last thing could be read. */
   async function say(kind: ProofEventKind, text: string, more: More = {}, actor?: string): Promise<void> {
@@ -320,6 +395,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
 
   /** Puts something on the timeline at a moment that has just been, with the picture of that moment. */
   async function mark(kind: ProofEventKind, text: string, { ms, pages, valuesOnly }: { ms: number; pages: number[]; valuesOnly?: boolean }, more: More = {}): Promise<void> {
+    if (over) return;
     last = Math.max(last ?? 0, ms);
     const order: number = said;
     said += 1;
@@ -328,7 +404,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const [taken, ...rest] = await Promise.all([shoot(reel.pageAt(about)), ...others.map((each) => shoot(reel.pageAt(each)))]);
     // A page that crashed or closed can't be pictured any more: the last picture before it is shown.
     const shot: string | undefined = taken?.name ?? (kind === "fail" ? [...spokenOf].reverse().find(({ event }) => event.shot && event.page === about)?.event.shot : undefined);
+    readings.push(...[...contexts.keys()].map((each) => session.read(each)));
     const missing: string[] = [];
+    if (screenshots && !taken && about !== undefined) missing.push("a picture of this moment");
     const html: string | undefined = capturesHtml(kind) ? await capture(reel.pageAt(about), htmlName(order), missing, taken?.png) : undefined;
     spokenOf.push({
       ms,
@@ -359,7 +437,25 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   function writeDown(): void {
-    parts.soFar(recordNow());
+    if (over) return;
+    tellKnown();
+    parts.soFar(written(recordNow()));
+  }
+
+  function secretsNow(): Secret[] {
+    return [...masks.secrets, ...(options.secrets ?? [])];
+  }
+
+  function tellKnown(): void {
+    parts.known([...secretsNow().map((each) => ({ ...each, kind: "hidden" as const })), ...session.secrets]);
+  }
+
+  /** The record as it may be read: without hidden values, and with addresses that give nothing away. */
+  function written(record: ProofRecord): ProofRecord {
+    const hidden = new Hidden(secretsNow());
+    const { carries, ...rest } = record;
+    const clean: ProofRecord = everyText(rest, (text) => addresses(hidden.text(text)));
+    return { ...clean, ...(carries && { carries: { ...carries, ...(hidden.left.size > 0 && { notHidden: [...hidden.left] }) } }) };
   }
 
   function remember(error: unknown): void {
@@ -367,7 +463,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   /** Something broke outside every check. */
-  function broke(error: unknown): Promise<void> {
+  function broke(error: unknown, outside: boolean = true): Promise<void> {
     remember(error);
     const why: Why = whyOf(error);
     const doing: string | undefined = isLimit(messageOf(error)) ? steps.doing() : undefined;
@@ -378,7 +474,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     return inTurn(async () => {
       // When it can't start, what broke must still be told.
       await startVideo().catch(() => undefined);
-      await mark("fail", why.sentence, { ms, pages: about === undefined ? [] : [about] }, { why, outside: true });
+      await mark("fail", why.sentence, { ms, pages: about === undefined ? [] : [about] }, { why, ...(outside && { outside: true as const }) });
     });
   }
 
@@ -401,9 +497,11 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     if (index !== reel.current(actor)) reel.use(index, true);
     problems.follow(actor, page);
     const waitForURL: Page["waitForURL"] = page.waitForURL.bind(page);
-    page.waitForURL = (url, urlOptions) => steps.wait(`the address to be ${String(url)}`, () => waitForURL(url, urlOptions));
+    page.waitForURL = (url, urlOptions) => following(() => steps.wait(`the address to be ${String(url)}`, () => asNamed("page.waitForURL", waitForURL(url, urlOptions))), { page });
+    followWaits(page);
     const redirected = new Map<string, string[]>();
     page.on("request", (request) => {
+      session.request(request);
       let main = false;
       try {
         main = request.isNavigationRequest() && request.frame() === page.mainFrame();
@@ -413,6 +511,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       if (!/^https?:/.test(request.url())) return;
       seen(actor, main || request.method() !== "GET");
       if (!main) return;
+      session.address(request.url());
       const chain: string[] = [];
       for (let from = request.redirectedFrom(); from; from = from.redirectedFrom()) chain.unshift(from.url());
       if (chain.length > 0) redirected.set(request.url(), chain);
@@ -421,6 +520,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       const redirects: string[] | undefined = redirected.get(url);
       redirected.delete(url);
       const now: number = Date.now();
+      session.address(url);
       visits.push({
         at: 0,
         takenAt: new Date(now).toISOString(),
@@ -444,10 +544,12 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   ): Promise<void> {
     if (!actors.includes(name)) {
       actors.push(name);
+      contexts.set(context, name);
+      await masks.onto(context);
       loaded.set(context, rememberLoaded(context));
       for (const page of context.pages()) follow(name, page, watched.film);
       context.on("page", (page) => follow(name, page, watched.film));
-      if (stopListening.length === 0) stopListening.push(listen(context, heard));
+      if (stopListening.length === 0) hear(context);
     }
     if (watched.shown) {
       shownActor = name;
@@ -470,16 +572,24 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     await tagging;
   }
 
+  function hear(to: Browser | BrowserContext): void {
+    if (stopListening.length === 0) stopListening.push(listen(to, heard));
+  }
+
   /** Every call of the flow, with the page it is for. */
   function heard(call: Parameters<Parameters<typeof listen>[1]>[0]): void {
     if ("route" in call) {
-      const from: string | undefined = call.route && addressOn(call.route, call.url);
+      const from: string | undefined = call.route && addressOn(call.route, call.url, addresses);
       noted({ name: `answered by the flow, not the app: ${from ?? "a request"}`, effect: "stand-in", standIn: true });
       return;
     }
     const index: number | undefined = reel.indexOf(call.page);
-    if (index === undefined || call.method === "close") return;
+    if (call.method === "close") return;
     const claim: Claim | undefined = steps.now();
+    if (index === undefined) {
+      if (claim) claim.strange = true;
+      return;
+    }
     if (claim && !claim.pages.includes(call.page)) claim.pages.push(call.page);
     reel.use(index, claim !== undefined || call.method === "expect" || isAct(call.method));
   }
@@ -488,30 +598,30 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     // What is checked is about to be judged, so it should be on film by then.
     const filming: Promise<void> = startVideo();
     filming.catch(() => undefined);
-    let failure: { error: unknown; soft: boolean } | undefined;
+    let failure: { error: unknown; soft: unknown[] } | undefined;
     let tested: string[] = [];
     try {
       const { soft, tested: found } = await judged(steps, claim, assertion);
       tested = found;
-      if (soft !== undefined) failure = { error: soft, soft: true };
+      if (soft !== undefined) failure = { error: soft[0], soft };
     } catch (error) {
       const named = error instanceof UnclearCheck ? errorAt(place, new Error(`${error.message}\n\nThe check: "${text}"`)) : error;
-      failure = { error: named, soft: false };
+      failure = { error: named, soft: [] };
     }
     // The evidence is of this moment. Time to read it comes after.
     const ms: number = Date.now();
-    const looked: number[] = claim.pages.flatMap((page) => reel.indexOf(page) ?? []);
+    const looked: number[] = [...new Set([...claim.pages, ...claim.own.flatMap((each) => each.page ?? [])].flatMap((page) => reel.indexOf(page) ?? []))];
     const about: number | undefined = reel.current();
-    const moment = { ms, pages: looked.length > 0 ? looked : about === undefined ? [] : [about], valuesOnly: looked.length === 0 };
+    const moment = { ms, pages: looked.length > 0 ? looked : about === undefined ? [] : [about], valuesOnly: looked.length === 0 && !claim.strange };
     if (looked.length > 0) reel.use(looked.at(-1)!, true);
     if (failure) tested = claim.own.flatMap((each) => (each.what ? [each.what] : []));
-    const more: More = { ...(severity !== undefined && { severity }), ...(tested.length > 0 && { tested: [...new Set(tested)] }) };
+    const more: More = { ...(severity !== undefined && { severity }), ...(tested.length > 0 && { tested: [...new Set(tested)] }), ...(claim.strange && { notFilmed: true as const }) };
     await filming;
     if (!failure) return mark("check", text, moment, more);
     const { error, soft } = failure;
-    remember(error);
+    for (const each of soft.length > 0 ? soft : [error]) remember(each);
     await mark("fail", text, moment, { ...more, why: whyOf(error) });
-    if (!soft) throw error;
+    if (soft.length === 0) throw error;
   }
 
   /** `proof.check`. Reading it opens a claim, so that assertions written as its argument count as its own. */
@@ -611,7 +721,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
 
   /** The calls nobody waited for, each as an error at its line. */
   async function forgotten(): Promise<Error[]> {
-    const missed = calls.filter((each) => !each.spoken.heard);
+    // One that a helper waits for, and nobody waits for the helper, has not ended yet.
+    const missed = calls.filter((each) => !each.spoken.heard || (!each.done && testInfo.errors.length === 0));
     const settled = Promise.allSettled(missed.map((each) => Promise.prototype.then.call(each.spoken)));
     await Promise.race([settled, sleep(forgottenWait, undefined, { ref: false })]);
     return missed.map(({ place, name }) => errorAt(place, new Error(`An "await" is missing before ${name}. The flow went on without it, so its place in the recording is not certain.`)));
@@ -623,7 +734,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const missed: Error[] = await forgotten();
     const thrown = testInfo.errors.filter((each) => !told.some((message) => plain(each.message ?? each.value ?? "").includes(message)));
     const [main] = thrown;
-    if (main) await broke(new Error(main.message ?? main.value ?? "It failed without a message."));
+    const inCheck: unknown = steps.neverCalled();
+    const isIt = (error: { message?: string; value?: string }): boolean => plain(error.message ?? "").includes(plain(messageOf(inCheck)));
+    if (main) await broke(new Error(main.message ?? main.value ?? "It failed without a message."), inCheck === undefined || !isIt(main));
+    else if (inCheck !== undefined && !told.includes(plain(messageOf(inCheck)))) await broke(inCheck, false);
     for (const each of missed) await broke(each);
     if (missed.length > 0) return missed[0];
     if (testInfo.errors.length > 0) return undefined;
@@ -648,6 +762,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     for (const stop of stopListening) stop();
     await Promise.allSettled(begun);
     await reel.stop();
+    await Promise.all([...readings, ...[...contexts.keys()].map((each) => session.read(each))]);
     for (const [index, clip] of reel.clips(secondsAt, filmName).entries()) if (clip.file) await parts.keep(filmName(index), "video/webm");
     writeDown();
   }
@@ -672,6 +787,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const events: ProofEvent[] = withActors(shown);
     const from: number | undefined = zeroNow() ?? spokenOf[0]?.ms;
     const clips = reel.clips(secondsAt, filmName);
+    const known: string[] = secretsNow().map((each) => each.value);
+    const notKnownNow: string[] = [...keptSignIns].flatMap(([name, isKnown]) => (isKnown(known) ? [] : [name]));
+    const withPassword = [...signedIn, ...[...masks.typedIn].flatMap((each) => contexts.get(each) ?? [])];
+    const open: string[] = [...session.heldBy].flatMap((each) => contexts.get(each) ?? []).filter((name) => !withPassword.includes(name));
     const cuts = reel.settled(secondsAt, shown, spokenOf.flatMap(({ ms, event }) => (event.page === undefined ? [] : [{ ms, page: event.page }])));
     return {
       shown,
@@ -686,6 +805,15 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       lane: [...lane],
       visits: visits.map((visit) => ({ ...visit, at: secondsAt(Date.parse(visit.takenAt)) })),
       ...(clips.length > 0 && { clips, cuts }),
+      carries: {
+        signedIn: [...new Set(withPassword)],
+        ...(notKnownNow.length > 0 && { keptSignIns: notKnownNow }),
+        ...(open.length > 0 && { sessions: open }),
+        masks: masks.names,
+        matched: [...masks.matched],
+        ...(safeParams.length > 0 && { safeParams }),
+        ...(session.notSearched.size > 0 && { notSearched: [...session.notSearched] }),
+      },
       ...(untagged.length > 0 && { untagged }),
       ...(notCovered.length > 0 && { notCovered: [...notCovered] }),
       ...(problems.list.length > 0 && { problems: problems.list.map((each) => ({ ...each, at: secondsAt(each.at) })) }),
@@ -697,9 +825,20 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     await tagged?.stop();
     untagged = [...(tagged?.refused ?? [])].map(([address, why]) => `${address}: ${why}`);
     endedAt = Date.now();
-    const record: ProofRecord = recordNow(shown);
+    const record: ProofRecord = written(recordNow(shown));
+    tellKnown();
     await parts.done(record);
+    over = true;
     return record;
+  }
+
+  async function drop(): Promise<void> {
+    over = true;
+    for (const stop of stopListening) stop();
+    await Promise.allSettled(begun);
+    await reel.stop();
+    await (await tagging)?.stop();
+    parts.drop();
   }
 
   const proof: Proof = {
@@ -718,5 +857,5 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     loadTook ??= milliseconds;
   }
 
-  return { proof, watch, startVideo, loadedIn, settle, hold, finish };
+  return { proof, watch, startVideo, loadedIn, guard: (context) => masks.onto(context), passwordsIn: (context) => masks.passwordsIn(context), startOver: () => void visits.splice(0), signedIn: (name, isKnown) => void (signedIn.add(name), isKnown && keptSignIns.set(name, isKnown)), hear, settle, hold, finish, drop };
 }

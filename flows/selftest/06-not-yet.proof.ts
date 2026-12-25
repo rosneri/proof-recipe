@@ -21,10 +21,10 @@ test("a half-typed name survives a reload", async ({ actors, proof }) => {
     await proof.check("The form is ready, with the name typed", async () => {
       await expect(ada.getByRole("heading", { name: "Profile" })).toBeVisible();
       expect(await ada.getByLabel("Display name").inputValue()).toBe("Ada Lov");
-    });
+    }, { severity: "major" });
 
     await proof.step("Reload the page", () => ada.reload());
-    await proof.check("The half-typed name is still there", expect(ada.getByLabel("Display name")).toHaveValue("Ada Lov", { timeout: 1_000 }));
+    await proof.check("The half-typed name is still there", expect(ada.getByLabel("Display name")).toHaveValue("Ada Lov", { timeout: 1_000 }), { severity: "minor" });
   } finally {
     await harbor.close();
   }

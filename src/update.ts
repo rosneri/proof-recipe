@@ -1,11 +1,16 @@
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
-import { filmsOf, writeWhole } from "./media.js";
+import { contentsText, isUnsafe } from "./contents.js";
+import { madeWith } from "./made.js";
+import { filmsOf, picturesOf, sizeOf, writeWhole } from "./media.js";
+import { broughtUp } from "./older.js";
 import { pageOf, readPlayer, type PlayerData } from "./player.js";
+import type { InlinedPicture } from "./pictures.js";
 import { withForks } from "./scenarios.js";
 import { headlinesOf, stampOf } from "./result.js";
 import { notesEnd, summaryOf } from "./summary.js";
-import type { ProvenFlow, RunStamp } from "./types.js";
+import { findShaped, placesOf, readable } from "./search.js";
+import type { Found, ProofRun, ProvenFlow, RunStamp } from "./types.js";
 
 /** Changes chosen proofs of a built player and leaves every other one as it was. */
 
@@ -129,9 +134,9 @@ function reforked(flows: ProvenFlow[]): ProvenFlow[] {
 
 const didNotRun = "From an earlier run. It did not run this time.";
 
-/** A proof that did not run, or was skipped, has nothing to put in the place of a recording. */
-function hasRecording(flow: ProvenFlow): boolean {
-  return filmsOf([flow]).length > 0 || flow.events.length > 0;
+/** A proof that did not run, or was skipped on its way, says nothing about the one that is there. */
+function ran(flow: ProvenFlow): boolean {
+  return flow.verdict !== "skipped" && flow.verdict !== "unrun";
 }
 
 function without<K extends keyof ProvenFlow>(flow: ProvenFlow, key: K): ProvenFlow {
@@ -153,7 +158,11 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
     if (gone.length === 0) throw new Error(`No proof is called "${asked}". There are: ${proofs.map((each) => nameOf(each.flow)).join("; ")}`);
     removed.push(...gone.map((each) => nameOf(each.flow)));
     dropped.push(...allFlows(gone));
-    proofs = proofs.filter((each) => !gone.includes(each));
+    const names: string[] = gone.map((each) => `“${nameOf(each.flow)}”`);
+    // A guess about a proof that is gone has been settled.
+    proofs = proofs
+      .filter((each) => !gone.includes(each))
+      .map((each) => (names.some((name) => each.flow.note?.includes(name)) ? { ...each, flow: without(each.flow, "note") } : each));
   }
 
   const baseStamp: RunStamp = stampOf(base.run);
@@ -185,7 +194,7 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
     const fresh: Proof = renamedProof(each, renamed, newStamp ?? baseStamp);
     const at: number = proofs.findIndex((old) => isSame(old.flow, each.flow));
     const before: Proof | undefined = proofs[at];
-    if (before && !hasRecording(each.flow) && hasRecording(before.flow)) {
+    if (before && !ran(each.flow) && ran(before.flow)) {
       ignored.push(nameOf(each.flow));
       proofs[at] = { ...before, flow: { ...before.flow, note: didNotRun } };
     } else if (before && Date.parse((before.flow.recorded ?? baseStamp).startedAt) > Date.parse((each.flow.recorded ?? newStamp ?? baseStamp).startedAt)) {
@@ -241,10 +250,11 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
 
   return {
     player: {
-      run: { ...header, ...(others !== undefined && { otherFailures: others }), flows },
+      run: { ...header, madeWith, ...(base.run.unfinished && { unfinished: base.run.unfinished }), ...(others !== undefined && { otherFailures: others }), flows },
       diagrams: placed.map((each) => each.diagram),
       pages: pick(base.pages, incoming?.pages ?? []),
       media: pick(base.media, incoming?.media ?? []),
+      pictures: pick(base.pictures, incoming?.pictures ?? []),
     },
     replaced,
     added,
@@ -268,6 +278,10 @@ export interface Update extends Pick<Merge, "replaced" | "added" | "removed" | "
   index: string;
   /** What the updated player comes to: "4 proved, 1 failed". */
   headline: string;
+  /** What the updated player carries, for whoever sends it. */
+  contents: string;
+  /** A secret of its run is in it. */
+  unsafe: boolean;
   /** Where the previous player and the files it alone used were moved. */
   backup: string;
   /** Proofs with no exported video in videos/, though the player's folder keeps them. */
@@ -285,7 +299,7 @@ export function playerFolder(path: string): string {
 
 /** Reads a player. A file name in it that leads out of its folder is refused: a player can come from anyone. */
 function readFrom(folder: string): PlayerData {
-  const player: PlayerData = readPlayer(readFileSync(join(folder, "index.html"), "utf8"));
+  const player: PlayerData = broughtUp(readPlayer(readFileSync(join(folder, "index.html"), "utf8")));
   for (const file of player.run.flows.flatMap(filesOf)) {
     if (typeof file !== "string" || file === "" || isAbsolute(file) || /^[a-z]+:/i.test(file) || normalize(file).split(/[\\/]/).includes("..")) {
       throw new Error(`The player in ${folder} names a file outside its folder: ${file}`);
@@ -349,7 +363,8 @@ function notesOf(summary: string): string {
   const marked: number = lines.indexOf(notesEnd);
   if (marked !== -1) {
     const about: number = lines.findIndex((line) => line.startsWith("Against "));
-    return lines.slice(about + 1, marked).join("\n").trim();
+    // What the tool itself says there is about the run before, and is said anew.
+    return lines.slice(about + 1, marked).filter((line) => !/^Kept from earlier runs: |^\d+ other tests? that (doesn't|don't) use proof failed/.test(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   }
   const start: number = lines.findIndex((line) => line.startsWith("Proved "));
   const end: number = lines.findIndex((line, at) => at > start && /^- \*\*.*(proved|failed)/.test(line));
@@ -360,7 +375,27 @@ function exportedName(file: string): string {
   return join("videos", basename(file));
 }
 
-/** Updates the player in `target` in place. What it replaces is moved to `replaced/`, not deleted. */
+/** What was taken out may be what must not be sent, so it goes beside the player's folder and out of git. */
+function backupFolder(folder: string): string {
+  const all = `${folder}.replaced`;
+  mkdirSync(all, { recursive: true });
+  if (!existsSync(join(all, ".gitignore"))) writeWhole(join(all, ".gitignore"), "*\n");
+  const stamp: string = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").replace(".", "-").replace("Z", "");
+  const backup: string = join(all, stamp);
+  mkdirSync(backup, { recursive: true });
+  return backup;
+}
+
+/** The pictures these proofs show that aren't in the page yet, from the folder beside it. */
+function missingPictures(folder: string, flows: ProvenFlow[], inside: InlinedPicture[]): InlinedPicture[] {
+  const known = new Set(inside.map((each) => each.file));
+  return picturesOf(flows).flatMap((file) => {
+    if (known.has(file) || !existsSync(join(folder, file))) return [];
+    return [{ file, data: `data:image/png;base64,${readFileSync(join(folder, file)).toString("base64")}` }];
+  });
+}
+
+/** Updates the player in `target` in place. What it replaces is moved out of its folder, not deleted. */
 export function updateProofs(target: string, options: UpdateOptions): Update {
   const folder: string = playerFolder(target);
   const source: string | undefined = options.from === undefined ? undefined : playerFolder(options.from);
@@ -373,14 +408,16 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
   const base: PlayerData = readFrom(folder);
   const merge: Merge = mergeProofs(base, source === undefined ? undefined : readFrom(source), remove, (file) => existsSync(join(folder, file)));
   const { replaced, added, removed, ignored, older } = merge;
-  const { run } = merge.player;
+  let { run } = merge.player;
   if (run.flows.length === 0) throw new Error("That would leave no proof in the player.");
 
   const { now, kept } = headlinesOf(run);
   const headline: string = kept === undefined ? now : `${now} (kept from earlier runs: ${kept})`;
   const index: string = join(folder, "index.html");
   const nothingNew: boolean = !replaced.length && !added.length && !removed.length;
-  if (nothingNew && !ignored.length) return { replaced, added, removed, ignored, older, index, headline, backup: "", unexported: [] };
+  if (nothingNew && !ignored.length) {
+    return { replaced, added, removed, ignored, older, index, headline, contents: contentsText(base.run), unsafe: isUnsafe(base.run), backup: "", unexported: [] };
+  }
 
   // First everything new, under names nothing has. Then the page, in one move. Only then does
   // what it no longer shows go, so an update that is cut off leaves a whole player.
@@ -392,15 +429,25 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
       if (file.endsWith(".webm")) copy(join(source, exportedName(from)), join(folder, exportedName(file)));
     }
   }
-  const stamp: string = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").replace(".", "-").replace("Z", "");
-  const backup: string = join(folder, "replaced", stamp);
-  mkdirSync(backup, { recursive: true });
+  const backup: string = backupFolder(folder);
   for (const file of ["index.html", "summary.md", "run.json"]) copy(join(folder, file), join(backup, file));
 
   const summaryPath: string = join(folder, "summary.md");
   const notes: string = existsSync(summaryPath) ? notesOf(readFileSync(summaryPath, "utf8")) : "";
+  const pictures: InlinedPicture[] = [...merge.player.pictures, ...(merge.player.media.length > 0 ? missingPictures(folder, run.flows, merge.player.pictures) : [])];
+  const whole: PlayerData = { ...merge.player, pictures };
+  const beside: number = sizeOf(folder, filmsOf(run.flows).filter((file) => !whole.media.some((each) => each.file === file)));
+  run = { ...run, bytes: pageOf({ ...whole, media: [] }).length + whole.media.reduce((total, each) => total + each.base64.length, 0) + beside };
   const summary: string = summaryOf(run);
-  writeWhole(index, pageOf(merge.player));
+  writeWhole(index, pageOf({ ...whole, run }));
+  // Saved pages that were made still are written that way beside the player too.
+  if (base.run.flows.some((flow) => flow.old)) {
+    for (const { file, html } of whole.pages) {
+      if (!existsSync(join(folder, file)) || readFileSync(join(folder, file), "utf8") === html) continue;
+      copy(join(folder, file), join(backup, file));
+      writeWhole(join(folder, file), html);
+    }
+  }
   writeWhole(summaryPath, notes ? summary.replace(notesEnd, () => `${notes}\n\n${notesEnd}`) : summary);
   writeWhole(join(folder, "run.json"), JSON.stringify(run, null, 2));
 
@@ -414,7 +461,26 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
   const unexported: string[] = existsSync(join(folder, "videos"))
     ? run.flows.filter((flow) => !flow.triedAgain && flow.video && !existsSync(join(folder, exportedName(flow.video)))).map(nameOf)
     : [];
-  return { replaced, added, removed, ignored, older, index, headline, backup, unexported };
+  return { replaced, added, removed, ignored, older, index, headline, contents: contentsText(run), unsafe: isUnsafe(run), backup, unexported };
+}
+
+/** Searches a player someone has. Its run is over, so only the shapes of tokens can be looked for. */
+export function lookedOver(path: string): ProofRun {
+  const folder: string = playerFolder(path);
+  const { run, pages } = readFrom(folder);
+  const htmlOf = new Map(pages.map(({ file, html }) => [file, html]));
+  const flows: ProvenFlow[] = run.flows.map((flow) => {
+    const saved = flow.events.flatMap((event) => (event.html === undefined ? [] : [{ text: readable(htmlOf.get(event.html) ?? textAt(join(folder, event.html))), where: `the page saved at ${event.at.toFixed(1)} s` }]));
+    const lookLike: Found[] = findShaped([...placesOf(flow), ...saved]);
+    const { lookLike: before = [], ...rest } = flow;
+    const called = lookLike.map((each) => (before.some((one) => one.name === each.name && one.harmless) ? { ...each, harmless: true as const } : each));
+    return { ...rest, searched: flow.searched ?? ("shapes" as const), ...(called.length > 0 && { lookLike: called }) };
+  });
+  return { ...run, bytes: run.bytes ?? statSync(join(folder, "index.html")).size, flows };
+}
+
+function textAt(path: string): string {
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
 
 export function describeUpdate(update: Update): string {
@@ -426,7 +492,8 @@ export function describeUpdate(update: Update): string {
     ...list("removed", update.removed),
     ...list("kept from an earlier run (it did not run this time)", update.ignored),
     ...list("left as it was (the player has a newer recording)", update.older),
-    ...(update.backup ? [`The previous player is in ${update.backup}.`] : []),
+    update.contents,
+    ...(update.backup ? [`The previous player is in ${update.backup}. Don't share that folder: it holds what was taken out.`] : []),
     ...(update.unexported.length ? [`No exported video yet (npm run export -- <folder> --flow <title>): ${update.unexported.join("; ")}`] : []),
     "",
   ].join("\n");

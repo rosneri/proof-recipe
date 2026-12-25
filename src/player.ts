@@ -1,5 +1,7 @@
 import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
+import { contentsOf, isUnsafe } from "./contents.js";
 import type { InlinedPage, InlinedVideo } from "./media.js";
+import type { InlinedPicture } from "./pictures.js";
 import { reelSource, reelStyle } from "./reel-view.js";
 import { headlinesOf, isKept, saidOf } from "./result.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
@@ -30,6 +32,9 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0 0 10px}
 .result pre{margin:6px 0 0;padding:10px 12px;border-radius:8px;background:var(--panel);font:12.5px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow-y:auto}
 .result ul{margin:4px 0 0;padding-inline-start:20px;font-size:14px}
 .tries{display:flex;gap:8px;flex-wrap:wrap}.tries button{min-height:32px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.unsafe{font-weight:600;margin:6px 0}
+.filenote{padding:0 max(4vw,16px)}.filenote p{margin:8px 0 0}
+.carries{margin-top:8px;font-size:13px;color:var(--mute)}.carries summary{cursor:pointer}.carries ul{margin:6px 0 0;padding-inline-start:20px}.carries li{overflow-wrap:anywhere}.carries .bad{color:var(--bad)}.carries .warn{color:var(--ink)}
 .earlier{margin-top:16px;padding-top:12px;border-top:1px dashed var(--line)}
 .flow{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:16px;align-items:start}
 @media(max-width:720px){.flow{grid-template-columns:minmax(0,1fr)}}
@@ -178,7 +183,11 @@ const diagrams = JSON.parse(document.getElementById("diagrams").textContent);
 const results = JSON.parse(document.getElementById("results").textContent);
 const came = new Map(run.flows.map((flow, index) => [flow, results[index].said]));
 const stamps = new Map(run.flows.map((flow, index) => [flow, results[index].stamp]));
-const pages = Object.fromEntries(JSON.parse(document.getElementById("pages").textContent).map((page) => [page.file, page.html]));
+const stored = JSON.parse(document.getElementById("stored").textContent);
+const pages = Object.fromEntries(JSON.parse(document.getElementById("pages").textContent).map((page) => [page.file, page.html.replace(/proof-stored:(\\d+);/g, (_, at) => stored[at])]));
+const pictures = JSON.parse(document.getElementById("pictures").textContent);
+/** A picture from inside this file, or, when it isn't here, from the folder beside it. */
+function inside(file) { return stored[pictures[file]] || file; }
 const media = Object.fromEntries(JSON.parse(document.getElementById("media").textContent).map((video) => [video.file, video.base64]));
 function source(file) {
   const data = media[file];
@@ -418,12 +427,12 @@ function flowSection(flow, number, inGroup, group) {
         node.append(text("span", event.kind, "k"), document.createTextNode(event.text));
         if (hasSeverity && event.kind === "check") node.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
         if (event.why && !event.outside) node.append(text("div", event.why.sentence));
-        if ((event.tested || []).length) node.append(text("div", "Tested: " + event.tested.join("; ") + (event.valuesOnly ? ". Values only, no page was looked at" : ""), "tested"));
+        if ((event.tested || []).length) node.append(text("div", "Tested: " + event.tested.join("; ") + (event.notFilmed ? ". It looked at a page the flow opened by itself, which was not filmed. Open it with actors.open(…) and it will be" : event.valuesOnly ? ". Values only, no page was looked at" : ""), "tested"));
         const where = labelOf(flow, event.page);
-        if (where && isCheck(event) && !event.valuesOnly) node.append(text("span", [where, ...(event.also || []).map((other) => labelOf(flow, other.page))].join(" and "), "pg"));
+        if (where && isCheck(event) && !event.valuesOnly && !event.notFilmed) node.append(text("span", [where, ...(event.also || []).map((other) => labelOf(flow, other.page))].join(" and "), "pg"));
         if (event.before) node.append(text("span", "before the recording", "pg"));
         if (event.html) node.append(text("span", "HTML", "pg"));
-        else if (event.missing) { const none = text("span", "HTML not kept", "pg"); none.title = event.missing.join("; "); node.append(none); }
+        else if (event.missing) { const none = text("span", event.missing.join() === "a picture of this moment" ? "No picture" : "HTML not kept", "pg"); none.title = event.missing.join("; "); node.append(none); }
         node.addEventListener("click", () => seek(event.at));
         node.dataset.at = event.at;
         evNodes.push(node);
@@ -491,7 +500,7 @@ function flowSection(flow, number, inGroup, group) {
       const button = text("button", label);
       button.type = "button";
       button.addEventListener("click", () => {
-        view.innerHTML = drawn[kind];
+        view.innerHTML = drawn[kind].replace(/href="(shots\\/[^"]+)"/g, (_, file) => 'href="' + inside(file) + '"');
         buttons.forEach((each) => each.setAttribute("aria-pressed", String(each === button)));
       });
       return button;
@@ -529,7 +538,7 @@ function flowSection(flow, number, inGroup, group) {
     overlay.hidden = !options.overlay;
     overlay.classList.toggle("empty", opening || !current);
     overlay.replaceChildren();
-    if (current && !opening) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text + (current.valuesOnly && video.clips.length ? " (compares values, so the page used last is shown)" : ""), "say"));
+    if (current && !opening) overlay.append(text("span", "", "sq " + current.kind), text("b", current.kind + sevText(current)), text("span", current.text + (current.notFilmed ? " (it looked at a page that was not filmed: open it with actors.open)" : current.valuesOnly && video.clips.length ? " (compares values, so the page used last is shown)" : ""), "say"));
     // The other pages this check looked at, as they were at that moment.
     const others = !opening && video.paused && current && current.also && time - current.at < 1.5 / 25 ? current : null;
     if (alsoOf !== others) {
@@ -537,7 +546,7 @@ function flowSection(flow, number, inGroup, group) {
       also.replaceChildren(...(others ? others.also : []).filter((other) => other.shot).map((other) => {
         const figure = document.createElement("figure");
         const picture = document.createElement("img");
-        picture.src = other.shot;
+        picture.src = inside(other.shot);
         picture.alt = "";
         picture.addEventListener("error", () => figure.remove());
         figure.append(text("figcaption", "Also looked at: " + (labelOf(flow, other.page) || "another page")), picture);
@@ -713,10 +722,10 @@ function flowSection(flow, number, inGroup, group) {
     if (event.shot) {
       const image = document.createElement("img");
       image.alt = "";
-      image.src = event.shot;
+      image.src = inside(event.shot);
       image.addEventListener("error", () => image.remove());
       tip.append(image);
-    }
+    } else if ((event.missing || []).length) tip.append(text("div", "Not kept: " + event.missing.join("; "), "has"));
     tip.style.left = Math.min(width - 130, Math.max(130, x)) + "px";
     tip.hidden = false;
   }
@@ -869,7 +878,7 @@ function column(flow, forksAt, pick) {
   const pictured = flow.events.filter((event) => event.shot).pop();
   if (pictured) {
     const shot = document.createElement("img");
-    shot.src = pictured.shot;
+    shot.src = inside(pictured.shot);
     shot.alt = "The page at: " + pictured.text;
     shot.loading = "lazy";
     shot.addEventListener("error", () => shot.remove());
@@ -896,7 +905,7 @@ function groupSection(item) {
   const section = document.createElement("section");
   section.id = "group-" + item.numbers[0];
   section.className = "group";
-  const proved = item.flows.filter((flow) => flow.verdict === "proved").length;
+  const proved = item.flows.filter((flow) => !flow.old && flow.verdict === "proved").length;
   const forksAt = item.flows[0].scenario.forksAt;
   section.append(text("h2", item.group));
   section.append(text("p", item.flows[0].project + " · " + proved + " of " + item.flows.length + " variations proved" + (forksAt === undefined ? "" : " · forks at step " + (forksAt + 1)), "mute"));
@@ -976,7 +985,7 @@ shown.forEach((item) => {
     proofs.push({ section: only, view: only, title: item.flow.title, flow: item.flow, stop: only.stop, start: only.start });
     return;
   }
-  const proved = item.flows.filter((flow) => flow.verdict === "proved").length;
+  const proved = item.flows.filter((flow) => !flow.old && flow.verdict === "proved").length;
   const link = text("a", item.group + ": " + proved + " of " + item.flows.length + " proved", toneOf(item.flows));
   link.href = "#group-" + item.numbers[0];
   verdicts.append(link);
@@ -1048,25 +1057,25 @@ else if (proofs[at] && came.get(proofs[at].flow).tone === "bad") {
 }
 `;
 
-/** Each flow's diagrams as SVG. `shots` maps a screenshot path to a data: URI; others load by path. */
-function diagramsOf(run: ProofRun, shots: Record<string, string>): { sequence: string; pages: string }[] {
+/** Each flow's diagrams as SVG. They name their pictures, and the page puts them in. */
+function diagramsOf(run: ProofRun): { sequence: string; pages: string }[] {
   return run.flows.map((flow) => {
     const lanes = pagesOf(flow);
     const images: Record<string, string> = {};
     for (const node of lanes.flatMap((lane) => lane.nodes)) {
-      if (node.shot) images[node.shot] = shots[node.shot] ?? node.shot;
+      if (node.shot) images[node.shot] = node.shot;
     }
     return { sequence: sequenceSvg(sequenceOf(flow)), pages: pagesSvg(lanes, images) };
   });
 }
 
-export function playerOf(
-  run: ProofRun,
-  videos: InlinedVideo[] = [],
-  pages: InlinedPage[] = [],
-  shots: Record<string, string> = {},
-): string {
-  return pageOf({ run, diagrams: diagramsOf(run, shots), pages, media: videos });
+/** The page of a run. What `inside` holds plays from the one file, and the rest from files beside it. */
+export function playerOf(run: ProofRun, inside: Partial<Pick<PlayerData, "media" | "pages" | "pictures">> = {}): string {
+  return pageOf(playerDataOf(run, inside));
+}
+
+export function playerDataOf(run: ProofRun, { media = [], pages = [], pictures = [] }: Partial<Pick<PlayerData, "media" | "pages" | "pictures">> = {}): PlayerData {
+  return { run, diagrams: diagramsOf(run), pages, media, pictures };
 }
 
 /** Everything a player page carries. `diagrams` is in the order of `run.flows`. */
@@ -1075,18 +1084,44 @@ export interface PlayerData {
   diagrams: { sequence: string; pages: string }[];
   pages: InlinedPage[];
   media: InlinedVideo[];
+  pictures: InlinedPicture[];
 }
+
+/** Things that stand in several places, kept once: the list of them, and what to write in each place. */
+class Once {
+  readonly all: string[] = [];
+  private readonly places = new Map<string, number>();
+
+  place(data: string): number {
+    const known: number | undefined = this.places.get(data);
+    if (known !== undefined) return known;
+    this.places.set(data, this.all.length);
+    return this.all.push(data) - 1;
+  }
+}
+
+/** A picture or font inside a saved page, long enough to be worth keeping once. */
+const heavy = /data:[\w/+.-]+;base64,[A-Za-z0-9+/=]{200,}/g;
+const stored = /proof-stored:(\d+);/g;
 
 /** Reads the data back out of a built player, so it can be edited without its run folder. */
 export function readPlayer(html: string): PlayerData {
-  function read<T>(id: string): T {
+  function read<T>(id: string, otherwise?: T): T {
     const open = `<script type="application/json" id="${id}">`;
     const start: number = html.indexOf(open);
     const end: number = html.indexOf("</script>", start);
+    if (start === -1 && otherwise !== undefined) return otherwise;
     if (start === -1 || end === -1) throw new Error(`Not a proof player: it has no "${id}" data.`);
     return JSON.parse(html.slice(start + open.length, end)) as T;
   }
-  return { run: read("run"), diagrams: read("diagrams"), pages: read("pages"), media: read("media") };
+  const kept: string[] = read<string[]>("stored", []);
+  return {
+    run: read("run"),
+    diagrams: read("diagrams"),
+    pages: read<InlinedPage[]>("pages").map(({ file, html: page }) => ({ file, html: page.replace(stored, (_, at: string) => kept[Number(at)] ?? "") })),
+    media: read("media"),
+    pictures: Object.entries(read<Record<string, number>>("pictures", {})).map(([file, at]) => ({ file, data: kept[at] ?? "" })),
+  };
 }
 
 /** Where, when and against which version a proof ran, when that isn't what the page's top says of all of them. */
@@ -1097,31 +1132,43 @@ function stampText(run: ProofRun, flow: ProvenFlow, always: boolean): string {
   return `${at.against} · ${at.baseUrl ? `${at.baseUrl} · ` : ""}${versionText(at)}${when}`;
 }
 
-export function pageOf({ run, diagrams, pages, media }: PlayerData): string {
+export function pageOf({ run, diagrams, pages, media, pictures }: PlayerData): string {
+  const once = new Once();
+  const shots = Object.fromEntries(pictures.map(({ file, data }) => [file, once.place(data)]));
+  const slim: InlinedPage[] = pages.map(({ file, html }) => ({ file, html: html.replace(heavy, (data) => `proof-stored:${once.place(data)};`) }));
+  const json = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
   const { now, kept } = headlinesOf(run);
   const headline: string = escaped(now);
   const others: number = run.otherFailures ?? 0;
   const versions: string[] = [...new Set(run.flows.map((flow) => (flow.recorded ?? run).commit))].map((commit) => (commit === notKnown ? "one not known" : commit));
   const results = run.flows.map((flow) => ({ said: saidOf(flow), stamp: stampText(run, flow, versions.length > 1) }));
 
+  const contents = contentsOf(run);
+  const unsafe: boolean = isUnsafe(run);
+  const list = (texts: string[], className: string): string => texts.map((each) => `<li class="${className}">${escaped(each)}</li>`).join("");
+
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${headline}</title>
 <style>${style}</style></head><body>
-<header><h1>${headline}</h1>${kept === undefined ? "" : `
-<p>Kept from earlier runs: ${escaped(kept)}</p>`}${run.unfinished ? `
-<p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}
+<header><h1>${headline}</h1>
 <p class="mute">${escaped(`${run.against} · ${run.baseUrl ? `${run.baseUrl} · ` : ""}${versionText(run)} · ${run.startedAt}`)}</p>${versions.length > 1 ? `
-<p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}${others > 0 ? `
-<p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}<nav class="verdicts" id="verdicts"></nav>
+<p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}
+<nav class="verdicts" id="verdicts"></nav>
 <button type="button" class="focustoggle" id="focustoggle" aria-pressed="false" title="Show one proof at a time (F)">Focused view</button></header>
-<div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what"><span id="focuswhat"></span> <span class="mute">· ${headline}</span></span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
+<div class="focusbar" id="focusbar"><button type="button" id="prevproof" title="Previous proof (↑)">◂ Previous</button><span class="what"><span id="focuswhat"></span> <span class="mute">· ${headline}</span>${unsafe ? ` <b class="bad">Not safe to send</b>` : ""}</span><button type="button" id="nextproof" title="Next proof (↓)">Next ▸</button><button type="button" id="exitfocus" title="Back to the full page (F or Esc)">Show all</button></div>
+<div class="filenote">${others > 0 ? `
+<p class="mute">${others} other ${others === 1 ? "test" : "tests"} of the same run failed. ${others === 1 ? "It doesn't" : "They don't"} use proof, so nothing of ${others === 1 ? "it" : "them"} is here.</p>` : ""}${run.unfinished ? `<p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}${kept === undefined ? "" : `<p>Kept from earlier runs: ${escaped(kept)}</p>`}${unsafe ? `
+<p class="bad unsafe">Not safe to send: a secret of the run is in this file.</p>` : ""}
+<details class="carries"${unsafe ? " open" : ""}><summary>What this file carries: ${escaped(contents.size)}${contents.warnings.length > 0 ? ` · ${contents.warnings.length} to look at` : ""}</summary><ul>${list(contents.bad, "bad")}${list(contents.warnings, "warn")}${list(contents.facts, "")}</ul></details></div>
 <main id="flows"></main>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="run">${inline(run)}</script>
-<script type="application/json" id="results">${JSON.stringify(results).replaceAll("<", "\\u003c")}</script>
-<script type="application/json" id="diagrams">${JSON.stringify(diagrams).replaceAll("<", "\\u003c")}</script>
-<script type="application/json" id="pages">${JSON.stringify(pages).replaceAll("<", "\\u003c")}</script>
+<script type="application/json" id="results">${json(results)}</script>
+<script type="application/json" id="diagrams">${json(diagrams)}</script>
+<script type="application/json" id="pages">${json(slim)}</script>
+<script type="application/json" id="pictures">${json(shots)}</script>
+<script type="application/json" id="stored">${json(once.all)}</script>
 <script type="application/json" id="media">${JSON.stringify(media)}</script>
 <script>{${script}
 }</script>

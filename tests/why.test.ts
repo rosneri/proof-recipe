@@ -43,6 +43,19 @@ describe("why something failed, in one sentence", () => {
     expect(hiddenDifference('"Ada"', '"Eve"')).toBeUndefined();
     expect(say('expect(received).toBe(expected) // Object.is equality\n\nExpected: "10 €"\nReceived: "10\u00a0€"')).toContain("there is a no-break space");
   });
+  it("says when too many elements fit, or a selector can't be read", () => {
+    const many = "strict mode violation: getByRole('button', { name: 'Pay' }) resolved to 2 elements:\n    1) <button>Pay</button>";
+    const said = "2 elements on the page fit the button “Pay”, and the test has to mean one of them.";
+    expect(say(`expect(locator).toBeVisible() failed\n\nLocator: getByRole('button', { name: 'Pay' })\nExpected: visible\nError: ${many}`)).toBe(said);
+    expect(say(`locator.click: Error: ${many}\n\nCall log:\n  - waiting for getByRole('button', { name: 'Pay' })`)).toBe(said);
+    expect(say('expect(locator).toBeVisible() failed\n\nLocator: div[[\nExpected: visible\nError: Unexpected token "" while parsing css selector "div[[". Did you mean to CSS.escape it?')).toBe("The browser can't read the selector div[[.");
+  });
+  it("puts plain comparisons in words, after the test's own", () => {
+    expect(say("The total\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 42\nReceived: 41")).toBe("The total: Expected the value to be 42. Saw 41.");
+    expect(say("expect(received).toBeTruthy()\n\nReceived: 0")).toBe("Expected the value to be something true. Saw 0.");
+    expect(say("expect(received).toContain(expected) // indexOf\n\nExpected value: 3\nReceived array: [1, 2]")).toBe("Expected the value to contain 3. Saw [1, 2].");
+    expect(say("expect(response).toBeOK() failed\n\nCall log:\n  - → GET http://a.test/z\n  - ← 500 Internal Server Error\n")).toBe("Expected the answer to be a success. It was 500 Internal Server Error.");
+  });
   it("leaves an unusual locator as it is written", () => {
     expect(thingOf("getByRole('row').filter({ hasText: 'Ada' })")).toBe("getByRole('row').filter({ hasText: 'Ada' })");
     expect(thingOf("getByLabel('E-mail')")).toBe("the field “E-mail”");

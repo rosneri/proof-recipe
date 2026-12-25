@@ -1,10 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { crc32 } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { cropped, pngSize } from "../src/crop";
 
-const shots: string = new URL("../examples/selftest/shots/", import.meta.url).pathname;
-const png: Buffer = readFileSync(shots + readdirSync(shots).sort()[0]);
+const png: Buffer = readFileSync(new URL("./a-page.png", import.meta.url));
 
 describe("cutting a piece out of a picture", () => {
   it("gives the asked size, and the same piece however it is cut", () => {

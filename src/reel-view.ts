@@ -52,6 +52,12 @@ function reelOf(flow, source, frame) {
     video.addEventListener("loadedmetadata", () => { say("loadedmetadata"); if (old) say("durationchange"); if (index === shown) place(index); });
     video.addEventListener("seeked", () => { if (index === shown) say("seeked"); });
     video.addEventListener("timeupdate", () => { if (index === shown) step(); });
+    video.addEventListener("error", () => {
+      views[index] = null;
+      video.hidden = true;
+      clips[index] = { ...clips[index], missing: video.src.startsWith("blob:") ? "This browser could not play it." : "It should be beside this page, in " + clips[index].file + ". Ask for the whole folder." };
+      if (index === shown) { shown = -1; settle(); say("loadedmetadata"); }
+    });
     // A page that has to fetch the recording first gives a promise.
     Promise.resolve(source(clips[index].file)).then((from) => { video.src = from; });
   }
@@ -86,7 +92,7 @@ function reelOf(flow, source, frame) {
     shown = index;
     const clip = clips[index];
     none.hidden = Boolean(views[index]);
-    none.textContent = views[index] ? "" : clip ? "There is no recording of this page. " + (clip.missing || "") : flow.actors && flow.actors.length ? "There is no recording." : "No page was opened, so there is nothing to see. The checks are on the timeline.";
+    none.textContent = views[index] ? "" : clip ? (clip.file ? "The recording can't be shown. " : "There is no recording of this page. ") + (clip.missing || "") : flow.actors && flow.actors.length ? "There is no recording." : "No page was opened, so there is nothing to see. The checks are on the timeline.";
     if (views[index]) { views[index].hidden = false; load(index); }
     say("switch");
     return true;

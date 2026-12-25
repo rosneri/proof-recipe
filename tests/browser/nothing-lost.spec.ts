@@ -27,7 +27,9 @@ test("a run that is killed leaves a player with what had ended", async ({ page }
   expect(run?.flows.map((flow) => [flow.title, flow.verdict])).toEqual([["first", "proved"]]);
   await page.goto(pathToFileURL(join(folder!, "index.html")).href);
   await page.locator("#exitfocus").click();
-  await expect(page.locator("header")).toContainText("This run has not finished: 1 of 2 tests had ended when this was written.");
+  const about = page.locator(".filenote");
+  await expect(about).toContainText("This run has not finished: 1 of 2 tests had ended when this was written.");
+  await expect(about).toContainText("Not searched for secrets, because the run had not finished.");
   await expect.poll(() => page.locator(".reel").evaluate((reel) => (reel as unknown as { videoWidth: number }).videoWidth)).toBeGreaterThan(0);
 });
 

@@ -34,7 +34,7 @@ npx playwright install chromium   # or set PROOF_CHROMIUM to a browser you alrea
 npm run selftest                  # proves Harbor, a small app it ships with: no app of yours needed
 ```
 
-Open the `index.html` that `selftest` prints under `out/`, or look at the committed result first: [`examples/selftest/index.html`](examples/selftest/index.html) (download it with its `shots/` and `snaps/` folders and open it in a browser). The self-test is a worked example of a real project: it starts Harbor, a small crew app (sign-in, a profile page, a crew list for admins), and proves five things about it, including a wrong password, a name that is too long, an admin seeing a member's change and a phone. It also shows how a known failure and a skipped proof look. To prove one of your own flows:
+Open the `index.html` that `selftest` prints under `out/`, or look at the committed result first: [`examples/selftest/index.html`](examples/selftest/index.html) (download that one file and open it in a browser). The self-test is a worked example of a real project: it starts Harbor, a small crew app (sign-in, a profile page, a crew list for admins), and proves five things about it, including a wrong password, a name that is too long, an admin seeing a member's change and a phone. It also shows how a known failure and a skipped proof look. To prove one of your own flows:
 
 ```sh
 npm run prove -- member-updates-their-name --against staging
@@ -71,7 +71,9 @@ under [Setup](#setup). Inside this repo, import from `../../src/proof` instead.
   Skipped, never started and known failures are said as such, never counted as proved.
 - **Failures say why.** Marked at their moment, in their step, in one plain sentence, with what the
   app itself did wrong beside it.
-- **One portable file.** `index.html` carries the videos inside. Send it, attach it, open it from disk.
+- **One portable file.** `index.html` carries the videos, pictures and saved pages inside. Send it, attach it, open it from disk.
+- **Safe to send.** One `mask` setting hides a thing everywhere. Every player says what it carries, is
+  searched for the run's own secrets before you share it, and fails the run when one is found.
 - **The right page.** Every person and every window is filmed. The video follows whoever acts, and a
   check is shown over the page it looked at.
 - **Which version.** The player says which commit of your app was proved, and how that is known.
@@ -89,7 +91,7 @@ A run writes:
 
 ```
 out/20260103-0905-staging/
-  index.html     the player: one portable file with the videos (base64), timeline and lane inside
+  index.html     the player: one portable file with the videos, pictures, saved pages, timeline and lane inside
   summary.md     the result first, then what is not proved and why, then every proof with what held; diagrams as Mermaid
   run.json       the run's data, for tools: every step, hint and check with its time and screenshot, and every page visited
   shots/         a PNG of the page in use per step, hint and check
@@ -99,7 +101,7 @@ out/20260103-0905-staging/
 
 `index.html` plays on its own: send it, attach it, open it from disk. When a run has more than 150 MB of
 recordings they stay beside it, and the run says so: share the whole folder then. `PROOF_INLINE=0`
-always keeps the recordings and HTML captures beside it.
+always keeps the recordings and HTML captures beside it. `shots/` and `snaps/` hold the same pictures and pages as files, for tools.
 
 While a run is going, `index.html` is already there with the proofs that have ended, marked as not
 finished. If the run is killed, that is what you keep.
@@ -113,7 +115,7 @@ finished. If the run is killed, that is what you keep.
 2. **Holds make the video readable.** Each call waits until the previous one has been on screen
    500 ms (`PROOF_MIN_HOLD`), and the end holds 2 s. Clicks between calls run at full speed.
 3. **Every page is filmed.** `actors.open("member")` opens its own browser context with everything your
-   config's `use` says and the saved sign-in from the setup project. Each of its pages and windows has
+   config's `use` says and that person's [sign-in](#signed-in-people). Each of its pages and windows has
    its own recording, and so has Playwright's own `page`. The video begins with the first actor
    opened (or `test.use({ shown })`) and then switches to whoever acts. A check shows the page it
    looked at, and the picture of the other one when it looked at two; a check that compares only
@@ -122,7 +124,7 @@ finished. If the run is killed, that is what you keep.
    to read it comes after. Both are within a tenth of a second of that moment (measured on pages that
    show a clock; a window that is still opening can take a quarter of a second).
 5. **The video starts on a drawn page.** An actor's recording starts after their first
-   `goto` has loaded and drawn, so sign-in setup and the first load are not in it. A first load that
+   `goto` has loaded and drawn, so signing in and the first load are not in it. A first load that
    fails is recorded and the proof fails as before. A load of 5 s or more is named on the opening
    card. Every event is stamped in seconds from that start; what was said before it sits at 0 and says so. For a proof about the load itself, set
    `test.use({ videoFrom: "opened" })`. This needs Playwright 1.59 or later.
@@ -144,7 +146,8 @@ finished. If the run is killed, that is what you keep.
    exports `standIn = true`, and the player says that too.
 9. **The version is the app's, not this folder's.** Say it with `--commit` (or `PROOF_COMMIT`), or
    where the app's folder is with `--app` (or `PROOF_APP`). Otherwise, for an app on this machine, it
-   is the commit of the folder the app runs in, with a note when that had uncommitted changes. When
+   is the commit of the folder the app runs in, with a note when that had uncommitted changes, or when the
+   app was started before that commit was there. When
    none of these works the player says "not known".
 
 ## Use it as a package
@@ -181,8 +184,8 @@ npm test                             # unit tests of the run data, placement and
 
 Then:
 
-1. **Sign-in.** Edit `flows/setup/sign-in.setup.ts` for your sign-in page and list your roles in
-   `signedIn` in `proof.config.ts`. Credentials come from the environment
+1. **Sign-in.** Edit `flows/people.ts` for your sign-in page and roles ([how it works](#signed-in-people)).
+   Credentials come from the environment
    (`PROOF_MEMBER_EMAIL`, `PROOF_MEMBER_PASSWORD`, …), never the repo. Use test accounts.
 2. **Deployments.** In `scripts/prove.ts`, `deployments` maps a name to an address (`local`
    reads `PROOF_BASE_URL`/`PORT`, `staging` reads `PROOF_STAGING_URL`). Never prove against
@@ -329,6 +332,75 @@ and says so; one that ran and failed replaces the old proof. An update that fail
 `--remove` takes a proof's title, flow file name, variation or `flow/variation`. With the package,
 set `PROOF_INTO` (or the reporter's `into` option), or call `updateProofs` from `proof-recipe`.
 
+A player made before 1.0.0 is marked "Made before honest results": its green didn't have to mean what it
+means now, so its proofs are counted apart until you record them again. Updating it also cleans its
+saved pages. The player as it was is kept in `<player>.replaced/` beside it, which has its own
+`.gitignore`; delete it when you don't need it.
+
+## What a player carries
+
+A player has recordings, pictures and pages of a signed-in app in it. So each one says what it
+carries, on its first screen, in `summary.md` and in the terminal: its size, who was signed in, what was
+masked, what could not be read, and whether a secret was found.
+
+**Hide it.** One setting covers the recording, the pictures, the saved pages, the video and every text:
+
+```ts
+test.use({ mask: [
+  "[data-secret]",                                    // an element, and its text wherever else it appears
+  { selector: "#recovery-code", name: "recovery code" },  // named in the contents list
+  { value: process.env.API_KEY!, name: "API key" },   // a value, wherever it is shown
+] });
+```
+
+Of an element with several texts in it, only those with a digit or an @ are covered elsewhere on the page: a
+masked card has ordinary headings too. What is typed into a password field is always hidden. The mask is on before the first frame is
+kept, and changes only how the page looks: a hidden field can still be filled. A selector that is written
+wrong stops the proof, one that matched nothing is reported, and a value too short or too common to
+hide in texts is listed by name. The words drawn inside a picture, a video or a canvas can't be hidden by
+value, nor can text that a style sheet writes by itself or that is in a closed shadow root of the page's HTML:
+mask the element around it.
+
+**Addresses.** Tokens and the values of parameters are left out of every address the tool writes. To keep
+some, name them: `test.use({ safeParams: ["id", "tab"] })`.
+
+**It is searched.** Before the run ends, everything written is searched for the run's own passwords,
+cookies, tokens and masked values, as they are and encoded. When one is found the player says
+"Not safe to send" with the place, and the command fails, also when every check held. Things that only look like
+a secret are listed as a warning. If a found one is harmless, say so by the name it was given:
+`npm run prove -- <flow> --harmless 'cookie "theme"'` (or `PROOF_HARMLESS`). The player then says that you did.
+That word is about the proofs of that run only.
+To look at a player you already have: `npm run search -- path/to/player`.
+
+Passwords and keys in the environment (`MEMBER_PASSWORD`, `API_KEY`) are searched for too, also when a kept
+sign-in was used and nobody typed them. When none of them is the one it was made with, the player says whose
+password it could not search for.
+A run that was cut off says that it was not searched.
+
+Pictures and recordings can't be searched, only masked. Playwright's own output (its reports, traces and
+`test-results/`) isn't touched by any of this: don't send those.
+
+## Signed-in people
+
+`signedIn` in `proof.config.ts` says how each person signs in; `flows/people.ts` has the example:
+
+```ts
+signedIn: {
+  member: {
+    account: process.env.PROOF_MEMBER_EMAIL,
+    async signIn(page) { await page.goto("/sign-in"); /* … */ await page.waitForURL("**/home"); },
+  },
+}
+```
+
+`actors.open("member")` then starts signed in. Signing in happens on a page that isn't filmed, and what it
+leaves in the browser is kept in `.auth/` for an hour (`freshFor`), per address and account, so another
+deployment or another account never gets the wrong one. When the app sends a person to its sign-in page
+anyway, the tool signs in once more. Each act of a sign-in may take 10 seconds, loading a page 20, and one that fails is given as the
+reason, with the page it was left on. `.auth/` is readable only by you and has its own `.gitignore`. A path to a
+storage state you saved yourself works too; the proof stops with the reason when it is for another
+address or has run out.
+
 ## Exporting a proof as a video
 
 For a place that takes a video but not a page (Slack, a ticket, a slide), export each flow as one
@@ -353,8 +425,8 @@ It needs no ffmpeg. Chromium opens an export layout of the flow, seeks the recor
 a time and screenshots it, and WebCodecs in the same browser encodes VP9, which `src/webm.ts`
 writes as a seekable WebM. Pages film separate parts at once (one per core, up to four), so a
 flow takes about its own length to export on four cores. The output is WebM only: it plays in
-Chrome, Firefox, Edge, Slack and GitHub; convert it if you need MP4 for Safari or PowerPoint. Only
-the shown actor's recording is exported.
+Chrome, Firefox, Edge, Slack and GitHub; convert it if you need MP4 for Safari or PowerPoint. The
+video follows whoever acts, as the player does.
 
 ## The page as HTML
 
@@ -367,8 +439,8 @@ await proof.snapshot("Cart before paying");
 
 and choose which other moments are captured with `test.use({ htmlMoments })`: `"fails"` (the
 failing check, the default), `"checks"` (every check and the failure), `"all"` (every step, hint
-and check) or `false` (only `proof.snapshot`). `test.use({ htmlMask: ["[data-secret]"] })`
-blanks what must not be stored; password fields are always written as dots.
+and check) or `false` (only `proof.snapshot`). What you [mask](#what-a-player-carries)
+is blank here too, and password fields always are.
 
 Saving a page never touches the app: it sends no request, opens no link and does not scroll. It
 takes what the page shows, from what the browser has already loaded. What isn't on screen is left
@@ -426,7 +498,7 @@ variations("a member pays for the Pro plan", {
   variation so the fork lands where it really is.
 - The player shows the claim once, with a tab per variation and a **Compare all** view: one
   column per variation with its title, its steps lined up, the shared ones greyed, the
-  fork marked, and the last screenshot (shown when `shots/` sits beside `index.html`).
+  fork marked, and the last screenshot.
   Opening a variation starts on a card, not the video: the claim and its description, the variation's title and description, and the
   checks about to play. Play, or jump to a mark, to see the recording.
   `summary.md` puts the variations under their claim: `2 of 3 variations proved, forking at step 3`,
@@ -451,7 +523,7 @@ variations("a member pays for the Pro plan", {
 
 ## Delivering the proof
 
-Publish or attach `index.html`: it carries the recordings inside and plays from blob URLs, so it
+Read "What this file carries" first. Then publish or attach `index.html`: it carries the recordings inside and plays from blob URLs, so it
 works on any static host, in a PR or CI artifact, as an email attachment or opened from disk. The reply about it is written from `summary.md`, never from memory of the run.
 
 ## Gotchas
@@ -483,6 +555,10 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/player.ts` | The self-contained HTML player |
 | `src/export.ts`, `src/webm.ts` | The video export: export layout, frame stepping, WebCodecs, WebM muxer |
 | `src/capture.ts`, `src/loaded.ts`, `src/crop.ts` | The page as one HTML file, from what the browser already loaded, with photos for what HTML can't hold |
+| `src/masking.ts`, `src/hidden.ts`, `src/address.ts` | Hide what is masked on the page and in every text, and what an address carries |
+| `src/session.ts`, `src/search.ts`, `src/contents.ts`, `src/sealed.ts` | Know the run's own secrets, search everything written for them, and say what a player carries |
+| `src/sign-in.ts` | Signs people in, and keeps that per address and account |
+| `src/pictures.ts`, `src/older.ts` | Pictures small enough to travel inside the page, and players made by earlier versions |
 | `src/tag.ts` | Tags the app's requests for the server lane, without routing them |
 | `src/watch.ts`, `src/assertion.ts`, `src/spoken.ts` | See what a check tested, decide whether it held, and catch a forgotten `await` |
 | `src/result.ts`, `src/why.ts`, `src/tests.ts`, `src/problems.ts` | What a proof comes to, why in one sentence, which tests are proofs, and what the app did wrong meanwhile |
@@ -493,7 +569,10 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
 | `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |
 | `scripts/export.ts` | `npm run export`: exports a run folder's flows as videos |
-| `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (Harbor, a small app it starts itself: no app of yours needed) |
+| `scripts/search.ts` | `npm run search`: what a player you already have carries |
+| `scripts/check-player.ts`, `scripts/check-features.ts`, `scripts/planted.ts` | Use the self-test's player as a reader does, and check that those checks catch ten planted faults |
+| `scripts/stage.ts`, `scripts/try-package.ts` | What is published, and one proof made with it in an empty folder |
+| `flows/` | `people.ts` (who signs in, and how), `web` (your flows), `selftest` (Harbor, a small app it starts itself: no app of yours needed) |
 | `examples/` | Trail sources (HTTP, stand-in), a server-side sketch, and `selftest/`: the self-test's player, committed |
 | `skills/` | Claude Code skill that installs and integrates proof-recipe into an existing project |
 | `tests/` | Vitest unit tests (including that the skill's commands and paths exist), and `tests/browser/`: what only a real browser can show |
@@ -505,7 +584,8 @@ npm install
 npm run typecheck
 npm test                 # unit tests (vitest)
 npm run test:browser     # the recorder against small local sites, in a real browser
-npm run selftest         # end to end, no app needed
+npm run selftest         # end to end, no app needed; then its player is used in a browser
+npm run planted          # breaks the player in ten ways, and checks that each is noticed
 npm run example          # refresh examples/selftest/ (commit what it changes)
 ```
 
@@ -519,7 +599,7 @@ and each flow is a scenario about it. Extend a scenario, or add one, in Harbor's
 | --- | --- | --- |
 | `01-sign-in` | A member gets a wrong password, then signs in through two redirects | Held steps, hints, check severities, `track` (read and write), `note`, `snapshot` (WebGL canvas, iframe), page map redirects, server lane |
 | `02-name-update` | Three variations of changing a display name, one refused by the server | `variations()` with descriptions, the fork, tabs and compare view, the explanation card |
-| `03-profile-page-kept` | The profile page is kept as HTML at each check | `htmlMoments`, `htmlMask`, fields, details, frames, shadow roots |
+| `03-profile-page-kept` | The profile page is kept as HTML at each check | `htmlMoments`, `mask`, fields, details, frames, shadow roots |
 | `04-crew-sees-the-new-name` | A member renames herself, then an admin finds the new name | Two actors, steps named for who acts, in-app route change, a failed `track` that does not fail the proof |
 | `05-on-a-phone` | The same change on a phone | Phone viewport and recording, tap |
 | `06-not-yet` | A draft Harbor loses on reload, and dues it can't take yet | A known failure and a skipped proof with their reasons, a step with its work inside, a check of several assertions, `notCovered` |
@@ -529,8 +609,9 @@ running anything. When you change the self-test, the recorder or the player (`fl
 `src/`, `proof.config.ts`, `scripts/check-player.ts`), run `npm run example` and commit what it
 changes. A recording is never byte-identical, so it rewrites the player only when what the
 self-test *proved* changed (compared by `fingerprint.json`); a rerun with nothing changed leaves
-git clean. `npm test` fails if `inputs.json` shows the example is behind those sources. Pushes to
-`main` are typechecked, tested, built, and published to the `release` branch when `package.json` has a new version.
+git clean. `npm test` fails if `inputs.json` shows the example is behind those sources. Every pull request is typechecked, tested, taken through the self-test and the planted faults, and its
+package makes one proof in an empty folder. A push to `main` does the last of these again, and publishes to the
+`release` branch, with a tag, when `package.json` has a new version.
 
 ## License
 
