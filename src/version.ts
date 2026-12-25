@@ -1,3 +1,4 @@
+import type { RunStamp } from "./types.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 
@@ -135,4 +136,9 @@ export function shortVersionText({ commit, commitNote }: Version): string {
 /** "commit a1b2c3d (from the app's folder)" or "commit not known". */
 export function versionText({ commit, commitNote }: Version): string {
   return `commit ${commit}${commitNote ? ` (${commitNote})` : ""}`;
+}
+
+/** "staging · https://… · commit a1b2c3d". */
+export function whereText(at: RunStamp, version: string = versionText(at)): string {
+  return `${at.against} · ${at.baseUrl ? `${at.baseUrl} · ` : ""}${version}`;
 }

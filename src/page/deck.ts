@@ -1,14 +1,13 @@
 /**
  * Plays a proof by the clock a viewer watches by: the recording at real speed, standing still at
- * each check. With a hold turned off it is passed over, so every moment keeps its time.
+ * each check and click. With a hold turned off it is passed over, so every moment keeps its time.
  * Plain JavaScript, run by the page.
  */
 export const deckSource: string = String.raw`
 function deckOf(reel, holds, skips) {
   const deck = new EventTarget();
-  const starts = [];
-  let total = 0;
-  holds.forEach((hold) => { starts.push(hold.at + total); total += hold.for; });
+  const starts = holds.map((hold) => hold.seen);
+  const total = holds.reduce((sum, hold) => sum + hold.for, 0);
   const before = (index) => (index < holds.length ? starts[index] - holds[index].at : total);
   let position = 0, playing = false, rate = 1, wall = 0, held = -1, next = 0;
   const say = (kind) => deck.dispatchEvent(new Event(kind));
@@ -72,7 +71,8 @@ function deckOf(reel, holds, skips) {
     length: { get: length },
     paused: { get: () => !playing },
     ended: { get: () => !playing && position >= length() - 0.005 },
-    holding: { get: () => playing && held >= 0 },
+    /** The hold it stands in while playing, if any. */
+    holding: { get: () => (playing && held >= 0 ? holds[held] : null) },
     rate: { get: () => rate, set: (value) => { rate = value; reel.playbackRate = value; } },
   });
   /** When a moment of the recording is seen. */

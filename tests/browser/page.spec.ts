@@ -126,7 +126,7 @@ test("it fits a phone, and everything to press has room for a finger and a name"
   await expect(current(page).getByRole("button", { name: /Play/ }).first()).toBeInViewport();
   for (const name of [undefined, claim]) {
     if (name) {
-      await page.getByRole("button", { name: /All proofs|7 proved/ }).first().tap();
+      await page.locator("#topbar .all").tap();
       await page.locator("dialog").getByRole("button", { name }).first().tap();
     }
     const found = await page.evaluate(() => {

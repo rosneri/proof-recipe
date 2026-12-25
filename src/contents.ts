@@ -49,6 +49,16 @@ function told(flows: ProvenFlow[], of: (flow: ProvenFlow) => Found[] | undefined
   return [...seen.values()].map(({ flow, found, more }) => `${places(flow, found)}${more > 0 ? `, and in ${many(more, "other proof")}` : ""}.`);
 }
 
+/** The masks that hid something, each with where when that isn't in every proof. */
+function masked(flows: ProvenFlow[], hid: string[]): string {
+  const recorded: ProvenFlow[] = flows.filter((flow) => !flow.triedAgain && flow.events.length > 0);
+  const told: string[] = hid.map((name) => {
+    const count: number = recorded.filter((flow) => flow.carries?.matched?.includes(name)).length;
+    return count === recorded.length || count === 0 ? name : `${name} (in ${count} of ${recorded.length} proofs)`;
+  });
+  return `Masked: ${names(told)}.`;
+}
+
 /** Whether a known secret is in the player that nobody has called harmless. */
 export function isUnsafe(run: Pick<ProofRun, "flows">): boolean {
   return run.flows.some((flow) => (flow.found ?? []).some((each) => !each.harmless));
@@ -100,7 +110,7 @@ export function contentsOf(run: ProofRun): Contents {
       signedIn.length > 0 ? `Signed in: ${names(signedIn)}.` : sessions.length > 0 ? `The browser held a session, which may be a sign-in: ${names(sessions)}.` : silent.length === 0 ? "Nobody was signed in." : "Who was signed in is not known.",
       ...(signedIn.length > 0 && silent.length > 0 ? [`For ${many(silent.length, "proof")} made before 1.0.0 it is not known who was signed in.`] : []),
       ...(keptIn.length > 0 ? [`A kept sign-in was used, so its password was not known, and not searched for: ${names(keptIn)}.`] : []),
-      ...(masks.length > unused.length ? [`Masked: ${names(masks.filter((name) => matched.has(name)))}.`] : []),
+      ...(masks.length > unused.length ? [masked(flows, masks.filter((name) => matched.has(name)))] : []),
       ...(safe.length > 0 ? [`Address parameters shown with their values: ${names(safe)}.`] : []),
       ...(bad.length > 0 ? [] : [looked]),
       ...(notSearched.length > 0 ? [`Not searched for, because they don't look like a sign-in: ${names(notSearched)}.`] : []),

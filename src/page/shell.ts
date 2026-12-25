@@ -58,8 +58,9 @@ spread.id = "spread";
 const help = action("?", "icon", () => showKeys());
 help.title = "All keys (?)";
 help.setAttribute("aria-label", "All keys");
-listButton.append(text("span", "☰", "burger"), text("span", items.length === 1 ? "This proof" : "All proofs", "long"), text("b", about.headline, about.tone === "good" && items.some(troubled) ? "" : about.tone));
+listButton.append(text("span", "☰", "burger"), text("span", items.length === 1 ? "This proof" : "All proofs", "long"), text("b", about.headline, "long " + about.tone), text("b", about.short, "brief " + about.tone));
 listButton.setAttribute("aria-haspopup", "dialog");
+listButton.title = about.headline;
 bar.append(listButton, box("gap"), goBack, place, goOn, spread, help);
 if (items.length < 2) [goBack, place, goOn].forEach((each) => { each.hidden = true; });
 bar.hidden = false;
@@ -73,7 +74,7 @@ function rowOf(item, index, chosen, here) {
     const flow = flows[0];
     button.append(sub || !item.entries ? resultSign(flow) : text("span", { bad: "✕", good: "✓", none: "–" }[toneOf(flows)], "sign " + toneOf(flows)));
     const checks = checksOf(flow).length;
-    button.append(text("span", sub ? entry.name : item.name, "name"), text("span", item.entries && !sub ? provedOf(flows) + " of " + flows.length + " proved" : came(flow).tone === "good" ? (checks ? many(checks, "check") : "") : came(flow).label, "mute"));
+    button.append(text("span", sub ? entry.name : item.name, "name"), text("span", item.entries && !sub ? provedOf(flows) + " of " + flows.length + " proved" : (came(flow).tone === "good" ? (checks ? many(checks, "check") : "") : came(flow).label) + (told.get(flow).kept ? " · earlier run" : ""), "mute"));
     if ((sub || !item.entries) && came(flow).tone !== "good" && flow.error) button.append(text("span", flow.error, "why"));
     if (here && index === at && (!sub || entry === item.now)) button.setAttribute("aria-current", "true");
     return button;
@@ -133,13 +134,10 @@ function showKeys() {
 // ---- One proof at a time, or all on one page ----
 function build(item) {
   if (item.view) return item.view;
-  // One built above what someone is reading must not move it.
-  const reading = focus ? undefined : items[readNow()].shell;
-  const before = reading && reading.getBoundingClientRect().top;
   if (item.entries) { const view = claimView(item); item.view = view; }
   else proofView(item);
   item.shell.replaceChildren(item.view);
-  if (reading) window.scrollBy(0, reading.getBoundingClientRect().top - before);
+  stayPut();
   return item.view;
 }
 const seen = new IntersectionObserver((all) => all.forEach((each) => { if (each.isIntersecting) { const item = each.target.item; seen.unobserve(each.target); build(item); const entry = entryOf(item); if (entry && entry.player) entry.player.open(); } }), { rootMargin: "600px" });
@@ -156,9 +154,39 @@ function readNow() {
   items.forEach((item, index) => { if (item.shell.getBoundingClientRect().top <= window.innerHeight / 2) found = index; });
   return found;
 }
+// What is being read stays where it is, whatever is built or changes its height above it.
+let anchor = null;
+/** Where the page was put on purpose. The last proofs can't come to the top, and are the ones meant all the same. */
+let put = -1;
+const topOf = (shell) => shell.getBoundingClientRect().top + window.scrollY;
+function stayPut() {
+  if (focus || !anchor) return;
+  const top = topOf(anchor.shell);
+  if (Math.abs(top - anchor.top) < 1) return;
+  const was = window.scrollY;
+  window.scrollBy({ top: top - anchor.top, behavior: "instant" });
+  // A browser scrolls by whole pixels, so what is left over counts the next time.
+  anchor.top += window.scrollY - was;
+  if (Math.abs(was - put) < 2) put = window.scrollY;
+}
+function holdOn() { const { shell } = items[at]; anchor = { shell, top: topOf(shell) }; }
+const heights = new ResizeObserver(stayPut);
+items.forEach((item) => heights.observe(item.shell));
+window.addEventListener("scroll", () => {
+  if (focus || presenting() || !settledIn) return;
+  stayPut();
+  if (Math.abs(window.scrollY - put) < 2) return;
+  put = -1;
+  const now = readNow();
+  if (now === at) return;
+  at = now;
+  moved();
+  holdOn();
+}, { passive: true });
 function moved() {
+  if (presenting()) spotlight();
   const item = items[at];
-  if (!item || !item.view) return;
+  if (!item) return;
   place.textContent = at + 1 + " of " + items.length;
   goBack.disabled = at === 0;
   goOn.disabled = at === items.length - 1;
@@ -184,7 +212,7 @@ function showItem(to, entry) {
   if (now && now.player) now.player.open();
   moved();
   if (focus) window.scrollTo(0, 0);
-  else item.shell.scrollIntoView();
+  else { item.shell.scrollIntoView({ behavior: "instant" }); put = window.scrollY; holdOn(); }
   if (settledIn && !document.querySelector("dialog[open]")) { const title = item.view.querySelector("h2"); if (title && !presenting()) title.focus({ preventScroll: true }); }
   if (now && now.player) readyUp(now.player);
 }
@@ -206,7 +234,7 @@ function buildOn() {
   const item = focus ? undefined : items.find((each, index) => index > at && !each.view) || items.findLast((each) => !each.view);
   if (item) (window.requestIdleCallback || setTimeout)(() => { build(item); const entry = entryOf(item); if (entry && entry.player) entry.player.open(); buildOn(); });
 }
-addEventListener("beforeprint", () => { if (!focus) items.forEach(build); });
+addEventListener("beforeprint", () => { (focus ? [items[at]] : items).forEach((item) => { if (!item) return; build(item); if (item.entries) item.all(); }); });
 /** What comes after a proof has played: its claim's next variation, or the next proof. */
 function after(entry) {
   if (entry.group && entry.group.entries) {
@@ -221,19 +249,29 @@ function after(entry) {
 // ---- Full screen, for presenting: the recording with its caption, timeline, controls and keys ----
 const presenting = () => document.body.classList.contains("present");
 let wasFocused = true;
+/** The one that fills the screen: an earlier try that was asked for, or whatever the page is on. */
+let presented = null;
+function spotlight(player) {
+  const now = player || (entryOf(items[at]) || {}).player;
+  if (presented && presented !== now) { presented.stop(); presented.player.classList.remove("presented"); }
+  presented = now || null;
+  if (presented) { presented.player.classList.add("presented"); presented.fit(); }
+}
 function present(entry) {
   if (presenting()) { endPresenting(); return; }
-  const index = items.findIndex((item) => entriesOf(item).includes(entry));
+  const index = items.findIndex((item) => entriesOf(item).includes(entry.of || entry));
   wasFocused = focus;
   if (index >= 0) at = index;
   if (!focus) { focus = true; document.body.classList.add("focus"); showItem(at); }
   document.body.classList.add("present");
+  spotlight(entry.player);
   // Where a browser has no full screen for a page (an iPhone), filling the window is as close as it gets.
   if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-  if (entry.player) entry.player.fit();
 }
 function endPresenting() {
   document.body.classList.remove("present");
+  if (presented) presented.player.classList.remove("presented");
+  presented = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (!wasFocused) setFocus(false);
   players.forEach((player) => player.fit());
@@ -246,7 +284,7 @@ function linkable() { return /^https?:$/.test(location.protocol) && window.top =
 function whereIs(entry, event) {
   const { flow } = entry;
   const all = checksOf(flow);
-  if (event && isCheck(event)) return { mark: "check-" + (all.indexOf(event) + 1), words: "check " + (all.indexOf(event) + 1) };
+  if (event && all.includes(event)) return { mark: "check-" + (all.indexOf(event) + 1), words: "check " + (all.indexOf(event) + 1) };
   if (event && event.kind === "step") { const steps = flow.events.filter((each) => each.kind === "step"); return { mark: "step-" + (steps.indexOf(event) + 1), words: "step " + (steps.indexOf(event) + 1) }; }
   return undefined;
 }
@@ -277,29 +315,36 @@ function follow(hash) {
   let wanted = "";
   try { wanted = decodeURIComponent(hash.replace(/^#/, "")); } catch { return false; }
   if (!wanted) return false;
-  const [name, mark] = wanted.split("@");
+  const [whole, mark] = wanted.split("@");
+  const [, name, ofTry] = /^(.*?)(?:\/try-(\d+))?$/.exec(whole);
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
     const entry = entriesOf(item).find((each) => each.slug === name) || (item.slug === name ? null : undefined);
     if (entry === undefined) continue;
     showItem(index, entry || undefined);
-    const now = entryOf(item);
+    let now = entryOf(item);
+    if (ofTry && now && now.tryOf) now = now.tryOf(Number(ofTry)) || now;
     if (!mark || !now || !now.player) return true;
     const [, kind, number] = /^(check|step)-(\d+)$/.exec(mark) || [];
-    const event = kind && now.flow.events.filter((each) => (kind === "check" ? isCheck(each) : each.kind === "step"))[number - 1];
-    if (event) now.player.toEvent(event);
+    const event = kind && (kind === "check" ? checksOf(now.flow) : now.flow.events.filter((each) => each.kind === "step"))[number - 1];
+    if (event) { now.player.toEvent(event); if (now.of) now.player.node.scrollIntoView(); }
     else if (!kind && Number.isFinite(Number(mark))) { now.player.load(); now.player.seekTo(Number(mark)); }
     else toast("This recording has no " + mark.replace("-", " "));
     return true;
   }
-  toast("This file has no proof called " + name.replaceAll("-", " "));
+  toast("This file has no proof called " + whole.replaceAll("-", " "));
   return false;
 }
 window.addEventListener("hashchange", () => follow(location.hash));
 
 // ---- Keys, wherever the focus is ----
+/** The last one that was clicked in: an earlier try stands below its proof. */
+let used = null;
+document.addEventListener("pointerdown", (click) => { used = [...players].find((player) => player.node.contains(click.target)) || null; }, true);
 function currentPlayer(target) {
-  if (!focus && target) { const inside = [...players].find((player) => player.node.contains(target)); if (inside) return inside; at = readNow(); }
+  if (presented) return presented;
+  const inside = [...players].find((player) => player.node.contains(target)) || (byPointer && players.has(used) && used.node.offsetParent !== null ? used : null);
+  if (inside) return inside;
   const entry = items[at] && entryOf(items[at]);
   return entry && entry.player;
 }
@@ -308,18 +353,22 @@ document.addEventListener("keydown", (key) => {
   const target = key.target;
   if (/^(SELECT|TEXTAREA)$/.test(target.tagName) || (target.tagName === "INPUT" && target.type !== "range")) return;
   const player = currentPlayer(target);
-  const pressable = /^(BUTTON|SUMMARY|A)$/.test(target.tagName);
+  const pressable = !byPointer && /^(BUTTON|SUMMARY|A)$/.test(target.tagName);
   const press = key.key.length === 1 ? key.key.toLowerCase() : key.key;
   const act = {
     ArrowLeft: player && (() => (key.shiftKey ? player.nudge(-1) : player.hop(-1))),
     ArrowRight: player && (() => (key.shiftKey ? player.nudge(1) : player.hop(1))),
-    " ": player && !pressable && (() => player.playPause()),
+    " ": !pressable && (() => {
+      // The button would be pressed as well when the key comes up.
+      if (/^(BUTTON|SUMMARY|A)$/.test(target.tagName)) target.blur();
+      if (player) player.playPause(); else toast("Pick a variation to play it");
+    }),
     ArrowUp: focus && !key.shiftKey && (() => showItem(at - 1)),
     ArrowDown: focus && !key.shiftKey && (() => showItem(at + 1)),
     f: () => { if (!presenting()) setFocus(!focus); },
-    p: () => { const entry = items[at] && entryOf(items[at]); if (entry && entry.player) present(entry); },
+    p: player && (() => present(player.entry)),
     l: () => showList(),
-    c: player && (() => { const entry = items.flatMap(entriesOf).find((each) => each.player === player); if (entry) copyMoment(entry); }),
+    c: () => { if (player) copyMoment(player.entry); else toast("Pick a variation to copy a link to it"); },
     "?": () => showKeys(),
     "[": () => stepVariation(-1),
     "]": () => stepVariation(1),

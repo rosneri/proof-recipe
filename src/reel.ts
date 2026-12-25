@@ -25,10 +25,10 @@ export class Reel {
   /** `path` names the file of the n-th page's recording. */
   constructor(private readonly path: (index: number) => string) {}
 
-  add(actor: string, page: Page, filmed: { size?: Size; clicks?: boolean } | undefined): number {
+  add(actor: string, page: Page, filmed: { size?: Size } | undefined): number {
     const index: number = this.leaves.length;
     const nth: number = this.leaves.filter((each) => each.actor === actor).length + 1;
-    const film: Film | undefined = filmed && new Film(page, this.path(index), filmed.size, filmed.clicks);
+    const film: Film | undefined = filmed && new Film(page, this.path(index), filmed.size);
     this.leaves.push({ page, actor, label: nth === 1 ? actor : `${actor}, window ${nth}`, openedAt: Date.now(), ...(film && { film }) });
     page.on("close", () => this.closed(index));
     return index;

@@ -3,11 +3,12 @@ import { availableParallelism } from "node:os";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { reelSource, reelStyle } from "./reel-view.js";
-import { clockOf } from "./clock.js";
+import { clockOf, clockText } from "./clock.js";
 import { saidOf, verdicts } from "./result.js";
+import { shortVersionText, whereText } from "./version.js";
 import { filmsOf, type InlinedVideo } from "./media.js";
 import { readPlayer } from "./player.js";
-import type { ProofEvent, ProofRun, ProvenFlow } from "./types.js";
+import type { ProofRun, ProvenFlow } from "./types.js";
 import { webmOf, type EncodedFrame } from "./webm.js";
 
 export interface ExportOptions {
@@ -20,6 +21,10 @@ export interface ExportOptions {
   panel?: boolean;
   /** Stand still at each check long enough to read it, as the player does. Default true. */
   hold?: boolean;
+  /** Open on a card with the claim, the result and the version. Default true. */
+  card?: boolean;
+  /** Where and which version it was, for that card. */
+  where?: string;
   /** @deprecated Say `hold`. */
   slow?: boolean;
   /** Target bitrate in bits per second. Default 6 Mb/s. */
@@ -40,18 +45,25 @@ function json(value: unknown): string {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
-/** What an exported frame shows: a moment of the recording, and when a viewer sees it. */
+/** What an exported frame shows: a moment of the recording, and when a viewer sees it, or the opening card. */
 export interface Shown {
   film: number;
   seen: number;
+  card?: true;
+}
+
+/** Long enough to read what the card says. */
+export function cardSeconds({ title, scenario, description }: Pick<ProvenFlow, "title" | "scenario" | "description">): number {
+  const letters: number = [title, scenario?.groupDescription, scenario?.description ?? description].join("").length;
+  return Math.round(Math.min(8, Math.max(3, 1 + letters / 25)) * 10) / 10;
 }
 
 /**
  * The exported frames, by the player's clock: the recording at real speed, standing still at each
- * check. Without the holds each moment keeps the time it has with them.
+ * check and click. Without the holds each moment keeps the time it has with them.
  */
-export function framesOf(events: ProofEvent[], length: number, fps: number, hold = true): Shown[] {
-  const { holds } = clockOf({ events });
+export function framesOf(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, length: number, fps: number, hold = true): Shown[] {
+  const { holds } = clockOf(flow);
   const frames: Shown[] = [];
   let held = 0;
   let from = 0;
@@ -120,6 +132,10 @@ h1{margin:0;font-size:28px;line-height:1.2}
 .mk.k-snapshot{background:var(--snap);height:20px}
 .mk.minor{height:18px}.mk.critical{height:36px;width:8px}
 .head{position:absolute;bottom:0;width:4px;height:40px;margin-left:-2px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px var(--bg)}
+#card{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;justify-content:center;gap:22px;padding:0 14%;background:var(--bg)}
+#card[hidden]{display:none}
+#card h2{margin:0;font-size:52px;line-height:1.15}#card p{margin:0;font-size:28px;color:var(--ink)}#card .mute{color:var(--mute);font-size:22px;overflow-wrap:anywhere}
+#card .verdict{align-self:flex-start;font-size:26px}
 .time{font:20px ui-monospace,monospace;color:var(--mute);white-space:nowrap}
 `;
 
@@ -154,6 +170,15 @@ const verdict = el("span", "verdict " + settings.said.tone, settings.said.sign +
 $("meta").append(verdict, el("span", "", flow.project));
 if (flow.scenario && flow.scenario.params) $("meta").append(el("span", "", Object.entries(flow.scenario.params).map(([key, value]) => key + ": " + value).join(" · ")));
 $("error").textContent = flow.error || "";
+const scenario = flow.scenario || {};
+$("card").append(...[
+  el("span", "verdict " + settings.said.tone, settings.said.sign + " " + settings.said.label),
+  el("h2", "", flow.title),
+  scenario.groupDescription && el("p", "", scenario.groupDescription),
+  (scenario.description || flow.description) && el("p", "", scenario.description || flow.description),
+  flow.error && el("p", "", flow.error),
+  settings.where && el("p", "mute", settings.where),
+].filter(Boolean));
 
 const steps = stepsOf(flow).map((step) => ({ ...step, events: step.events.map((each) => each.event).filter((event) => event.kind !== "step") }));
 steps.forEach((step) => {
@@ -292,7 +317,8 @@ window.ready = (async () => {
 })();
 
 // The reel shows the middle of a recorded frame, so moments within one frame (as when slowed) seek once.
-window.show = async (time, seen) => {
+window.show = async (time, seen, card) => {
+  $("card").hidden = !card;
   // Another page may have to come up first, and a page that just came up has to load.
   // Just past the moment, so the frame shown is the one a check looked at.
   video.currentTime = Math.min(filmed, time + 0.001);
@@ -303,6 +329,9 @@ window.show = async (time, seen) => {
     await frame();
   }
   paint(seen);
+  // Nothing is in the way of a check that is being read.
+  const reading = settings.holds.some((hold) => hold.event !== undefined && hold.seen <= seen + 1e-6 && seen < hold.seen + hold.for);
+  video.pointAt(settings.holds, reading ? null : seen, false);
   await frame();
 };
 
@@ -339,12 +368,13 @@ window.finish = async () => { await encoder.flush(); encoder.close(); if (window
 `;
 
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
-export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?: number } = {}): string {
+export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?: number; where?: string } = {}): string {
   const { holds, moments } = clockOf(flow);
-  const settings = { said: saidOf(flow), moments, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
+  const settings = { said: saidOf(flow), moments, holds, where: options.where, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${flow.flow}</title>
 <style>${style}</style></head><body>
+<div id="card" hidden></div>
 <div class="stage" id="stage"><div class="whose" id="whose" hidden></div><div class="cap" id="cap" hidden></div></div>
 <aside class="panel"><h1 id="title"></h1><div class="meta" id="meta"></div><div class="steps" id="steps"></div><div class="error" id="error" hidden></div><div class="server" id="server"><h2 id="rows-title">On the server in this step</h2><div id="rows"></div></div></aside>
 <div class="timeline"><div class="track" id="track"><span class="played" id="played"></span><span class="head" id="head"></span></div><span class="time" id="time"></span></div>
@@ -358,7 +388,7 @@ export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?
 declare global {
   interface Window {
     ready: Promise<number>;
-    show(film: number, seen: number): Promise<void>;
+    show(film: number, seen: number, card?: boolean): Promise<void>;
     startEncoder(config: Record<string, unknown>): Promise<void>;
     encode(jpeg: string, index: number, fps: number, key: boolean): Promise<void>;
     take(): EncodedChunk[];
@@ -376,17 +406,22 @@ interface EncodedChunk {
  * Films one flow's export layout in Chromium, one frame at a time, and encodes it as VP9 WebM.
  * `recordings` holds the flow's .webm files by name, or is the one file of a flow with one page.
  */
-export async function exportFlow(
+export async function exportFlow(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMap<string, Uint8Array> | Uint8Array, options: ExportOptions = {}): Promise<Uint8Array> {
+  return (await filmed(browser, flow, recordings, options)).video;
+}
+
+/** The video, and its length in seconds. */
+async function filmed(
   browser: Browser,
   flow: ProvenFlow,
   recordings: ReadonlyMap<string, Uint8Array> | Uint8Array,
-  options: ExportOptions = {},
-): Promise<Uint8Array> {
+  options: ExportOptions,
+): Promise<{ video: Uint8Array; length: number }> {
   const films: ReadonlyMap<string, Uint8Array> = recordings instanceof Uint8Array ? new Map([[flow.video ?? "", recordings]]) : recordings;
   const width: number = options.width ?? 1920;
   const height: number = options.height ?? 1080;
   const fps: number = options.fps ?? 25;
-  const html: string = exportPageOf(flow, { panel: options.panel });
+  const html: string = exportPageOf(flow, { panel: options.panel, ...(options.where !== undefined && { where: options.where }) });
   // The layout is drawn for a 1080-pixel-high screen and scaled to the asked size, so text keeps its proportion.
   const scale: number = height / layoutHeight;
   const viewport = { width: Math.round(width / scale), height: layoutHeight };
@@ -407,7 +442,8 @@ export async function exportFlow(
       return { page, length };
     };
     const first = await opened();
-    const times: Shown[] = framesOf(flow.events, first.length, fps, options.hold ?? options.slow ?? true);
+    const card: Shown[] = options.card === false ? [] : Array.from({ length: Math.round(cardSeconds(flow) * fps) }, () => ({ film: 0, seen: 0, card: true as const }));
+    const times: Shown[] = [...card, ...framesOf(flow, first.length, fps, options.hold ?? options.slow ?? true)];
 
     // Each page films one run of whole key-frame groups with its own encoder; VP9 groups that
     // start on a key frame join into one stream.
@@ -429,7 +465,7 @@ export async function exportFlow(
         { codec: "vp09.00.10.08", width, height, bitrate: options.bitrate ?? 6_000_000, framerate: fps },
       );
       for (let index = from; index < to; index += 1) {
-        await page.evaluate(({ film, seen }) => window.show(film, seen), times[index] ?? { film: 0, seen: 0 });
+        await page.evaluate(({ film, seen, card }: Shown) => window.show(film, seen, card), times[index] ?? { film: 0, seen: 0 });
         const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 92, optimizeForSpeed: true });
         await page.evaluate(
           ([data, at, rate, key]) => window.encode(data, at, rate, key),
@@ -451,7 +487,7 @@ export async function exportFlow(
       parts.push((worker === 0 ? Promise.resolve(first) : opened()).then(({ page }) => film(page, from, to)));
     }
     const frames: EncodedFrame[] = (await Promise.all(parts)).flat().sort((a, b) => a.at - b.at);
-    return webmOf({ codec: "V_VP9", width, height, fps }, frames);
+    return { video: webmOf({ codec: "V_VP9", width, height, fps }, frames), length: times.length / fps };
   } finally {
     await context.close();
   }
@@ -517,11 +553,11 @@ export async function exportRun(
       continue;
     }
     const started: number = Date.now();
-    const video: Uint8Array = await exportFlow(browser, flow, recordings, options);
+    const { video, length } = await filmed(browser, flow, recordings, { where: whereText(flow.recorded ?? run, shortVersionText(flow.recorded ?? run)), ...options });
     mkdirSync(join(folder, "videos"), { recursive: true });
     writeFileSync(join(folder, name), video);
     written.push(name);
-    options.log?.(`${flow.title}: ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+    options.log?.(`${flow.title}: ${name}, ${clockText(length)} long (made in ${Math.round((Date.now() - started) / 1000)} s)`);
   }
   return written;
 }

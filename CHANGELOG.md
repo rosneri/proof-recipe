@@ -15,13 +15,14 @@ Clear to watch: someone who has never seen the tool understands a proof in two m
 - Times count the holds. 1× is real speed, the video stands still on each check long enough to read it, and
   that counts: a check at 12.3 s of the recording can be "0:21" in the player, the video and `summary.md`.
   `at` in `run.json` is still the recording's own second. Playing slowly around checks is gone.
-- With Playwright 1.64 or newer, clicks are marked in the recording and each waits 0.4 s to be seen. Your page has
-  Playwright's overlay on it meanwhile. `test.use({ showClicks: false })` turns it off.
+- An exported video begins with a card: the claim, the result and the version, for 3 to 8 seconds.
 - `npm run export -- --no-slow` is now `--no-hold`. The old name works. The same goes for `slow` and `hold` in code.
 - `playerOf` and `readPlayer` have no `diagrams`: they are drawn from the run.
 
 **New**
 
+- Each click and each field that is typed in is pointed at, in the player and the exported video. The player
+  draws it, so your page and the evidence are not touched and nothing gets slower.
 - The first screen says the result and why, the claim, the version, where and when, over a real picture.
 - "Run this yourself": the exact command that records a proof again.
 - A link opens a proof at a check, a step or a second. In a file, the same key copies where it is in words.
@@ -34,6 +35,9 @@ Clear to watch: someone who has never seen the tool understands a proof in two m
 
 **Fixed**
 
+- The recording stands on what a check saw. It could stand up to a tenth of a second before it.
+- A window opened after a password was typed could see an error from the masks.
+- A check that was tried again and then held is one check, not a failure beside it.
 - Diagrams: arrowheads that were missing in all but the first drawing, cropped pictures, failed checks that were left
   out of a full card, and failed reads that were folded away as "1 read".
 

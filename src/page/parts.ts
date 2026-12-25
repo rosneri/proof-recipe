@@ -28,10 +28,11 @@ function pictureOf(file) {
   const at = about.pictures[file];
   return at === undefined ? Promise.resolve(file) : part("stored", at).then((data) => data || file);
 }
+/** Without its picture it says so, or 'gone' goes: an element, or true for the picture itself. */
 function picture(file, alt, gone) {
   const image = document.createElement("img");
   image.alt = alt || "";
-  image.addEventListener("error", () => { (gone || image).remove(); });
+  image.addEventListener("error", () => { if (gone) (gone === true ? image : gone).remove(); else image.replaceWith(text("span", "The picture is not in this file", "mute")); });
   pictureOf(file).then((address) => { image.src = address; });
   return image;
 }
@@ -95,15 +96,19 @@ const remembered = (key, fallback) => { try { const value = localStorage.getItem
 const remember = (key, value) => { try { localStorage.setItem("proof-player." + key, value ? "1" : "0"); } catch {} };
 const isCheck = (event) => event.kind === "check" || event.kind === "fail";
 const signOf = (event) => (event.kind === "fail" ? "✕" : "✓");
-function sign(event) { return text("span", signOf(event), "sign " + (event.kind === "fail" ? "bad" : "good")); }
-/** The sign of what a proof came to, with its name for whoever can't see it. */
-function resultSign(flow) {
-  const node = text("span", came(flow).sign, "sign " + came(flow).tone);
+const saidBy = { overview: "Overview", check: "Held", fail: "Did not hold", snapshot: "Snapshot", step: "Step", hint: "Hint" };
+function signed(sign, tone, name) {
+  const node = text("span", sign, "sign " + tone);
   node.setAttribute("role", "img");
-  node.setAttribute("aria-label", came(flow).label);
+  node.setAttribute("aria-label", name);
   return node;
 }
-const checksOf = (flow) => flow.events.filter((event, index) => isCheck(event) && !told.get(flow).retried.includes(index));
+function sign(event) { return signed(signOf(event), event.kind === "fail" ? "bad" : "good", saidBy[event.kind]); }
+/** The sign of what a proof came to, with its name for whoever can't see it. */
+const resultSign = (flow) => signed(came(flow).sign, came(flow).tone, came(flow).label);
+/** A try that did not hold, of a check that then did. */
+const isRetried = (flow, event) => told.get(flow).retried.includes(flow.events.indexOf(event));
+const checksOf = (flow) => flow.events.filter((event) => isCheck(event) && !isRetried(flow, event));
 /** "24 Dec 2026, 18:28 (3 days ago)" in the viewer's own time. */
 function dated(iso) {
   const at = new Date(iso);
@@ -113,6 +118,10 @@ function dated(iso) {
   return at.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) + ago;
 }
 document.querySelectorAll("time[datetime]").forEach((each) => { each.textContent = dated(each.getAttribute("datetime")); });
+/** Whether the last thing done was with a mouse or a finger. A button that was pressed that way does not keep the keys. */
+let byPointer = false;
+document.addEventListener("pointerdown", () => { byPointer = true; }, true);
+document.addEventListener("keydown", (key) => { if (key.key === "Tab") byPointer = false; }, true);
 let toastTimer = 0;
 function toast(message) {
   const node = document.getElementById("toast");

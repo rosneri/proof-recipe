@@ -23,7 +23,8 @@ for (const trace of ["off", "on"]) test(`every check's picture and mark show its
     const id: number = [1, 2, 1, 3][index]!;
     // The last one is checked while its window is still opening. The film then starts with its first frame,
     // which comes up to half a second later when Playwright's trace is on as well.
-    const onFilm: number = index === 3 ? 500 : 100;
+    // The film stands up to a tenth of a second after the check, so that what it saw has been drawn.
+    const onFilm: number = index === 3 ? 500 : 120;
     const moment: number = Date.parse(check.takenAt!);
     await page.evaluate((data) => {
       const image = Object.assign(document.createElement("img"), { id: "shot", src: data });

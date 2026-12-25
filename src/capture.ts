@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import type { ElementHandle, Frame, JSHandle, Page } from "@playwright/test";
 import { cropped, pngSize } from "./crop.js";
 import type { Loaded, LoadedFile } from "./loaded.js";
-import { overlay, unmarked } from "./clicks.js";
 import { covered, Masks, masksOnPage, type Mask } from "./masking.js";
 
 /**
@@ -163,7 +162,7 @@ const inPage = `({ token, policy, masks }) => {
     if (x.nodeType !== 1) return "";
     const el = x;
     const tag = el.localName;
-    if (/^(script|noscript|template|style|base|link|source|track|param|${overlay})$/.test(tag)) return "";
+    if (/^(script|noscript|template|style|base|link|source|track|param)$/.test(tag)) return "";
     if (tag === "meta") return /^(viewport|color-scheme)$/i.test(el.name || "") ? '<meta name="' + escape(el.name) + '" content="' + escape(el.content) + '">' : "";
     if (tag === "title") return "<title>" + escape(clean(document.title)) + "</title>";
     if (tag === "input" && el.type === "hidden") return "";
@@ -396,7 +395,7 @@ async function captured(page: Page, frame: Frame, keeper: Keeper, missing: Set<s
 export async function capturePage(page: Page, options: CaptureOptions = {}): Promise<string> {
   const missing = new Set<string>();
   let taken: Promise<Buffer> | undefined = options.picture && Promise.resolve(options.picture);
-  const picture = (): Promise<Buffer> => (taken ??= page.screenshot({ timeout: 2_000, caret: "initial", ...unmarked }));
+  const picture = (): Promise<Buffer> => (taken ??= page.screenshot({ timeout: 2_000, caret: "initial" }));
   if (options.mask?.length) await new Masks(options.mask).now(page);
   const html: string = await captured(page, page.mainFrame(), new Keeper(options.loaded, missing), missing, 0, picture);
   options.missing?.push(...missing);

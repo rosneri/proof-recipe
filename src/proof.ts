@@ -85,12 +85,6 @@ export interface ProofOptions {
    * must accept the `traceparent` header from your pages; one that doesn't is left alone.
    */
   stampAlso: string[];
-  /**
-   * Mark each click, and each field that is typed in, on the page itself, so the recording shows it.
-   * Never what is typed. On by default. Each click then waits 0.4 s; turn it off for a page that
-   * must not have anything drawn over it. Needs Playwright 1.64 or newer.
-   */
-  showClicks: boolean;
   /** Also capture the page as HTML at these moments, besides proof.snapshot. Default: "fails". */
   htmlMoments: HtmlMoments;
   /**
@@ -186,7 +180,7 @@ function sessionOf(
     });
     await told.watch(name, context, {
       shown: name === shown,
-      film: { ...(options.recordingSize && { size: options.recordingSize }), late: options.videoFrom === "loaded", clicks: options.showClicks },
+      film: { ...(options.recordingSize && { size: options.recordingSize }), late: options.videoFrom === "loaded" },
     });
     return { name, context };
   }
@@ -268,7 +262,6 @@ export const test = withLists(base.extend<ProofOptions & Fixtures>({
   stampTraces: [undefined, { option: true }],
   stampAlso: [[], { option: true }],
   videoFrom: ["loaded", { option: true }],
-  showClicks: [true, { option: true }],
   htmlMoments: ["fails", { option: true }],
   mask: [[], { option: true }],
   htmlMask: [[], { option: true }],
@@ -287,7 +280,6 @@ export const test = withLists(base.extend<ProofOptions & Fixtures>({
       stampTraces,
       stampAlso,
       videoFrom,
-      showClicks,
       htmlMoments,
       mask,
       htmlMask,
@@ -300,7 +292,7 @@ export const test = withLists(base.extend<ProofOptions & Fixtures>({
     const session: Session = sessionOf(
       browser,
       baseURL,
-      { shown, recordingSize, signedIn, stampTraces, stampAlso, videoFrom, showClicks, htmlMoments, mask, htmlMask, safeParams, scenario },
+      { shown, recordingSize, signedIn, stampTraces, stampAlso, videoFrom, htmlMoments, mask, htmlMask, safeParams, scenario },
       { actionTimeout, navigationTimeout },
       testInfo,
     );

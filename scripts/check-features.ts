@@ -45,7 +45,7 @@ function sectionOf(page: Page, flow: ProvenFlow): Locator {
   return page.locator("#flows section", { has: page.locator("h2, h3", { hasText: flow.title }) }).first();
 }
 
-type Deck = { time: number; paused: boolean; length: number; holding: boolean; film(time: number): number; seen(film: number): number };
+type Deck = { time: number; paused: boolean; length: number; holding: unknown; film(time: number): number; seen(film: number): number };
 
 /** Stops the player at a moment of its own clock. */
 async function seek(section: Locator, to: number): Promise<void> {
@@ -60,7 +60,7 @@ async function seek(section: Locator, to: number): Promise<void> {
 async function deckOf(section: Locator): Promise<{ time: number; paused: boolean; holding: boolean; film: number }> {
   return section.locator(".player").first().evaluate((node) => {
     const { deck } = node as unknown as { deck: Deck };
-    return { time: deck.time, paused: deck.paused, holding: deck.holding, film: deck.film(deck.time) };
+    return { time: deck.time, paused: deck.paused, holding: Boolean(deck.holding), film: deck.film(deck.time) };
   });
 }
 
@@ -82,7 +82,7 @@ async function checkPlayer(): Promise<void> {
   await first.scrollIntoViewIfNeeded();
   const check = signIn.events.filter((event) => event.kind === "check").at(-1)!;
   await page.waitForFunction(() => [...document.querySelectorAll("video")].some((video) => video.readyState > 1));
-  await seek(first, momentOf(signIn, check) - 0.2);
+  await seek(first, momentOf(signIn, check) - 0.15);
   await page.keyboard.press("Space");
   await page.waitForTimeout(100);
   expectThat(!(await deckOf(first)).paused, "player: Space plays");

@@ -307,18 +307,17 @@ read it, and the time you see counts that, so a moment has the same time in the 
 `summary.md` and in the exported video. Turn holding off in the settings and playing skips the holds; the
 times stay as they are.
 
-**Nothing covers the recording.** The step and the check of the moment are said once, under it. What was
-clicked is marked in the recording itself, with a pointer, a ring, and a frame around a field that is
-typed in. What is typed is never written out, and the pictures and saved pages that are the evidence don't have the
-marks. This needs Playwright 1.64 or newer; on an older one the run says once that it is off. Each click
-waits 0.4 s to be seen. Turn it off with `test.use({ showClicks: false })`, for example for a flow that compares its own
-screenshots.
+**Nothing covers what is checked.** The step and the check of the moment are said once, under the recording.
+At each click and each field that is typed in, the recording stands still for a moment and a pointer or a frame
+shows the place. The player draws them: nothing is added to your page or its evidence, and your app does not
+wait. What is typed is never read. A field inside a frame from another site is not pointed at. The settings
+turn it off.
 
 Keys, wherever the focus is (`?` lists them):
 
 | Key | What it does |
 | --- | --- |
-| Space | Play or pause |
+| Space | Play or pause. On a button you came to with Tab, it presses the button |
 | ← → | Previous or next check |
 | Shift + ← → | One frame back or forward |
 | ↑ ↓ | Previous or next proof |
@@ -443,8 +442,8 @@ For a place that takes a video but not a page (Slack, a ticket, a slide), export
 `.webm` with its story drawn on: the recording, the latest check (or failure) captioned over it,
 a side panel with the steps (done ✓, current, failed ✕), the failure's message and what the
 server did in the current step, and a timeline with every mark and the playhead along the
-bottom. It opens on a card with the claim. After that it runs by the player's clock: real speed, standing
-still on each check long enough to read it.
+bottom. It opens on a card with the claim, the result and the version, for 3 to 8 seconds. After that it runs by
+the player's clock: real speed, standing still at each click, and on each check long enough to read it.
 
 ```sh
 PROOF_VIDEO=1 npm run prove -- member-updates-their-name   # export as part of the run
@@ -453,7 +452,7 @@ npm run export -- out/20260103-0905-staging --failed --size 1280x720 --no-panel
 ```
 
 Options: `--flow <text>` (only flows whose name or title contains it), `--failed`, `--no-panel`
-(captions and timeline only), `--no-hold` (don't stand still at checks), `--size WxH` (default 1920x1080; the layout scales with
+(captions and timeline only), `--no-hold` (don't stand still at checks and clicks), `--size WxH` (default 1920x1080; the layout scales with
 the height) and `--fps` (default 25). From code: `exportRun(browser, folder, run, options)` or
 `exportFlow(browser, flow, recording, options)` from `proof-recipe/export`, or
 `new ProofReporter({ video: true })`.
@@ -589,7 +588,7 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/reporter.ts` | Keeps the run folder, reads the lane, writes `index.html`, `summary.md`, `run.json` |
 | `src/player.ts`, `src/page/` | The self-contained HTML player: the file, and the page inside it |
 | `src/clock.ts`, `src/again.ts` | The time a viewer sees, with its holds, and the command that records a proof again |
-| `src/clicks.ts` | Marks what is clicked, in the recording only |
+| `src/clicks.ts` | Hears where a proof clicks and types, without touching the page |
 | `src/export.ts`, `src/webm.ts` | The video export: export layout, frame stepping, WebCodecs, WebM muxer |
 | `src/capture.ts`, `src/loaded.ts`, `src/crop.ts` | The page as one HTML file, from what the browser already loaded, with photos for what HTML can't hold |
 | `src/masking.ts`, `src/hidden.ts`, `src/address.ts` | Hide what is masked on the page and in every text, and what an address carries |

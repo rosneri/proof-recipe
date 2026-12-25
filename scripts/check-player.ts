@@ -158,7 +158,8 @@ try {
   const spot: Locator = diagrams.locator(".view g.seek", { hasText: "✓ " }).last();
   const wanted: number = Number(await spot.getAttribute("data-at"));
   await spot.dispatchEvent("click");
-  expectThat(Math.abs((await deck<number>(current, "deck.film(deck.time)")) - wanted) < 0.02, "diagrams: clicking a check lands on its moment");
+  const late: number = (await deck<number>(current, "deck.film(deck.time)")) - wanted;
+  expectThat(late > -0.02 && late < 0.12, "diagrams: clicking a check lands on its moment");
   expectThat((await current.locator(".caption").innerText()).includes(((await spot.locator("title").textContent()) ?? "?").slice(0, 20)), "diagrams: the caption shows that check");
   await diagrams.getByRole("button", { name: "Sequence" }).click();
   const headless: string[] = await diagrams.locator(".view svg").evaluate((svg) => [...svg.querySelectorAll("[marker-end]")].filter((line) => !svg.querySelector(line.getAttribute("marker-end")!.slice(4, -1))).map((line) => line.outerHTML.slice(0, 80)));

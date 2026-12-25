@@ -9,6 +9,8 @@ async function noticed(fault: string): Promise<string[]> {
   child.stderr.on("data", (chunk: Buffer) => (said += chunk.toString()));
   const status: number | null = await new Promise((done) => child.on("close", done));
   const failed: string[] = said.split("\n").filter((line) => line.startsWith("FAIL"));
+  // A fault that no longer fits its page was never planted.
+  if (said.includes("bring scripts/faults.ts up to date")) return [];
   return status === 0 ? [] : failed.length > 0 ? failed : [`it stopped: ${said.trim().split("\n").at(-1)}`];
 }
 

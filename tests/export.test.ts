@@ -48,22 +48,22 @@ const events: ProofEvent[] = [
 
 describe("framesOf", () => {
   it("advances one recorded frame per exported frame away from checks", () => {
-    const frames = framesOf([], 1, 25);
+    const frames = framesOf({ events: [] }, 1, 25);
     expect(frames).toHaveLength(25);
     expect(frames[1]!.film).toBeCloseTo(0.04);
   });
 
   it("stands still at a check for as long as the player does, and is at real speed otherwise", () => {
     const [hold] = clockOf({ events }).holds;
-    const frames = framesOf(events, 3, 25);
-    expect(frames.filter((each) => each.film === 1).length).toBeCloseTo(hold!.for * 25, 0);
+    const frames = framesOf({ events }, 3, 25);
+    expect(frames.filter((each) => each.film === hold!.at).length).toBeCloseTo(hold!.for * 25, 0);
     expect(frames.length).toBeCloseTo((3 + hold!.for) * 25, 0);
     frames.slice(1).forEach((each, index) => expect(each.seen - frames[index]!.seen).toBeCloseTo(0.04, 1));
   });
 
   it("leaves every moment its time when it doesn't stand still", () => {
     const [hold] = clockOf({ events }).holds;
-    const frames = framesOf(events, 3, 25, false);
+    const frames = framesOf({ events }, 3, 25, false);
     expect(frames).toHaveLength(75);
     expect(frames.at(-1)!.seen).toBeCloseTo(2.96 + hold!.for);
   });

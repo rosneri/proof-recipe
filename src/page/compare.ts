@@ -50,7 +50,7 @@ function comparisonOf(claim, pick) {
       go.append(text("span", at + 1 + ". " + step.title.text));
       cell.append(go, view, said);
       if (pictured) { const image = picture(pictured.shot, "The page at: " + pictured.text); image.loading = "lazy"; image.addEventListener("click", () => pick(entry, pictured)); view.append(image); }
-      own.filter(isCheck).forEach((event) => { const go = action("", "said" + (event.kind === "fail" ? " fail" : ""), () => pick(entry, event)); go.append(sign(event), text("span", event.text)); said.append(go); });
+      own.filter((event) => isCheck(event) && !isRetried(entry.flow, event)).forEach((event) => { const go = action("", "said" + (event.kind === "fail" ? " fail" : ""), () => pick(entry, event)); go.append(sign(event), text("span", event.text)); said.append(go); });
       return cell;
     });
     if (into) into.append(row);
@@ -120,7 +120,8 @@ function claimView(claim) {
     next.button.focus();
   });
   section.append(top, tabs, holder);
-  claim.compare = compare;
+  /** All of them on the page, for paper. */
+  claim.all = () => claim.entries.forEach((entry) => { panelOf(entry).hidden = entry !== claim.now; });
   claim.pick(claim.entries.find((entry) => came(entry.flow).fails) || claim.entries[0]);
   return section;
 }

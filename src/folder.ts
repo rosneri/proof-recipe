@@ -87,6 +87,7 @@ export function provenFlow(ending: Ending): ProvenFlow {
     ...(ending.video !== undefined && { video: ending.video }),
     extraVideos: ending.extraVideos,
     ...(record.clips && { clips: record.clips, cuts: record.cuts ?? [] }),
+    ...(record.touches && { touches: record.touches }),
     ...(record.zeroAt !== undefined && { zeroAt: record.zeroAt }),
     events: record.events,
     trail: [...(record.lane ?? [])],

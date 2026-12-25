@@ -1,5 +1,5 @@
 import { clockOf, clockText, failedAt } from "../clock.js";
-import { saidOf } from "../result.js";
+import { saidOf, withoutRetries } from "../result.js";
 import type { ProvenFlow } from "../types.js";
 
 /** The proofs as plain words, for a place that runs no scripts, and until the page's script has run. */
@@ -10,13 +10,14 @@ export function escaped(text: string): string {
 
 function itemsOf(flow: ProvenFlow): string {
   const { moments } = clockOf(flow);
+  const counting = new Set(withoutRetries(flow.events));
   const steps: { title: string; said: string[] }[] = [];
   flow.events.forEach((event, index) => {
     if (event.kind === "step") {
       steps.push({ title: `${escaped(event.text)} <span class="mute">${clockText(moments[index]!)}</span>`, said: [] });
       return;
     }
-    if (event.kind !== "check" && event.kind !== "fail") return;
+    if ((event.kind !== "check" && event.kind !== "fail") || !counting.has(event)) return;
     if (steps.length === 0) steps.push({ title: "Before the first step", said: [] });
     const failed: boolean = event.kind === "fail";
     steps.at(-1)!.said.push(`<li><span class="sign ${failed ? "bad" : "good"}">${failed ? "✕" : "✓"}</span> ${escaped(event.text)}</li>`);

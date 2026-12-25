@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { firstLine, judged, UnclearCheck, type Assertion } from "./assertion.js";
+import { behind } from "./clock.js";
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { capturePage } from "./capture.js";
 import { rememberLoaded, type Loaded } from "./loaded.js";
@@ -11,7 +12,7 @@ import { everyText, Hidden, type Secret } from "./hidden.js";
 import { Masks, type Mask } from "./masking.js";
 import { Session } from "./session.js";
 import { isAct, listen, unheard } from "./looks.js";
-import { unmarked } from "./clicks.js";
+import { hearTouches, type Touch as Touched } from "./clicks.js";
 import { Parts } from "./parts.js";
 import { traceMark } from "./place.js";
 import { addressOn, Problems } from "./problems.js";
@@ -22,7 +23,9 @@ import { tagRequests, type Tagging } from "./tag.js";
 import { nothingChecked, withoutRetries } from "./result.js";
 import { emptyClaim, following, StepWatch, type Claim } from "./watch.js";
 import { plain, whyOf } from "./why.js";
+import type { Size } from "./film.js";
 import type {
+  Clip,
   PageVisit,
   ProofEvent,
   ProofEventKind,
@@ -30,6 +33,7 @@ import type {
   Scenario,
   Severity,
   StepTrace,
+  Touch,
   TrailRow,
   Why,
 } from "./types.js";
@@ -161,10 +165,10 @@ export interface Narrator {
 export interface WatchOptions {
   shown?: boolean;
   /**
-   * Films every page of the context. `clicks: false` leaves out the marks on what is clicked. `late` leaves the first one alone until `startVideo` is called
+   * Films every page of the context. `late` leaves the first one alone until `startVideo` is called
    * for it, or until the first check. Leave it out when your fixture records the context itself.
    */
-  film?: { size?: { width: number; height: number }; late?: boolean; clicks?: boolean };
+  film?: { size?: { width: number; height: number }; late?: boolean };
   /**
    * For a fixture with its own recorder: starts the shown actor's video later than its first page.
    * Called once, by `startVideo` or by the first check, and the clock starts when it returns.
@@ -277,6 +281,11 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   /** Pages whose filming waits for something to show. */
   const late = new Set<number>();
   const begun: Promise<void>[] = [];
+  const touches: { ms: number; index: number; touch: Touched }[] = [];
+  /** Per page, what has to be ready before anything is done on it: its recording, and the ear for clicks. */
+  const ready = new Map<Page, Promise<unknown>>();
+  /** Which call the flow made last on each page. */
+  const lastCalls = new Map<Page, string>();
   const stopListening: (() => void)[] = [];
   let taken = 0;
   let shownActor: string | undefined;
@@ -324,7 +333,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const name: string = shotName(taken);
     taken += 1;
     try {
-      const png: Buffer = await unheard(() => page.screenshot({ path: parts.path(name), timeout: 2_000, caret: "initial", ...unmarked }));
+      const png: Buffer = await unheard(() => page.screenshot({ path: parts.path(name), timeout: 2_000, caret: "initial" }));
       await parts.keep(name, "image/png");
       return { name, png };
     } catch {
@@ -428,6 +437,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     });
     spokenOf.sort((a, b) => a.ms - b.ms || a.order - b.order);
     writeDown();
+    // What was checked has to be on film before the flow changes it.
+    if (kind === "check" || kind === "fail") await sleep(Math.max(0, ms + behind * 1000 + 20 - Date.now()));
   }
   let said = 0;
 
@@ -491,9 +502,14 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   function follow(actor: string, page: Page, film: WatchOptions["film"]): void {
-    const index: number = reel.add(actor, page, film && { ...(film.size && { size: film.size }), clicks: film.clicks !== false });
+    const index: number = reel.add(actor, page, film && { ...(film.size && { size: film.size }) });
     if (film?.late && index === reel.current(actor)) late.add(index);
     else if (film) begun.push(reel.film(index)!.start().catch(() => undefined));
+    if (film) {
+      const listening: Promise<void> = hearTouches(page, (touch) => void touches.push({ ms: touch.ms, index, touch }), () => lastCalls.get(page));
+      const all = Promise.all([listening, ...(late.has(index) ? [] : [begun.at(-1)])]);
+      ready.set(page, Promise.race([all, sleep(1_000)]).then(() => ready.delete(page)));
+    }
     // Another window opened by the flow is what its actor sees next.
     if (index !== reel.current(actor)) reel.use(index, true);
     problems.follow(actor, page);
@@ -578,22 +594,27 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   /** Every call of the flow, with the page it is for. */
-  function heard(call: Parameters<Parameters<typeof listen>[1]>[0]): void {
+  function heard(call: Parameters<Parameters<typeof listen>[1]>[0]): Promise<unknown> | undefined {
     if ("route" in call) {
       const from: string | undefined = call.route && addressOn(call.route, call.url, addresses);
       noted({ name: `answered by the flow, not the app: ${from ?? "a request"}`, effect: "stand-in", standIn: true });
-      return;
+      return undefined;
     }
     const index: number | undefined = reel.indexOf(call.page);
-    if (call.method === "close") return;
+    if (call.method === "close") return ready.get(call.page);
     const claim: Claim | undefined = steps.now();
     if (index === undefined) {
       if (claim) claim.strange = true;
-      return;
+      return undefined;
     }
     if (claim && !claim.pages.includes(call.page)) claim.pages.push(call.page);
     reel.use(index, claim !== undefined || call.method === "expect" || isAct(call.method));
+    if (!isAct(call.method)) return undefined;
+    callsMade += 1;
+    lastCalls.set(call.page, /^(selectOption|fill|setInputFiles)$/.test(call.method) ? String(callsMade) : "");
+    return ready.get(call.page);
   }
+  let callsMade = 0;
 
   async function checked(text: string, claim: Claim, place: Error, assertion: Assertion, { severity }: CheckOptions): Promise<void> {
     // What is checked is about to be judged, so it should be on film by then.
@@ -780,6 +801,19 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     });
   }
 
+  /** The touches that are on film, placed on it. */
+  function touchesNow(clips: Clip[]): Touch[] {
+    const from: number = zeroNow() ?? 0;
+    const part = (value: number): number => Math.round(value * 10_000) / 10_000;
+    return touches.flatMap(({ ms, index, touch }) => {
+      const film: Size | undefined = reel.film(index)?.shows(touch.window);
+      const at: number = secondsAt(ms);
+      if (!film || ms <= from || at < clips[index]!.from || touch.x > touch.window.width || touch.y > touch.window.height) return [];
+      const { width, height } = touch;
+      return [{ at, page: index, kind: touch.kind, x: part(touch.x / film.width), y: part(touch.y / film.height), ...(touch.kind === "type" && { width: part(width / film.width), height: part(height / film.height) }) }];
+    }).sort((a, b) => a.at - b.at);
+  }
+
   let untagged: string[] = [];
   let endedAt: number | undefined;
 
@@ -806,6 +840,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       lane: [...lane],
       visits: visits.map((visit) => ({ ...visit, at: secondsAt(Date.parse(visit.takenAt)) })),
       ...(clips.length > 0 && { clips, cuts }),
+      ...(touches.length > 0 && { touches: touchesNow(clips) }),
       carries: {
         signedIn: [...new Set(withPassword)],
         ...(notKnownNow.length > 0 && { keptSignIns: notKnownNow }),

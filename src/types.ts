@@ -79,6 +79,20 @@ export interface Cut {
   page: number;
 }
 
+/** Where someone acted on a page: a click at a point, or a field typed in. Never what was typed. */
+export interface Touch {
+  /** Seconds from the start of the shown video. */
+  at: number;
+  /** Which of the clips it is on. */
+  page: number;
+  kind: "click" | "type";
+  /** The point, or the field's corner and size, as parts of the recording's width and height (0 to 1). */
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+}
+
 /** A page an actor landed on: a load, a redirect's end, or an in-app route change. */
 export interface PageVisit {
   /** Seconds from the start of the shown video. */
@@ -174,6 +188,7 @@ export interface ProofRecord {
   problems?: AppProblem[];
   clips?: Clip[];
   cuts?: Cut[];
+  touches?: Touch[];
   carries?: Carries;
 }
 
@@ -237,6 +252,7 @@ export interface ProvenFlow {
   extraVideos: string[];
   clips?: Clip[];
   cuts?: Cut[];
+  touches?: Touch[];
   /** The runner's clock at second 0, in milliseconds. */
   zeroAt?: number;
   events: ProofEvent[];

@@ -25,7 +25,6 @@ import { inlinedPictures } from "./pictures.js";
 import { newKey, sealingKey, type Known } from "./sealed.js";
 import { searched } from "./search.js";
 import { commandOf } from "./again.js";
-import { canShowClicks, clicksNote } from "./clicks.js";
 import { pageOf, playerDataOf, playerOf } from "./player.js";
 import { hasTrail } from "./narrator.js";
 import { partsFolder } from "./parts.js";
@@ -127,7 +126,6 @@ export default class ProofReporter implements Reporter {
   private gatheredSoFar = 0;
   private suite: Suite | undefined;
   private maxFailures = 0;
-  private marksClicks = true;
   private configFile: string | undefined;
   private readonly against: string;
   private readonly root: string;
@@ -169,7 +167,6 @@ export default class ProofReporter implements Reporter {
 
   onBegin(config: FullConfig, suite: Suite): void {
     this.suite = suite;
-    this.marksClicks = config.projects.some((project) => (project.use as { showClicks?: boolean }).showClicks !== false);
     this.maxFailures = config.maxFailures;
     this.configFile = config.configFile;
     const like = config.projects[0]?.use;
@@ -388,7 +385,6 @@ export default class ProofReporter implements Reporter {
     rmSync(this.parts, { recursive: true, force: true });
 
     process.stdout.write(`\n${endingOf(written)}\n${contentsText(written)}\nProof player: ${join(folder, "index.html")}\n`);
-    if (this.marksClicks && !canShowClicks && written.flows.some((flow) => flow.clips?.some((clip) => clip.file))) process.stdout.write(`${clicksNote}\n`);
     const updated: boolean = this.into === undefined || this.updateInto(this.into, folder, result?.status === "interrupted");
     // Playwright calls a run passed when nothing ran, or when a flow caught its own failed check.
     return result?.status === "passed" && (runFails(run.flows) || isUnsafe(run) || !updated) ? { status: "failed" } : undefined;

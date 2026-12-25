@@ -13,7 +13,7 @@ import type { InlinedPicture } from "./pictures.js";
 import { reelSource } from "./reel-view.js";
 import { counted, headlinesOf, isKept, saidOf, withoutRetries, type Said } from "./result.js";
 import type { ProofRun, ProvenFlow, RunStamp } from "./types.js";
-import { notKnown, shortVersionText, versionText } from "./version.js";
+import { notKnown, shortVersionText, whereText, versionText } from "./version.js";
 
 /**
  * The player: one page that carries a whole run. It is read from the top, so what comes first is
@@ -137,11 +137,6 @@ function dayText(iso: string): string {
   return `${at.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`;
 }
 
-/** "staging · https://… · commit a1b2c3d". */
-function whereText(at: RunStamp, version: string = versionText(at)): string {
-  return `${at.against} · ${at.baseUrl ? `${at.baseUrl} · ` : ""}${version}`;
-}
-
 /** What the page is told about each flow, besides the run itself. */
 interface About {
   said: Said;
@@ -152,6 +147,8 @@ interface About {
   /** Its place in the list of wheres, and when it ran. */
   where: number;
   at: string;
+  /** From an earlier run of this folder. */
+  kept?: true;
   again?: { command: string; version: string };
 }
 
@@ -193,7 +190,10 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
   const headline: string = escaped(now);
   const others: number = run.otherFailures ?? 0;
   const versions: string[] = [...new Set(run.flows.map((flow) => (flow.recorded ?? run).commit))].map((commit) => (commit === notKnown ? "one not known" : commit));
-  const short = shortly(counted(run.flows).filter((flow) => !isKept(flow, run) || run.flows.every((each) => isKept(each, run))));
+  const short = shortly(counted(run.flows).filter((flow) => kept === undefined || !isKept(flow, run)));
+  // Good news about the newest run is not all of it when a proof kept beside it failed.
+  const keptFailing: number = kept === undefined ? 0 : counted(run.flows).filter((flow) => isKept(flow, run) && saidOf(flow).fails).length;
+  if (keptFailing > 0) Object.assign(short, { tone: "bad", text: `${short.text}, ${keptFailing} kept ${keptFailing === 1 ? "one" : "ones"} not` });
   const title = `${signs[short.tone]} ${short.text} · ${run.against}`;
 
   const wheres = new Once();
@@ -208,10 +208,11 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
       ...(failed !== undefined && { failedAt: failed }),
       where: wheres.place(whereText(at, shortVersionText(at))),
       at: at.startedAt,
+      ...(isKept(flow, run) && kept !== undefined && { kept: true as const }),
       ...(flow.again !== undefined && { again: { command: flow.again, version: `It ran against ${whereText(at)}${run.madeWith ? `, with proof-recipe ${run.madeWith}` : ""}.` } }),
     };
   });
-  const about = { headline: now, tone: short.tone, title, flows, where: wheres.all, diagrams: diagramsOf(run), pictures: shots, pages: slim.map(({ file }) => file), media: media.map(({ file }) => file) };
+  const about = { headline: kept === undefined ? now : `${now} · from earlier runs: ${kept}`, short: short.text, tone: short.tone, title, flows, where: wheres.all, diagrams: diagramsOf(run), pictures: shots, pages: slim.map(({ file }) => file), media: media.map(({ file }) => file) };
 
   const contents = contentsOf(run);
   const unsafe: boolean = isUnsafe(run);

@@ -3,13 +3,15 @@
  * everything else about it below. Plain JavaScript, run by the page.
  */
 export const proofSource: string = String.raw`
-const options = { hold: remembered("hold", true), html: remembered("html", true), caption: remembered("overlay", true) };
+const options = { hold: remembered("hold", true), html: remembered("html", true), caption: remembered("overlay", true), clicks: remembered("clicks", true) };
 const kinds = { overview: true, check: true, fail: true, snapshot: true, step: false, hint: false };
 const severities = ["critical", "major", "minor"];
 const chosen = new Set(severities.filter((level) => remembered("sev-" + level, true)));
 const severityOf = (event) => event.severity || "major";
 // A failed check is always shown and always held on: no filter may hide a failure.
 const wanted = (event) => !isCheck(event) || event.kind === "fail" || chosen.has(severityOf(event));
+/** How fast every recording plays. */
+let pace = 1;
 /** Every player there is, so a setting changed in one holds in all. */
 const players = new Set();
 const frame = 1 / 25;
@@ -40,7 +42,7 @@ function proofView(entry) {
   const title = text(group ? "h3" : "h2", name);
   title.tabIndex = -1;
   top.append(title);
-  const where = text("p", about.where[told.get(flow).where] || "", "mute where");
+  const where = text("p", (told.get(flow).kept ? "Kept from an earlier run · " : "") + (about.where[told.get(flow).where] || ""), "mute where");
   where.append(...(told.get(flow).at ? [" · ", dated(told.get(flow).at)] : []));
   if (flow.project && flow.project !== "default") where.append(" · " + flow.project);
   if (group && paramsText(flow.scenario)) where.append(" · " + paramsText(flow.scenario));
@@ -77,13 +79,13 @@ function moreOf(entry, player) {
   if (tries.length) {
     const row = box("tries");
     const holder = box("");
-    tries.forEach((at) => {
+    const opens = tries.map((at) => {
       const before = run.flows[at];
       let shown = null;
       const button = action("Try " + before.tries + ": " + came(before).label, "", () => {
         if (shown) { shown.player && shown.player.close(); shown.view.remove(); shown = null; }
         else {
-          shown = { flow: before, number: at, name: "Try " + before.tries, group: true };
+          shown = { flow: before, number: at, name: "Try " + before.tries, group: true, of: entry, slug: entry.slug + "/try-" + before.tries };
           const view = proofView(shown);
           view.classList.add("earlier");
           holder.append(view);
@@ -94,7 +96,10 @@ function moreOf(entry, player) {
       });
       button.setAttribute("aria-expanded", "false");
       row.append(button);
+      return { number: before.tries, open: () => { if (!shown) button.click(); return shown; } };
     });
+    /** Opens an earlier try, for a link to it. */
+    entry.tryOf = (number) => { const one = opens.find((each) => each.number === number); return one && one.open(); };
     more.append(row, holder);
   }
   const drawn = about.diagrams[number] || {};
@@ -139,7 +144,7 @@ function cardOf(entry, play, lengthText) {
   const checks = checksOf(flow);
   // Where it broke, or else where it ended up.
   const still = checks.filter((event) => event.kind === "fail" && event.shot).pop() || checks.filter((event) => event.shot).pop() || flow.events.filter((event) => event.shot).pop();
-  if (still) { const image = picture(still.shot, "The page at: " + still.text); image.className = "still"; card.append(image); }
+  if (still) { const image = picture(still.shot, "The page at: " + still.text, true); image.className = "still"; card.append(image); }
   const words = box("words");
   if (group && flow.scenario && flow.scenario.groupDescription) words.append(text("p", flow.scenario.groupDescription, "about"));
   const steps = flow.events.filter((event) => event.kind === "step").map((event) => event.text);
@@ -174,6 +179,8 @@ function playerOf(entry) {
   const timed = new Map(flow.events.map((event, index) => [event, times[index]]));
   const timeOf = (event) => timed.get(event);
   const holds = told.get(flow).clock.holds;
+  /** Not shown among the checks: a try that did not hold is on the way to the answer. */
+  const counts = (event) => wanted(event) && !isRetried(flow, event);
   const hasSeverity = flow.events.some((event) => isCheck(event) && event.severity);
   const intro = { kind: "overview", text: "The overview" };
   const momentOf = (event) => (event === intro ? 0 : timeOf(event));
@@ -184,7 +191,7 @@ function playerOf(entry) {
   player.setAttribute("role", "group");
   player.setAttribute("aria-label", "Recording of " + entry.name);
   const reel = reelOf(flow, film);
-  const deck = deckOf(reel, holds, (index) => !options.hold || !wanted(flow.events[holds[index].event]));
+  const deck = deckOf(reel, holds, (index) => !options.hold || (holds[index].event === undefined ? !options.clicks : !wanted(flow.events[holds[index].event])));
   player.deck = deck;
   const filmed = reel.clips.some((clip) => clip.file);
   if (!filmed) player.style.setProperty("--ar", "3.2");
@@ -267,7 +274,7 @@ function playerOf(entry) {
   const speed = document.createElement("select");
   speed.setAttribute("aria-label", "Speed");
   speed.title = "Speed";
-  [0.25, 0.5, 1, 1.5, 2, 4].forEach((rate) => { const option = text("option", rate + "×"); option.value = String(rate); option.selected = rate === 1; speed.append(option); });
+  [0.25, 0.5, 1, 1.5, 2, 4].forEach((rate) => { const option = text("option", rate + "×"); option.value = String(rate); option.selected = rate === pace; speed.append(option); });
   const full = action("⛶", "icon", () => present(entry));
   full.setAttribute("aria-label", "Full screen");
   full.title = "Full screen (P)";
@@ -302,6 +309,7 @@ function playerOf(entry) {
   function grouped(title, ...inside) { return box("setting", text("h4", title), box("choices", ...inside)); }
   settings.append(
     toggle("Hold on each check to read it", () => options.hold, () => { options.hold = !options.hold; remember("hold", options.hold); }),
+    ...(holds.some((hold) => hold.touch !== undefined) ? [toggle("Point at each click", () => options.clicks, () => { options.clicks = !options.clicks; remember("clicks", options.clicks); })] : []),
     toggle("Say the step and check under the video", () => options.caption, () => { options.caption = !options.caption; remember("overlay", options.caption); }),
     toggle("Show the page as HTML when stopped on it", () => options.html, () => { options.html = !options.html; remember("html", options.html); peek = false; }),
     grouped("On the timeline", ...[["Overview", "overview"], ["Checks", "check"], ["Snapshots", "snapshot"], ["Steps", "step"], ["Hints", "hint"]].map(([label, kind]) => toggle(label, () => kinds[kind], () => { kinds[kind] = !kinds[kind]; }))),
@@ -353,10 +361,11 @@ function playerOf(entry) {
   }
   /** One thing the test said, as a button that goes to its moment, and one that copies where it is. */
   function saidRow(event) {
-    const row = box("ev" + (event.kind === "fail" ? " fail" : ""));
-    const go = action("", "go", () => toEvent(event));
+    const retried = isRetried(flow, event);
+    const row = box("ev" + (event.kind === "fail" && !retried ? " fail" : ""));
+    const go = action("", "go", () => { toEvent(event); toFilm(); });
     const what = text("span", event.text + " ", "what");
-    go.append(isCheck(event) ? sign(event) : text("span", event.kind === "snapshot" ? "▣" : "·", "sign none"), what);
+    go.append(retried ? signed("·", "none", "Did not hold yet") : isCheck(event) ? sign(event) : text("span", event.kind === "snapshot" ? "▣" : "·", "sign none"), what);
     if (hasSeverity && event.kind === "check") what.append(text("span", severityOf(event), "sevtag " + severityOf(event)));
     if (event.why && !event.outside) go.append(text("span", event.why.sentence, "why"));
     if ((event.tested || []).length) go.append(text("span", "Tested: " + event.tested.join("; ") + (event.notFilmed ? ". It looked at a page the flow opened by itself, which was not filmed. Open it with actors.open(…) and it will be" : event.valuesOnly ? ". Values only, no page was looked at" : ""), "tested"));
@@ -393,19 +402,21 @@ function playerOf(entry) {
       // Matched by nothing but the clock: another proof may have caused them.
       const loose = own.filter((row) => row.matched === "time");
       const mine = own.filter((row) => !loose.includes(row));
-      const failing = mine.filter(failedRow).length;
+      const failing = mine.filter((row) => row.source !== "test" && failedRow(row)).length;
       const head = box("head");
       const chevron = action("▾", "chev", () => { if (shut.has(at)) shut.delete(at); else shut.add(at); draw(); });
       chevron.setAttribute("aria-expanded", String(!shut.has(at)));
       chevron.setAttribute("aria-label", (step.title ? step.title.text : "Before the first step") + ", details");
       const start = step.title ? timeOf(step.title) : 0;
-      const go = action("", "go", () => (step.title ? toEvent(step.title) : seekTo(0.001)));
+      const go = action("", "go", () => { if (step.title) toEvent(step.title); else seekTo(0.001); toFilm(); });
       go.append(text("span", step.title ? step.number + 1 + ". " + step.title.text : "Before the first step", "what"), text("span", clock(start), "t"));
-      if (mine.length) go.append(text("span", failing ? "✕ " + many(failing, "server row") + " refused or failed" : many(mine.length, "row"), failing ? "n bad" : "n"));
+      if (mine.length) go.append(text("span", failing ? many(mine.length, "row") + ", " + failing + " refused or failed" : many(mine.length, "row"), "n"));
       head.append(chevron, go);
       if (step.title) head.append(copyButton(step.title));
       const body = box("body");
-      step.events.forEach(({ event }) => { if (event.kind !== "step" && wanted(event)) body.append(saidRow(event)); });
+      step.events.forEach(({ event }) => { if (event.kind !== "step" && counts(event)) body.append(saidRow(event)); });
+      const before = step.events.map(({ event }) => event).filter((event) => isRetried(flow, event));
+      if (before.length) body.append(foldedRows("before-" + at, many(before.length, "earlier try", "earlier tries") + " of a check that then held", before.map(saidRow)));
       // Reads say little, so they are folded away, but never one that failed.
       const reads = mine.filter((row) => (!row.effect || row.effect === "read") && !failedRow(row));
       const rest = mine.filter((row) => !reads.includes(row));
@@ -440,9 +451,15 @@ function playerOf(entry) {
     page.style.left = (screen.clientWidth - width * scale) / 2 + "px";
     page.style.top = (screen.clientHeight - height * scale) / 2 + "px";
   }
+  // Safari's engine runs no listener in a page without scripts, not even this one's. The keys would end there.
+  let heard = false;
+  window.addEventListener("blur", () => setTimeout(() => { if (!heard && document.activeElement === page) { page.blur(); window.focus(); } }));
   page.addEventListener("load", () => {
     const inside = page.contentDocument;
     if (!inside) return;
+    heard = false;
+    inside.addEventListener("proof-heard", () => { heard = true; });
+    inside.dispatchEvent(new Event("proof-heard"));
     inside.querySelectorAll("[data-proof-scroll]").forEach((each) => {
       const [x, y] = each.getAttribute("data-proof-scroll").split(",").map(Number);
       if (each === inside.documentElement) page.contentWindow.scrollTo(x, y); else { each.scrollLeft = x; each.scrollTop = y; }
@@ -491,18 +508,19 @@ function playerOf(entry) {
     steps.forEach((step, index) => {
       step.box.classList.toggle("now", index === at && !opening);
       if (index === at && !opening) step.box.setAttribute("aria-current", "step"); else step.box.removeAttribute("aria-current");
-      step.box.classList.toggle("fail", step.events.some(({ event }) => event.kind === "fail"));
+      step.box.classList.toggle("fail", step.events.some(({ event }) => event.kind === "fail" && !isRetried(flow, event)));
     });
     rows.forEach(({ row, at: from }) => row.classList.toggle("on", !opening && from <= now + 1e-6));
     scrub.value = String(now);
     scrub.setAttribute("aria-valuetext", clock(now) + " of " + clock(deck.length));
-    [...segments.children].forEach((segment) => { segment.firstChild.style.width = Math.max(0, Math.min(1, (now - segment.from) / (segment.to - segment.from))) * 100 + "%"; });
+    fillSegments();
     time.textContent = clock(now) + " / " + clock(deck.length);
     total.textContent = clock(deck.length);
     card.hidden = !opening;
+    whose.classList.toggle("later", opening);
     screen.classList.toggle("opening", opening);
     const step = at < 0 ? null : steps[at];
-    const said = latest(now, (event) => event.kind !== "step" && event.kind !== "hint" && wanted(event));
+    const said = latest(now, (event) => event.kind !== "step" && event.kind !== "hint" && counts(event));
     const inStep = said && step && step.events.some(({ event }) => event === said) ? said : null;
     const hint = latest(now, (event) => event.kind === "hint" || event.kind === "step");
     caption.hidden = !options.caption;
@@ -518,8 +536,10 @@ function playerOf(entry) {
     captionEnd.hidden = !(ended && after(entry));
     if (ended && captionEnd.of !== true) { const next = after(entry); captionEnd.replaceChildren(...(next ? [action("Next: " + next.name + " ›", "", next.go)] : [])); }
     captionEnd.of = ended;
-    // The other pages this check looked at, as they were at that moment.
     const stopped = !opening && deck.paused && picked && Math.abs(momentOf(picked) - now) < 0.05 ? picked : null;
+    // Nothing is in the way of a check that is being read.
+    reel.pointAt(holds, options.clicks && !opening && !stopped && !(deck.holding && deck.holding.event !== undefined) ? now : null, calm());
+    // The other pages this check looked at, as they were at that moment.
     const others = stopped && stopped.also ? stopped : null;
     if (alsoOf !== others) {
       alsoOf = others;
@@ -545,19 +565,19 @@ function playerOf(entry) {
   let markNodes = [], standing = null;
   /** The mark that is stopped on. */
   const showStanding = () => markNodes.forEach(({ node: mark, event }) => mark.classList.toggle("picked", event === standing));
-  const shown = () => (kinds.overview ? [intro] : []).concat(flow.events.filter((event) => kinds[event.kind] && wanted(event)));
-  const names = { overview: "Overview", check: "Held", fail: "Did not hold", snapshot: "Snapshot", step: "Step", hint: "Hint" };
+  const shown = () => (kinds.overview ? [intro] : []).concat(flow.events.filter((event) => kinds[event.kind] && counts(event)));
   function showTip(event) {
     const width = markBox.clientWidth || 1;
     const x = (momentOf(event) / deck.length) * width;
     const near = event === intro ? [intro] : shown().filter((other) => other !== intro && Math.abs((momentOf(other) / deck.length) * width - x) < 8);
-    tip.replaceChildren(...near.map((other) => box("line", isCheck(other) ? sign(other) : "", text("span", names[other.kind], "kind"), text("span", clock(momentOf(other)), "when"), text("p", other.text))));
+    tip.replaceChildren(...near.map((other) => box("line", isCheck(other) ? sign(other) : "", text("span", saidBy[other.kind], "kind"), text("span", clock(momentOf(other)), "when"), text("p", other.text))));
     if (near.some((other) => other.html)) tip.append(text("p", "Stop here to see the page as HTML", "mute"));
     if (event.shot) tip.append(picture(event.shot));
     else if ((event.missing || []).length) tip.append(text("p", "Not kept: " + event.missing.join("; "), "mute"));
     tip.hidden = false;
     tip.style.left = Math.min(width - tip.offsetWidth / 2, Math.max(tip.offsetWidth / 2, x)) + "px";
   }
+  const fillSegments = () => [...segments.children].forEach((segment) => { segment.firstChild.style.width = Math.max(0, Math.min(1, (deck.time - segment.from) / (segment.to - segment.from))) * 100 + "%"; });
   function layMarks() {
     const width = markBox.clientWidth || 800;
     const all = shown();
@@ -567,7 +587,7 @@ function playerOf(entry) {
     markNodes = all.map((event) => {
       const mark = action(isCheck(event) ? signOf(event) : "", "mk " + event.kind + (isCheck(event) ? " sev-" + severityOf(event) : ""), () => { tip.hidden = true; toEvent(event); });
       mark.style.left = (momentOf(event) / deck.length) * 100 + "%";
-      mark.setAttribute("aria-label", names[event.kind] + " at " + clock(momentOf(event)) + (event === intro ? "" : ": " + event.text));
+      mark.setAttribute("aria-label", saidBy[event.kind] + " at " + clock(momentOf(event)) + (event === intro ? "" : ": " + event.text));
       mark.addEventListener("pointerenter", (pointer) => { if (pointer.pointerType === "mouse") showTip(event); });
       mark.addEventListener("focus", () => { if (mark.matches(":focus-visible")) showTip(event); });
       mark.addEventListener("pointerleave", () => { tip.hidden = true; });
@@ -587,6 +607,7 @@ function playerOf(entry) {
       return segment;
     }));
     scrub.max = String(deck.length);
+    fillSegments();
   }
 
   // ---- Moving about ----
@@ -608,6 +629,8 @@ function playerOf(entry) {
     const failure = flow.events.find((event) => event.kind === "fail" && event.at === flow.failedAt) || flow.events.filter((event) => event.kind === "fail").pop();
     if (failure) toEvent(failure); else if (flow.failedAt !== undefined) toMoment(flow.failedAt);
   }
+  /** Where the steps stand below the recording, it comes into view. */
+  function toFilm() { if (narrow.matches && player.getBoundingClientRect().top < 0) player.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" }); }
   function hop(direction) {
     const now = deck.time;
     // From a check that is stopped on, its neighbour. From anywhere else, the nearest one that way.
@@ -632,8 +655,16 @@ function playerOf(entry) {
   }
   reel.addEventListener("click", playPause);
   page.addEventListener("click", playPause);
-  speed.addEventListener("change", () => { deck.rate = Number(speed.value); });
+  speed.addEventListener("change", () => {
+    pace = Number(speed.value);
+    players.forEach((each) => each.keepPace());
+    if (byPointer) speed.blur();
+  });
+  // A recording that is dragged while it plays goes on from where it is let go.
+  let goesOn = false;
+  scrub.addEventListener("pointerdown", () => { goesOn = !deck.paused; });
   scrub.addEventListener("input", () => { load(); seekTo(Number(scrub.value)); });
+  scrub.addEventListener("change", () => { if (goesOn) { goesOn = false; begin(); } });
   player.addEventListener("keydown", (key) => {
     // The slider moves by its own small amounts otherwise, and a button's own Space presses it.
     if (key.target === scrub && /^Arrow(Left|Right)$/.test(key.key)) key.preventDefault();
@@ -665,7 +696,7 @@ function playerOf(entry) {
     // The video takes the room that is left, so it, its caption, the timeline and the controls are seen together.
     const around = player.offsetHeight - screen.offsetHeight;
     const above = focused() ? screen.getBoundingClientRect().top + window.scrollY : 110;
-    node.style.setProperty("--room", Math.max(narrow.matches ? 180 : 260, window.innerHeight - above - around + whose.offsetHeight - 10) + "px");
+    node.style.setProperty("--room", Math.max(narrow.matches ? 180 : Math.min(260, window.innerHeight * 0.6), window.innerHeight - above - around + whose.offsetHeight - 10) + "px");
     side.style.height = narrow.matches ? "" : Math.max(320, left.clientHeight) + "px";
     fitPage();
   }
@@ -679,14 +710,16 @@ function playerOf(entry) {
   const self = {
     node, deck, player, reel, toEvent, toMoment, toFailure, hop, nudge, playPause, seekTo, fit, load,
     momentOf, stoppedOn: () => (picked && Math.abs(momentOf(picked) - deck.time) < 0.05 ? picked : null),
-    settings: () => showSettings(settings.hidden),
+    entry,
+    keepPace: () => { speed.value = String(pace); deck.rate = pace; },
     refresh: () => { switches.forEach((each) => each()); layMarks(); draw(); },
     /** The first time it is seen it is on its card. Later it is where it was left. */
-    open: () => { placeWords(); fit(); layMarks(); paint(); },
+    open: () => { placeWords(); fit(); layMarks(); if (deck.paused) deck.time = deck.time; paint(); },
     stop: () => deck.pause(),
     close: () => { deck.pause(); sized.disconnect(); window.removeEventListener("resize", resized); players.delete(self); },
   };
   players.add(self);
+  self.keepPace();
   sayPlaying();
   switches.forEach((each) => each());
   layMarks();

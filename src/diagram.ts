@@ -1,4 +1,5 @@
 import { clockOf as watched, clockText, seenAt } from "./clock.js";
+import { withoutRetries } from "./result.js";
 import type { PageVisit, ProofEvent, ProvenFlow, TrailRow } from "./types.js";
 
 /**
@@ -152,6 +153,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
   const origin: string | undefined = firstOrigin(flow.visits ?? []);
   const actorOf = lookedAt(flow);
   const clock = watched(flow);
+  const counting = new Set(withoutRetries(flow.events));
 
   const out: SeqBand[] = bands.map((band) => {
     const timed: { item: SeqItem; ms: number }[] = [];
@@ -209,7 +211,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
     }
 
     for (const event of band.events) {
-      if (event.kind !== "check" && event.kind !== "fail") continue;
+      if ((event.kind !== "check" && event.kind !== "fail") || !counting.has(event)) continue;
       timed.push({
         item: { kind: "check", on: actorOf(event) ?? band.actor, text: event.text, ok: event.kind === "check", at: event.at },
         ms: msOf(event.takenAt, event.at),
@@ -260,6 +262,7 @@ export function pagesOf(flow: ProvenFlow): PageLane[] {
   const bands: Band[] = bandsOf(flow);
   const actorOf = lookedAt(flow);
   const shown: string = flow.shown ?? flow.actors?.[0] ?? "user";
+  const counting = new Set(withoutRetries(flow.events));
   const order: string[] = [...new Set([...(flow.actors ?? []), ...visits.map((visit) => visit.actor)])];
 
   const lanes: PageLane[] = order
@@ -308,7 +311,7 @@ export function pagesOf(flow: ProvenFlow): PageLane[] {
         const node: PageNode | undefined = nodeAt(actorOf(event) ?? shown, event.takenAt);
         if (node && node.shot === undefined) node.shot = event.shot;
       }
-      if (event.kind === "check" || event.kind === "fail") {
+      if ((event.kind === "check" || event.kind === "fail") && counting.has(event)) {
         nodeAt(actorOf(event) ?? band.actor, event.takenAt)?.checks.push({ text: event.text, ok: event.kind === "check", at: event.at });
       }
     }

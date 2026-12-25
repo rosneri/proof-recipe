@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { existsSync } from "node:fs";
-import { showClicks } from "./clicks.js";
+import { unheard } from "./looks.js";
 
 /** One page's recording. */
 
@@ -10,11 +10,12 @@ export interface Size {
 }
 
 /**
- * What a recording shows at its second 0, in milliseconds after it was asked to start. Measured on
- * pages that show a clock (tests/browser/moments.spec.ts). Newer versions of Playwright give each
- * frame its time and run a little behind the page. Older ones begin at the first frame to arrive.
+ * When a recording's second 0 is, in milliseconds after it was asked to start. Newer versions of
+ * Playwright count from then and give each frame its time. Older ones begin at their first frame, so
+ * for them it is after that one arrived. Both were measured on pages that show when they changed:
+ * what a page does is on film a moment later than it happens, never earlier (see `behind`).
  */
-const opening = { timed: -45, untimed: 60 };
+const opening = { timed: 5, untimed: 35 };
 
 /** The size of a JPEG, from its header. */
 function sizeOf(jpeg: Buffer): Size | undefined {
@@ -36,6 +37,8 @@ export class Film {
   endedAt: number | undefined;
   /** Why there is no film, in words. */
   missing: string | undefined;
+  /** The size of the recording. */
+  private picture: Size | undefined;
   private starting: Promise<void> | undefined;
   private stopping: Promise<void> | undefined;
 
@@ -43,10 +46,20 @@ export class Film {
     private readonly page: Page,
     readonly path: string,
     private readonly size: Size | undefined,
-    private readonly clicks = true,
   ) {
     page.on("close", () => (this.endedAt ??= Date.now()));
     page.on("crash", () => (this.endedAt ??= Date.now()));
+  }
+
+  /**
+   * How much of a window the whole picture is, in the window's own pixels: a small window is filmed at
+   * its size, in the picture's corner, and a large one is made to fit.
+   */
+  shows(window: Size): Size | undefined {
+    const film: Size | undefined = this.picture;
+    if (!film) return undefined;
+    const scale: number = Math.min(1, film.width / window.width, film.height / window.height);
+    return { width: film.width / scale, height: film.height / scale };
   }
 
   /** Starts it once. Later calls wait for the same start. Never throws: `missing` says what went wrong. */
@@ -62,19 +75,25 @@ export class Film {
   }
 
   private async begin(): Promise<void> {
-    const size: Size | undefined = this.size ?? this.page.viewportSize() ?? undefined;
+    const size: Size | undefined = this.size ?? this.page.viewportSize() ?? (await this.measured());
     const first: Size | undefined = await this.roll(size);
+    this.picture = size ?? first;
     // Playwright's own trace films the page small, and whoever comes second gets that size with a
     // grey border. Taking the size as it comes fills the frame.
     if (size && first && first.width < size.width) {
       await this.page.screencast.stop();
-      await this.roll(undefined);
+      this.picture = (await this.roll(undefined)) ?? first;
     }
-    if (this.clicks) await showClicks(this.page).catch(() => undefined);
+  }
+
+  /** A window that a page opened at a size of its own is not told by Playwright how large it is. */
+  private measured(): Promise<Size | undefined> {
+    return unheard(() => this.page.evaluate(() => ({ width: innerWidth & ~1, height: innerHeight & ~1 }))).then((size) => (size.width > 0 && size.height > 0 ? size : undefined), () => undefined);
   }
 
   private async roll(size: Size | undefined): Promise<Size | undefined> {
     const called: number = Date.now();
+    let heard = false;
     let seen: (size: Size | undefined) => void;
     const first = new Promise<Size | undefined>((resolve) => (seen = resolve));
     this.startedAt = called + opening.timed;
@@ -82,7 +101,8 @@ export class Film {
       path: this.path,
       ...(size && { size }),
       onFrame: (frame) => {
-        if (typeof (frame as { timestamp?: unknown }).timestamp !== "number") this.startedAt = called + opening.untimed;
+        if (!heard && typeof (frame as { timestamp?: unknown }).timestamp !== "number") this.startedAt = Date.now() + opening.untimed;
+        heard = true;
         seen(sizeOf(frame.data));
       },
     });
