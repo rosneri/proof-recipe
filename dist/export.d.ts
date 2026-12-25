@@ -1,5 +1,5 @@
 import type { Browser } from "@playwright/test";
-import type { ProofEvent, ProofRun, ProvenFlow } from "./types.js";
+import type { ProofRun, ProvenFlow } from "./types.js";
 export interface ExportOptions {
     /** Size of the exported video in pixels. Default 1920×1080. */
     width?: number;
@@ -8,20 +8,40 @@ export interface ExportOptions {
     fps?: number;
     /** Show the side panel with the steps and the server's work. Default true; false keeps captions and the timeline. */
     panel?: boolean;
-    /** Play at a quarter speed within half a second of each check, as the player does. Default true. */
+    /** Stand still at each check long enough to read it, as the player does. Default true. */
+    hold?: boolean;
+    /** Only the seconds around each check and failure, for a place that takes small files. */
+    cut?: boolean;
+    /** Open on a card with the claim, the result and the version. Default true. */
+    card?: boolean;
+    /** Where and which version it was, for that card. */
+    where?: string;
+    /** What the run is about, for that card. */
+    subject?: string;
+    /** @deprecated Say `hold`. */
     slow?: boolean;
-    /** Target bitrate in bits per second. Default 6 Mb/s. */
+    /** Target bitrate in bits per second. Default 2 Mb/s for a video of the default size, and as much less for a smaller one. */
     bitrate?: number;
-    /** Pages filming at once, each encoding its own part. Default: one per core, up to four. */
+    /** Pages filming at once, each encoding its own part. Default: two, on more than one core. */
     parallel?: number;
     /** Told about each frame as it is filmed, for progress. */
     progress?: (done: number, total: number) => void;
 }
+/** What an exported frame shows: a moment of the recording, and when a viewer sees it, or the opening card. */
+export interface Shown {
+    film: number;
+    seen: number;
+    card?: true;
+}
+/** Long enough to read what the card says. */
+export declare function cardSeconds({ title, scenario, description }: Pick<ProvenFlow, "title" | "scenario" | "description">): number;
 /**
- * The moment of the recording each exported frame shows, in seconds. Near checks the recording
- * advances at a quarter of the frame rate, so the check stays readable, as in the player.
+ * The exported frames, by the player's clock: the recording at real speed, standing still at each
+ * check and click. Without the holds each moment keeps the time it has with them.
  */
-export declare function framesOf(events: ProofEvent[], length: number, fps: number, slow?: boolean): number[];
+export declare function framesOf(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, length: number, fps: number, hold?: boolean): Shown[];
+/** The frames around each check and failure, and the last ones. */
+export declare function cutTo(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, frames: Shown[]): Shown[];
 /**
  * Where the recording and the caption strip go in the stage. The strip is reserved along the
  * bottom and the recording is fitted into what is left above it, so a caption never covers the
@@ -32,39 +52,93 @@ export declare const layoutSource: string;
 export declare function exportPageOf(flow: ProvenFlow, options?: {
     panel?: boolean;
     rows?: number;
+    where?: string;
+    subject?: string;
+    cut?: boolean;
 }): string;
 declare global {
     interface Window {
         ready: Promise<number>;
-        show(time: number): Promise<void>;
-        startEncoder(config: Record<string, unknown>): Promise<void>;
-        encode(jpeg: string, index: number, fps: number, key: boolean): Promise<void>;
-        take(): EncodedChunk[];
-        finish(): Promise<EncodedChunk[]>;
+        /** Puts the page itself at a moment, with the recording as a video in it. The checks look at it that way. */
+        show(film: number, seen: number, card?: boolean): Promise<void>;
+        make(part: {
+            times: Shown[];
+            first: number;
+            width: number;
+            height: number;
+            fps: number;
+            config: Record<string, unknown>;
+            every: number;
+        }): Promise<{
+            data: string;
+            fullRange: boolean;
+        } | null>;
+        snap(clip?: Area): Promise<string>;
+        give(chunks: EncodedChunk[], done: number): Promise<void>;
     }
+}
+interface Area {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    scale: number;
 }
 interface EncodedChunk {
     at: number;
     key: boolean;
     data: string;
 }
+/** A video, and what it is. */
+export interface Exported {
+    video: Uint8Array;
+    kind: "mp4" | "webm";
+    /** Seconds. */
+    length: number;
+    /** Why it is not an MP4. */
+    why?: string;
+}
+/** One picture of a flow's story, as a PNG: at what went wrong, or else at the last thing that held. */
+export declare function pictureOf(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMap<string, Uint8Array>, options?: ExportOptions): Promise<Uint8Array>;
 /**
- * Films one flow's export layout in Chromium, one frame at a time, and encodes it as VP9 WebM.
- * `recording` is the flow's shown video (the .webm Playwright recorded).
+ * Makes a video of one flow in Chromium, as an MP4, or as a WebM where the browser can't.
+ * `recordings` holds the flow's .webm files by name, or is the one file of a flow with one page.
  */
-export declare function exportFlow(browser: Browser, flow: ProvenFlow, recording: Uint8Array, options?: ExportOptions): Promise<Uint8Array>;
-/** Reads a recording from the run folder, or from index.html when the run inlined it. */
-export declare function recordingOf(folder: string, file: string): Uint8Array | undefined;
+export declare function exportFlow(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMap<string, Uint8Array> | Uint8Array, options?: ExportOptions): Promise<Exported>;
+/** Reads a recording or a picture from beside the player, or from the player when it holds it. `path` is the player's folder or its page. */
+export declare function recordingOf(path: string, file: string): Uint8Array | undefined;
 export interface ExportRunOptions extends ExportOptions {
     /** Only flows whose name or title contains this text. */
     only?: string;
     /** Only the flows that failed. */
     failed?: boolean;
-    /** Told when each flow starts and finishes. */
+    /** The most bytes a video may take. One that takes more is made again, smaller. */
+    most?: number;
+    /** Told about a video that takes more than `most` all the same. */
+    tooLarge?: (file: string) => void;
+    /** Told when each flow is done, or why it isn't. */
     log?: (line: string) => void;
 }
-/** The exported file of a flow, relative to the run folder: videos/<the recording's name>. */
-export declare function exportNameOf(flow: ProvenFlow): string | undefined;
-/** Exports every chosen flow of a run folder to videos/, and returns the files written, relative to it. */
-export declare function exportRun(browser: Browser, folder: string, run: ProofRun, options?: ExportRunOptions): Promise<string[]>;
+/** GitHub takes a video of up to 10 MB from an account that doesn't pay. */
+export declare const mostOnGitHub = 10000000;
+/** The exported file of a flow, relative to the run folder: videos/<the recording's name>.mp4. */
+export declare function exportNameOf(flow: ProvenFlow, { kind, cut }?: {
+    kind?: Exported["kind"];
+    cut?: boolean;
+}): string | undefined;
+/** The recordings of a flow and the pictures shown over them, by name. */
+export declare function recordingsOf(path: string, flow: ProvenFlow): Map<string, Uint8Array>;
+/** What the card says about where and when a flow was recorded. */
+export declare function cardOf(run: ProofRun, flow: ProvenFlow): Pick<ExportOptions, "where" | "subject">;
+/**
+ * A video of at most so many bytes: as asked when that fits, or else smaller and with fewer bits.
+ * It takes two or three goes, as how well a recording compresses shows only when it is made.
+ */
+export declare function exportWithin(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMap<string, Uint8Array>, most: number, options?: ExportOptions): Promise<Exported>;
+/**
+ * Exports every chosen flow of a player to videos/, and returns the files written, relative to its
+ * folder. `path` is the player's folder, or its page when that is all there is: then the videos go
+ * to a folder named after it.
+ */
+export declare function exportRun(browser: Browser, path: string, run: ProofRun, options?: ExportRunOptions): Promise<string[]>;
 export {};

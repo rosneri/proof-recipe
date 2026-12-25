@@ -24,8 +24,12 @@ export interface SeqCheck {
 }
 export type SeqItem = SeqMessage | SeqCheck;
 export interface SeqBand {
+    /** Counted from 0; -1 for what came before the first step. */
+    number: number;
     title: string;
     at: number;
+    /** When the player shows it: "0:42". */
+    time: string;
     actor: string;
     items: SeqItem[];
 }
@@ -71,6 +75,6 @@ export declare function mermaidOf(flow: ProvenFlow): string;
 export declare function pagesOf(flow: ProvenFlow): PageLane[];
 export declare function sequenceMermaid(seq: Sequence): string;
 export declare function pagesMermaid(lanes: PageLane[]): string;
-export declare function sequenceSvg(seq: Sequence): string;
+export declare function sequenceSvg(seq: Sequence, name?: string): string;
 /** `images` maps a screenshot's path (shots/…) to what an <image> can load: a data: URI or the path. */
-export declare function pagesSvg(lanes: PageLane[], images?: Record<string, string>): string;
+export declare function pagesSvg(lanes: PageLane[], images?: Record<string, string>, name?: string): string;

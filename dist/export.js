@@ -1,44 +1,79 @@
 import { availableParallelism } from "node:os";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { webmOf } from "./webm.js";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { reelSource, reelStyle } from "./reel-view.js";
+import { clockOf, clockText } from "./clock.js";
+import { linkOf } from "./about.js";
+import { Mistake } from "./mistake.js";
+import { named, noneNamed } from "./named.js";
+import { saidOf, verdicts } from "./result.js";
+import { shortVersionText, whereText } from "./version.js";
+import { megabytes } from "./contents.js";
+import { escaped } from "./page/plain.js";
+import { exportsOf, filmsOf, stillsOf } from "./media.js";
+import { readPlayer } from "./player.js";
+import { playerPage } from "./update.js";
+import { mp4Of } from "./mp4.js";
+import { framesIn, webmOf } from "./webm.js";
 const origin = "http://localhost";
-const slowWindow = 0.5;
-const slowRate = 0.25;
-const keyEvery = 2;
+/** Seconds between whole pictures, which is how closely someone can jump in it. */
+const keyEvery = 4;
 /** The frame rate Playwright records at. */
 const recordedFps = 25;
 const layoutHeight = 1080;
 function json(value) {
     return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
-/** True for the events the player slows down at: every check and failure. */
-function slowsAt(event) {
-    return event.kind === "check" || event.kind === "fail";
+/** Long enough to read what the card says. */
+export function cardSeconds({ title, scenario, description }) {
+    const letters = [title, scenario?.groupDescription, scenario?.description ?? description].join("").length;
+    return Math.round(Math.min(8, Math.max(3, 1 + letters / 25)) * 10) / 10;
 }
 /**
- * The moment of the recording each exported frame shows, in seconds. Near checks the recording
- * advances at a quarter of the frame rate, so the check stays readable, as in the player.
+ * The exported frames, by the player's clock: the recording at real speed, standing still at each
+ * check and click. Without the holds each moment keeps the time it has with them.
  */
-export function framesOf(events, length, fps, slow = true) {
-    const times = [];
-    const marks = slow ? events.filter(slowsAt).map((event) => event.at) : [];
-    for (let at = 0; at < length - 1e-6;) {
-        times.push(at);
-        const near = marks.some((mark) => Math.abs(mark - at) < slowWindow);
-        at += (near ? slowRate : 1) / fps;
+export function framesOf(flow, length, fps, hold = true) {
+    const { holds } = clockOf(flow);
+    const frames = [];
+    let held = 0;
+    let from = 0;
+    const film = (until) => {
+        for (; from < until - 1e-6; from += 1 / fps)
+            frames.push({ film: from, seen: from + held });
+    };
+    for (const { at, for: long } of holds) {
+        film(Math.min(at, length));
+        if (hold)
+            for (let still = 0; still < long - 1e-6; still += 1 / fps)
+                frames.push({ film: Math.min(at, length), seen: at + held + still });
+        held += long;
     }
-    return times;
+    film(length);
+    return frames;
+}
+/** Seconds of the recording kept before a check, to see what led to it, and after it. */
+const before = 1.5;
+const after = 0.4;
+/** The frames around each check and failure, and the last ones. */
+export function cutTo(flow, frames) {
+    const told = clockOf(flow).holds.filter(({ event }) => event !== undefined && ["check", "fail"].includes(flow.events[event].kind));
+    if (told.length === 0)
+        return frames;
+    return frames.filter(({ film, seen }) => told.some((hold) => film >= hold.at - before && film <= hold.at + after && seen < hold.seen + hold.for + after + 1e-6));
 }
 const style = `
-:root{--bg:#16191c;--panel:#1f2327;--row:#262b30;--ink:#eef1f3;--mute:#a3adb5;--line:#353b41;--ok:#4cd38a;--bad:#f0b429;--snap:#6cb6ff}
+:root{--bg:#16191c;--panel:#1f2327;--row:#262b30;--ink:#eef1f3;--mute:#a3adb5;--line:#353b41;--ok:#4cd38a;--bad:#ff8579;--snap:#6cb6ff}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;width:100%;height:100%;overflow:hidden}
 body{background:var(--bg);color:var(--ink);font:22px/1.4 system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 30%;grid-template-rows:minmax(0,1fr) auto;gap:20px;padding:24px}
 body.nopanel{grid-template-columns:minmax(0,1fr)}
 body.nopanel .panel{display:none}
 .stage{position:relative;border-radius:12px;background:#000;overflow:hidden}
-video{position:absolute;display:block;background:#000}
+${reelStyle}
+.reel{position:absolute;aspect-ratio:auto}
+.whose{position:absolute;padding:4px 14px;border-radius:8px;background:var(--panel);font-size:20px;white-space:nowrap}
+.whose[hidden]{display:none}
 .cap{position:absolute;display:flex;align-items:flex-start;gap:12px;padding:10px 16px;border-radius:10px;background:var(--panel);font-size:24px;line-height:1.3;overflow:hidden}
 .cap[hidden]{visibility:hidden}
 .cap .sq{margin-top:.45em}
@@ -46,11 +81,10 @@ video{position:absolute;display:block;background:#000}
 .cap .say{flex:1 1 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .cap.fail{outline:3px solid var(--bad)}
 .sq{flex:none;width:16px;height:16px;border-radius:4px;background:var(--mute)}.sq.check{background:var(--ok)}.sq.fail{background:var(--bad)}.sq.hint{background:none;border:2px solid var(--mute)}.sq.snapshot{background:var(--snap)}
-.clock{position:absolute;padding:4px 10px;border-radius:8px;background:rgba(0,0,0,.75);font:18px ui-monospace,monospace}
 .panel{display:flex;flex-direction:column;gap:14px;background:var(--panel);border-radius:12px;padding:20px;overflow:hidden}
 h1{margin:0;font-size:28px;line-height:1.2}
 .meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--mute);font-size:18px}
-.verdict{padding:2px 10px;border-radius:6px;font-weight:600;color:#16191c;background:var(--ok)}.verdict.failed{background:var(--bad)}
+.verdict{padding:2px 10px;border-radius:6px;font-weight:600;color:#16191c;background:var(--ok)}.verdict.bad{background:var(--bad)}.verdict.none{background:var(--mute)}
 .steps{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:6px;position:relative}
 .step{border-radius:10px;padding:8px 12px;background:var(--row);color:var(--mute)}
 .step .t{display:flex;gap:10px}.step .n{flex:none;width:1.6em;color:var(--mute)}
@@ -81,7 +115,12 @@ h1{margin:0;font-size:28px;line-height:1.2}
 .mk.k-snapshot{background:var(--snap);height:20px}
 .mk.minor{height:18px}.mk.critical{height:36px;width:8px}
 .head{position:absolute;bottom:0;width:4px;height:40px;margin-left:-2px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px var(--bg)}
+#card{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;justify-content:center;gap:22px;padding:0 14%;background:var(--bg)}
+#card[hidden]{display:none}
+#card h2{margin:0;font-size:52px;line-height:1.15}#card p{margin:0;font-size:28px;color:var(--ink)}#card .mute{color:var(--mute);font-size:22px;overflow-wrap:anywhere}
+#card .verdict{align-self:flex-start;font-size:26px}
 .time{font:20px ui-monospace,monospace;color:var(--mute);white-space:nowrap}
+body.bare .reel>video,body.bare .pointing{visibility:hidden}
 `;
 /**
  * Where the recording and the caption strip go in the stage. The strip is reserved along the
@@ -99,34 +138,51 @@ export const layoutSource = `function layoutOf(box, ratio, strip, gap) {
 }`;
 const script = `
 ${layoutSource}
+${reelSource}
 const flow = JSON.parse(document.getElementById("flow").textContent);
 const settings = JSON.parse(document.getElementById("settings").textContent);
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, value) => { const node = document.createElement(tag); if (className) node.className = className; if (value !== undefined) node.textContent = value; return node; };
-const video = $("video");
+/** A recording comes in parts, because Chromium takes no message of 100 MB. */
+async function filmOf(file) {
+  const parts = [];
+  for (let from = 0, whole = 1; from < whole; ) {
+    const answer = await fetch("/film/" + encodeURIComponent(file) + "?from=" + from);
+    if (!answer.ok) throw new Error("There is no recording " + file);
+    const part = await answer.blob();
+    parts.push(part);
+    whole = Number(answer.headers.get("x-whole"));
+    from += part.size || whole;
+  }
+  return new Blob(parts, { type: parts[0].type });
+}
+const video = reelOf(flow, async (file) => URL.createObjectURL(await filmOf(file)), 1 / settings.sourceFps);
+$("stage").prepend(video);
 const stage = $("stage");
 if (!settings.panel) document.body.classList.add("nopanel");
 $("title").textContent = flow.title;
-const verdict = el("span", "verdict" + (flow.verdict === "failed" ? " failed" : ""), flow.verdict);
+const verdict = el("span", "verdict " + settings.said.tone, settings.said.sign + " " + settings.said.label);
 $("meta").append(verdict, el("span", "", flow.project));
 if (flow.scenario && flow.scenario.params) $("meta").append(el("span", "", Object.entries(flow.scenario.params).map(([key, value]) => key + ": " + value).join(" · ")));
 $("error").textContent = flow.error || "";
+const scenario = flow.scenario || {};
+$("card").append(...[
+  el("span", "verdict " + settings.said.tone, settings.said.sign + " " + settings.said.label),
+  el("h2", "", flow.title),
+  scenario.groupDescription && el("p", "", scenario.groupDescription),
+  (scenario.description || flow.description) && el("p", "", scenario.description || flow.description),
+  flow.error && el("p", "", flow.error),
+  settings.where && el("p", "mute", settings.where),
+  settings.subject && el("p", "mute", settings.subject),
+  settings.cut && el("p", "mute", "Cut to the seconds around each check"),
+].filter(Boolean));
 
-const steps = [];
-let open = null;
-flow.events.forEach((event) => {
-  if (event.kind === "step" || open === null) {
-    open = { at: event.at, title: event.kind === "step" ? event : null, events: [] };
-    steps.push(open);
-  }
-  if (event.kind !== "step") open.events.push(event);
-});
-let number = 0;
+const steps = stepsOf(flow).map((step) => ({ ...step, events: step.events.map((each) => each.event).filter((event) => event.kind !== "step") }));
 steps.forEach((step) => {
   step.box = el("div", "step");
   const line = el("div", "t");
   const n = el("span", "n");
-  if (step.title) { number += 1; n.append(el("span", "", String(number))); }
+  if (step.title) n.append(el("span", "", String(step.number + 1)));
   line.append(n, el("span", "", step.title ? step.title.text : "Before the first step"));
   const evs = el("div", "evs");
   step.evNodes = step.events.map((event) => {
@@ -143,13 +199,16 @@ const isCheck = (event) => event.kind === "check" || event.kind === "fail";
 const hasSeverity = flow.events.some((event) => isCheck(event) && event.severity);
 const severityOf = (event) => event.severity || "major";
 const captioned = flow.events.filter((event) => event.kind === "check" || event.kind === "fail" || event.kind === "snapshot");
-let length = 0;
+let length = 0, filmed = 0;
+const timed = new Map(flow.events.map((event, index) => [event, settings.moments[index]]));
+const momentOf = (event) => timed.get(event);
+const clock = (seconds) => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 
-const gap = 16, pad = 16, clockWidth = 150, lowest = 44;
+const gap = 16, pad = 16, lowest = 44;
 // The tallest caption (three lines at most) decides the strip's height once, so the recording never changes size between frames.
 function stripHeight(width) {
   const cap = $("cap");
-  cap.style.width = Math.max(width - pad * 2 - clockWidth, 200) + "px";
+  cap.style.width = Math.max(width - pad * 2, 200) + "px";
   cap.hidden = false;
   let tallest = 0;
   captioned.forEach((event) => { fillCaption(event); tallest = Math.max(tallest, cap.offsetHeight); });
@@ -161,24 +220,27 @@ function fitVideo() {
   const box = stage.getBoundingClientRect();
   const ratio = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
   const strip = stripHeight(box.width);
-  const at = layoutOf({ width: box.width, height: box.height - pad }, ratio, strip, gap);
+  const tag = video.clips.length > 1 ? 44 : 0;
+  const at = layoutOf({ width: box.width, height: box.height - pad - tag }, ratio, strip, gap);
+  at.video.top += tag;
+  at.strip.top += tag;
+  $("whose").style.left = at.video.left + "px";
   Object.assign(video.style, { left: at.video.left + "px", top: at.video.top + "px", width: at.video.width + "px", height: at.video.height + "px" });
-  Object.assign($("cap").style, { left: pad + "px", top: at.strip.top + "px", maxWidth: at.strip.width - pad * 2 - clockWidth + "px" });
-  Object.assign($("clock").style, { right: pad + "px", top: at.strip.top + (strip - $("clock").offsetHeight) / 2 + "px" });
+  Object.assign($("cap").style, { left: pad + "px", top: at.strip.top + "px", maxWidth: at.strip.width - pad * 2 + "px" });
 }
 
 function fillCaption(current) {
   const cap = $("cap");
   cap.className = "cap" + (current && current.kind === "fail" ? " fail" : "");
   cap.replaceChildren();
-  if (current) cap.append(el("span", "sq " + current.kind), el("b", "", current.kind + (hasSeverity && current.kind === "check" ? " · " + severityOf(current) : "")), el("span", "say", current.text));
+  if (current) cap.append(el("span", "sq " + current.kind), el("b", "", current.kind + (hasSeverity && current.kind === "check" ? " · " + severityOf(current) : "")), el("span", "say", current.text + (current.notFilmed ? " (on a page that was not filmed)" : current.valuesOnly && video.clips.length ? " (compares values)" : "")));
 }
 
 function layMarks() {
   const track = $("track");
   flow.events.forEach((event) => {
     const mark = el("span", "mk k-" + event.kind + (isCheck(event) && event.kind !== "fail" ? " " + severityOf(event) : ""));
-    mark.style.left = (event.at / length) * 100 + "%";
+    mark.style.left = (momentOf(event) / length) * 100 + "%";
     track.insertBefore(mark, $("head"));
   });
 }
@@ -192,13 +254,13 @@ function rowOf(entry) {
 let lastStep = -2;
 function paint(time) {
   let now = -1;
-  steps.forEach((step, at) => { if (step.at <= time) now = at; });
+  steps.forEach((step, at) => { if ((step.title ? momentOf(step.title) : 0) <= time + 1e-6) now = at; });
   steps.forEach((step, at) => {
-    const failed = step.events.some((event) => event.kind === "fail" && event.at <= time);
+    const failed = step.events.some((event) => event.kind === "fail" && momentOf(event) <= time + 1e-6);
     step.box.classList.toggle("now", at === now);
     step.box.classList.toggle("done", at < now && !failed);
     step.box.classList.toggle("fail", failed);
-    step.events.forEach((event, index) => step.evNodes[index].classList.toggle("on", event.at <= time));
+    step.events.forEach((event, index) => step.evNodes[index].classList.toggle("on", momentOf(event) <= time + 1e-6));
   });
   if (now !== lastStep) {
     lastStep = now;
@@ -209,18 +271,20 @@ function paint(time) {
       const before = steps[Math.max(0, now - 1)].box;
       list.scrollTop = box.offsetTop + box.offsetHeight > list.clientHeight ? before.offsetTop : 0;
     }
-    const rows = flow.trail.filter((entry) => entry.step === Math.max(now, 0));
+    const rows = now < 0 ? [] : flow.trail.filter((entry) => entry.step === steps[now].number && entry.matched !== "time");
+    $("rows-title").textContent = flow.trailStandIn ? "Made-up server rows (stand-in)" : rows.length > 0 && rows.every((row) => row.source === "test") ? "Noted by the test in this step" : "On the server in this step";
     $("server").hidden = !flow.trailRead && rows.length === 0;
     $("rows").replaceChildren(...rows.slice(0, settings.rows).map(rowOf));
     if (rows.length > settings.rows) $("rows").append(el("div", "", "+ " + (rows.length - settings.rows) + " more"));
     if (rows.length === 0) $("rows").append(el("div", "", "Nothing on the server in this step"));
   }
-  $("error").hidden = !flow.error || !flow.events.some((event) => event.kind === "fail" && event.at <= time);
-  const current = captioned.filter((event) => event.at <= time).pop();
+  $("error").hidden = !flow.error || !flow.events.some((event) => event.kind === "fail" && momentOf(event) <= time + 1e-6);
+  const current = captioned.filter((event) => momentOf(event) <= time + 1e-6).pop();
+  $("whose").hidden = video.clips.length < 2;
+  $("whose").textContent = labelOf(flow, video.shown);
   $("cap").hidden = !current;
   fillCaption(current);
-  $("clock").textContent = time.toFixed(2) + " s";
-  $("time").textContent = time.toFixed(2) + " / " + length.toFixed(2) + " s";
+  $("time").textContent = clock(time) + " / " + clock(length);
   $("played").style.width = (time / length) * 100 + "%";
   $("head").style.left = (time / length) * 100 + "%";
 }
@@ -228,73 +292,275 @@ function paint(time) {
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 
 window.ready = (async () => {
-  const blob = await (await fetch("/video.webm")).blob();
-  video.src = URL.createObjectURL(blob);
-  await new Promise((done, fail) => { video.onloadedmetadata = done; video.onerror = () => fail(new Error("The recording did not load")); });
-  // Recordings without a duration in their header report Infinity until the end is sought.
-  if (!Number.isFinite(video.duration)) {
-    video.currentTime = 1e7;
-    await new Promise((done) => { video.onseeked = done; });
+  // The proof is as long as its longest recording. An older one says its length only once its end is sought.
+  if (!flow.clips) {
+    const film = video.querySelector("video");
+    if (film) {
+      if (!film.readyState) await new Promise((done, fail) => { film.onloadedmetadata = done; film.onerror = () => fail(new Error("The recording did not load")); });
+      if (!Number.isFinite(film.duration)) {
+        film.currentTime = 1e7;
+        await new Promise((done) => { film.onseeked = done; });
+      }
+    }
   }
-  const last = flow.events.length ? flow.events[flow.events.length - 1].at : 0;
-  length = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : last + 2;
+  const films = [...video.querySelectorAll("video")];
+  const opening = films.find((film) => !film.hidden);
+  if (opening && !opening.readyState) await new Promise((done, fail) => { opening.addEventListener("loadedmetadata", done); opening.onerror = () => fail(new Error("The recording did not load")); });
+  filmed = video.duration;
+  length = filmed + settings.held;
   fitVideo();
   layMarks();
-  return length;
+  return filmed;
 })();
 
-// Seeks to the middle of the recorded frame, so moments within one frame (as when slowed) seek once.
-const recorded = 1 / settings.sourceFps;
-window.show = async (time) => {
-  const at = Math.min((Math.floor(time / recorded + 1e-6) + 0.5) * recorded, Math.max(0, length - 0.001));
-  if (Math.abs(video.currentTime - at) > 1e-6) {
-    const sought = new Promise((done) => { video.onseeked = done; });
-    video.currentTime = at;
-    await sought;
+// The reel shows the middle of a recorded frame, so moments within one frame (as when slowed) seek once.
+window.show = async (time, seen, card) => {
+  $("card").hidden = !card;
+  // Another page may have to come up first, and a page that just came up has to load.
+  // Just past the moment, so the frame shown is the one a check looked at.
+  video.currentTime = Math.min(filmed, time + 0.001);
+  const film = [...video.querySelectorAll("video")].find((each) => !each.hidden);
+  await video.settled;
+  while (film && (film.seeking || film.readyState < 2)) {
+    if (film.error) throw new Error("The recording did not load");
+    await frame();
   }
-  paint(time);
+  paint(seen);
+  // Nothing is in the way of a check that is being read.
+  const reading = settings.holds.some((hold) => hold.event !== undefined && hold.seen <= seen + 1e-6 && seen < hold.seen + hold.for);
+  video.pointAt(settings.holds, seen, false, !reading);
+  await video.stilled;
   await frame();
 };
 
-let encoder = null;
-const chunks = [];
-window.startEncoder = async (config) => {
+// ---- Making the video: what rarely changes is a picture of this page, and the rest is drawn over it. ----
+const ratio = window.devicePixelRatio;
+const roundOf = (box) => { const at = box.getBoundingClientRect(); return { x: at.left * ratio, y: at.top * ratio, width: at.width * ratio, height: at.height * ratio }; };
+
+/** The pictures of a recording one after the other. Seeking a video goes back to its last whole picture each time. */
+async function decoded(file) {
+  const answer = await fetch("/frames/" + encodeURIComponent(file));
+  if (!answer.ok || !window.VideoDecoder) return null;
+  const { codec, frames } = await answer.json();
+  if (!(await VideoDecoder.isConfigSupported({ codec })).supported) return null;
+  const bytes = new Uint8Array(await (await filmOf(file)).arrayBuffer());
+  const come = [];
+  let broken = null, wake = () => {}, fed = 0, now = null, ended = false;
+  const decoder = new VideoDecoder({ output: (picture) => { come.push(picture); wake(); }, error: (error) => { broken = error; wake(); } });
+  decoder.configure({ codec });
+  return async (seconds) => {
+    const until = Math.round(seconds * 1e6);
+    // Far ahead, it goes on from the last whole picture before.
+    let key = -1;
+    for (let index = fed; index < frames.length && frames[index].at * 1000 <= until; index += 1) if (frames[index].key) key = index;
+    if (key > fed) fed = key;
+    for (;;) {
+      if (broken) throw new Error("The recording could not be read: " + broken.message);
+      while (come.length && (!now || come[0].timestamp <= until)) { if (now) now.close(); now = come.shift(); }
+      if (come.length || (ended && now)) return now;
+      if (fed === frames.length) {
+        if (ended) return null;
+        await decoder.flush();
+        ended = true;
+        continue;
+      }
+      while (fed < frames.length && decoder.decodeQueueSize < 8) {
+        const { at, key: whole, from, size } = frames[fed];
+        decoder.decode(new EncodedVideoChunk({ type: whole ? "key" : "delta", timestamp: Math.round(at * 1000), data: bytes.subarray(from, from + size) }));
+        fed += 1;
+      }
+      await new Promise((done) => { wake = done; if (come.length || broken) done(); decoder.addEventListener("dequeue", done, { once: true }); });
+    }
+  };
+}
+/** The same from the page's own video, for a recording that can't be taken apart. */
+const soughtIn = (film) => async (seconds) => {
+  if (Math.abs(film.currentTime - seconds) > 1e-6) await new Promise((done) => { film.addEventListener("seeked", done, { once: true }); film.currentTime = seconds; });
+  return film;
+};
+
+const handPath = new Path2D("M1 1v13.2l3.3-3 2.1 5 2.4-1-2.1-4.9h4.4z");
+function drawPointing(to) {
+  const { node, ring, field, hand } = video.pointing;
+  if (node.hidden) return;
+  const area = roundOf(node);
+  to.save();
+  to.beginPath();
+  to.rect(area.x, area.y, area.width, area.height);
+  to.clip();
+  const outlined = (shape, line) => {
+    to.lineWidth = line * ratio;
+    to.strokeStyle = "#7c3aed";
+    shape(line / 2);
+    to.stroke();
+    to.lineWidth = 2 * ratio;
+    to.strokeStyle = "#fff";
+    shape(-1);
+    to.stroke();
+  };
+  if (!field.hidden) {
+    const at = roundOf(field);
+    outlined((inset) => { const by = inset * ratio; to.beginPath(); to.roundRect(at.x + by, at.y + by, at.width - 2 * by, at.height - 2 * by, Math.max(0, 5 * ratio - by)); }, 3);
+  }
+  if (!ring.hidden) {
+    const at = roundOf(ring);
+    const x = at.x + at.width / 2, y = at.y + at.height / 2;
+    const circle = (inset) => { to.beginPath(); to.arc(x, y, at.width / 2 - inset * ratio, 0, 2 * Math.PI); };
+    circle(0);
+    to.fillStyle = "rgba(124,58,237,.2)";
+    to.fill();
+    outlined(circle, 3);
+  }
+  if (!hand.hasAttribute("hidden")) {
+    const at = roundOf(hand);
+    to.translate(at.x, at.y);
+    to.scale(at.width / 12, at.height / 18);
+    to.lineJoin = "round";
+    to.shadowColor = "rgba(0,0,0,.5)";
+    to.shadowBlur = 4 * ratio;
+    to.shadowOffsetY = ratio;
+    to.fillStyle = "#111";
+    to.fill(handPath);
+    to.shadowColor = "transparent";
+    to.strokeStyle = "#fff";
+    to.lineWidth = 1.2;
+    to.stroke(handPath);
+  }
+  to.restore();
+}
+
+const pictureOf = async (area) => {
+  await frame();
+  return createImageBitmap(await (await fetch("data:image/png;base64," + await window.snap(area ? { x: area.x / ratio, y: area.y / ratio, width: area.width / ratio, height: area.height / ratio, scale: 1 } : undefined))).blob());
+};
+
+/** Makes the frames from one place to another, and hands them over in order. */
+window.make = async ({ times, first, width, height, fps, config, every }) => {
+  video.frozen = true;
+  const time = $("time");
+  time.textContent = clock(length) + " / " + clock(length);
+  const longest = time.textContent, timeWidth = time.getBoundingClientRect().width * ratio;
+  time.style.minWidth = Math.ceil(time.getBoundingClientRect().width) + "px";
+  fitVideo();
+  const canvas = new OffscreenCanvas(width, height);
+  const to = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+  to.imageSmoothingQuality = "medium";
+  // The line of the timeline as it is at the end. As much of it is shown as has been played.
+  const line = roundOf($("track"));
+  const strip = { x: 0, y: Math.floor(line.y / ratio) * ratio, width, height: Math.min(height, Math.ceil((line.y + line.height) / ratio) * ratio) - Math.floor(line.y / ratio) * ratio };
+  $("card").hidden = true;
+  $("head").style.visibility = "hidden";
+  $("played").style.width = "100%";
+  time.style.visibility = "hidden";
+  const played = await pictureOf(strip);
+  $("played").style.visibility = "hidden";
+  document.body.classList.add("bare");
+  const written = getComputedStyle(time);
+  const stageAt = roundOf(stage), reelAt = roundOf(video), timeAt = roundOf(time);
+
+  let failed = null, given = [], description = null;
   const support = await VideoEncoder.isConfigSupported(config);
   if (!support.supported) throw new Error("This browser cannot encode " + config.codec);
-  encoder = new VideoEncoder({
-    output: (chunk) => {
+  const encoder = new VideoEncoder({
+    output: (chunk, about) => {
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
-      let binary = "";
-      for (let index = 0; index < data.length; index += 0x8000) binary += String.fromCharCode.apply(null, data.subarray(index, index + 0x8000));
-      chunks.push({ at: chunk.timestamp / 1000, key: chunk.type === "key", data: btoa(binary) });
+      const own = about && about.decoderConfig;
+      if (own && own.description && !description) description = { data: textOf(new Uint8Array(ArrayBuffer.isView(own.description) ? own.description.buffer.slice(own.description.byteOffset, own.description.byteOffset + own.description.byteLength) : own.description)), fullRange: Boolean(own.colorSpace && own.colorSpace.fullRange) };
+      given.push({ at: chunk.timestamp / 1000, key: chunk.type === "key", data: textOf(data) });
     },
-    error: (error) => { window.encodeError = String(error); },
+    error: (error) => { failed = error; },
   });
   encoder.configure(config);
-  encoder.width = config.width;
-  encoder.height = config.height;
+  const readers = new Map();
+  let scene = null, key = "", last = -1, whole = -Infinity, before = "";
+  for (let index = 0; index < times.length; index += 1) {
+    const { film, seen, card } = times[index];
+    $("card").hidden = !card;
+    video.currentTime = Math.min(filmed, film + 0.001);
+    const now = card ? null : video.film;
+    if (now && !now.video.readyState) await new Promise((done, fail) => { now.video.addEventListener("loadedmetadata", done, { once: true }); now.video.addEventListener("error", () => fail(new Error("The recording did not load")), { once: true }); });
+    paint(seen);
+    const reading = settings.holds.some((hold) => hold.event !== undefined && hold.seen <= seen + 1e-6 && seen < hold.seen + hold.for);
+    video.pointAt(settings.holds, seen, false, !reading);
+    await video.stilled;
+    // What stands still needs few pictures. The line of the timeline goes on.
+    const still = card ? "card" : JSON.stringify([film, video.laid, video.pointing.node.hidden ? "" : seen, sceneOf(seen)]);
+    const rest = still === before && index - last < (card ? fps : Math.max(1, Math.round(fps / 5)));
+    before = still;
+    if (rest && index < times.length - 1) continue;
+    last = index;
+    const wanted = card ? "card" : sceneOf(seen);
+    if (wanted !== key) {
+      if (scene) scene.close();
+      scene = await pictureOf();
+      key = wanted;
+    }
+    to.drawImage(scene, 0, 0, width, height);
+    if (now && !video.laid) {
+      if (!readers.has(now.file)) readers.set(now.file, (await decoded(now.file)) || soughtIn(now.video));
+      const picture = await readers.get(now.file)(now.at);
+      if (picture) {
+        const own = { width: picture.displayWidth || picture.videoWidth, height: picture.displayHeight || picture.videoHeight };
+        const scale = Math.min(reelAt.width / own.width, reelAt.height / own.height);
+        to.save();
+        to.beginPath();
+        to.roundRect(stageAt.x, stageAt.y, stageAt.width, stageAt.height, 12 * ratio);
+        to.clip();
+        to.drawImage(picture, reelAt.x + (reelAt.width - own.width * scale) / 2, reelAt.y + (reelAt.height - own.height * scale) / 2, own.width * scale, own.height * scale);
+        to.restore();
+      }
+    }
+    if (!card) {
+      drawPointing(to);
+      const x = line.x + (seen / length) * line.width;
+      if (x > line.x) to.drawImage(played, 0, 0, (x * played.width) / width, played.height, 0, strip.y, x, strip.height);
+      const head = { x: x - 2 * ratio, y: line.y + line.height - 40 * ratio, width: 4 * ratio, height: 40 * ratio };
+      for (const [colour, by] of [["#16191c", 2 * ratio], ["#fff", 0]]) { to.fillStyle = colour; to.beginPath(); to.roundRect(head.x - by, head.y - by, head.width + 2 * by, head.height + 2 * by, 2 * ratio + by); to.fill(); }
+      to.font = 20 * ratio + "px " + written.fontFamily;
+      to.fillStyle = written.color;
+      // The page rounds the width of a digit with some fonts, and a canvas doesn't.
+      to.letterSpacing = "0px";
+      to.letterSpacing = (timeWidth - to.measureText(longest).width) / longest.length + "px";
+      const size = to.measureText("0");
+      to.fillText(clock(seen) + " / " + clock(length), timeAt.x, timeAt.y + (timeAt.height - size.fontBoundingBoxAscent - size.fontBoundingBoxDescent) / 2 + size.fontBoundingBoxAscent);
+    }
+    const isWhole = index - whole >= every;
+    if (isWhole) whole = index;
+    const picture = new VideoFrame(canvas, { timestamp: Math.round(((first + index) * 1e6) / fps) });
+    encoder.encode(picture, { keyFrame: isWhole });
+    picture.close();
+    while (encoder.encodeQueueSize > 2 && !failed) await new Promise((done) => encoder.addEventListener("dequeue", done, { once: true }));
+    if (failed) throw failed;
+    if (given.length >= 50) await window.give(given.splice(0), first + index);
+  }
+  await encoder.flush();
+  if (failed) throw failed;
+  await window.give(given.splice(0), first + times.length);
+  encoder.close();
+  return description;
 };
-window.encode = async (jpeg, index, fps, key) => {
-  if (window.encodeError) throw new Error(window.encodeError);
-  const bitmap = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + jpeg)).blob(), { resizeWidth: encoder.width, resizeHeight: encoder.height });
-  const frame = new VideoFrame(bitmap, { timestamp: Math.round((index * 1e6) / fps), duration: Math.round(1e6 / fps) });
-  encoder.encode(frame, { keyFrame: key });
-  frame.close();
-  bitmap.close();
-  while (encoder.encodeQueueSize > 2) await new Promise((done) => encoder.addEventListener("dequeue", done, { once: true }));
-};
-window.take = () => chunks.splice(0, chunks.length);
-window.finish = async () => { await encoder.flush(); encoder.close(); if (window.encodeError) throw new Error(window.encodeError); return window.take(); };
+function textOf(data) {
+  let binary = "";
+  for (let index = 0; index < data.length; index += 0x8000) binary += String.fromCharCode.apply(null, data.subarray(index, index + 0x8000));
+  return btoa(binary);
+}
+/** Names what the page looks like at a moment, but for the recording, the pointer and the timeline. */
+function sceneOf(seen) {
+  const on = flow.events.filter((event) => momentOf(event) <= seen + 1e-6).length;
+  return [on, lastStep, video.shown, video.laid || "", video.film ? 1 : 0].join(" ");
+}
 `;
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
 export function exportPageOf(flow, options = {}) {
-    const settings = { panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
+    const { holds, moments } = clockOf(flow);
+    const settings = { said: saidOf(flow), moments, holds, where: options.where, subject: options.subject, cut: options.cut ?? false, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
     return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>${flow.flow}</title>
+<html lang="en"><head><meta charset="utf-8"><title>${escaped(flow.flow)}</title>
 <style>${style}</style></head><body>
-<div class="stage" id="stage"><video id="video" muted playsinline preload="auto"></video><div class="cap" id="cap" hidden></div><div class="clock" id="clock"></div></div>
-<aside class="panel"><h1 id="title"></h1><div class="meta" id="meta"></div><div class="steps" id="steps"></div><div class="error" id="error" hidden></div><div class="server" id="server"><h2>On the server in this step</h2><div id="rows"></div></div></aside>
+<div id="card" hidden></div>
+<div class="stage" id="stage"><div class="whose" id="whose" hidden></div><div class="cap" id="cap" hidden></div></div>
+<aside class="panel"><h1 id="title"></h1><div class="meta" id="meta"></div><div class="steps" id="steps"></div><div class="error" id="error" hidden></div><div class="server" id="server"><h2 id="rows-title">On the server in this step</h2><div id="rows"></div></div></aside>
 <div class="timeline"><div class="track" id="track"><span class="played" id="played"></span><span class="head" id="head"></span></div><span class="time" id="time"></span></div>
 <script type="application/json" id="flow">${json(flow)}</script>
 <script type="application/json" id="settings">${json(settings)}</script>
@@ -302,119 +568,240 @@ export function exportPageOf(flow, options = {}) {
 </body></html>
 `;
 }
-/**
- * Films one flow's export layout in Chromium, one frame at a time, and encodes it as VP9 WebM.
- * `recording` is the flow's shown video (the .webm Playwright recorded).
- */
-export async function exportFlow(browser, flow, recording, options = {}) {
+function defaultBitrate(width, height, fps) {
+    return Math.round((width * height * fps * 2_000_000) / (1920 * 1080 * 25));
+}
+function blocksOf(width, height) {
+    return Math.ceil(width / 16) * Math.ceil(height / 16);
+}
+/** H.264 as GitHub, Safari and QuickTime take it: the smallest level that holds the size. */
+function h264For(width, height, fps) {
+    const blocks = blocksOf(width, height);
+    return blocks <= 8_192 && blocks * fps <= 245_760 ? "avc1.640028" : blocks <= 8_704 && blocks * fps <= 522_240 ? "avc1.64002a" : "avc1.640033";
+}
+/** The most bytes of a recording in one message to the browser. They travel as base64, a third longer. */
+const mostAtOnce = 32 * 1024 * 1024;
+/** A browser window with the export page of a flow in it, and the flow's recordings where the page looks for them. */
+async function staged(browser, flow, recordings, options) {
+    const films = recordings instanceof Uint8Array ? new Map([[flow.video ?? "", recordings]]) : recordings;
     const width = options.width ?? 1920;
     const height = options.height ?? 1080;
-    const fps = options.fps ?? 25;
-    const html = exportPageOf(flow, { panel: options.panel });
+    const html = exportPageOf(flow, { panel: options.panel, ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }) });
     // The layout is drawn for a 1080-pixel-high screen and scaled to the asked size, so text keeps its proportion.
     const scale = height / layoutHeight;
-    const viewport = { width: Math.round(width / scale), height: layoutHeight };
-    const context = await browser.newContext({ viewport, deviceScaleFactor: scale });
-    try {
-        // localhost is a secure context, which WebCodecs needs.
-        await context.route(`${origin}/**`, (route) => {
-            const path = new URL(route.request().url()).pathname;
-            if (path === "/video.webm")
-                return route.fulfill({ body: Buffer.from(recording), contentType: "video/webm" });
+    const context = await browser.newContext({ viewport: { width: Math.round(width / scale), height: layoutHeight }, deviceScaleFactor: scale });
+    // localhost is a secure context, which WebCodecs needs.
+    await context.route(`${origin}/**`, (route) => {
+        const { pathname: path, searchParams } = new URL(route.request().url());
+        const [, folder, name = ""] = /^\/(film|frames)\/(.*)$/.exec(path) ?? [];
+        if (folder === undefined)
             return route.fulfill({ body: html, contentType: "text/html; charset=utf-8" });
-        });
-        const opened = async () => {
-            const page = await context.newPage();
-            await page.goto(`${origin}/export`);
-            const length = await page.evaluate(() => window.ready);
-            return { page, length };
-        };
-        const first = await opened();
-        const times = framesOf(flow.events, first.length, fps, options.slow ?? true);
-        // Each page films one run of whole key-frame groups with its own encoder; VP9 groups that
-        // start on a key frame join into one stream.
-        const group = fps * keyEvery;
-        const groups = Math.ceil(times.length / group);
-        const workers = Math.max(1, Math.min(options.parallel ?? defaultParallel(), groups));
-        const per = Math.ceil(groups / workers) * group;
-        let done = 0;
-        const film = async (page, from, to) => {
-            const frames = [];
-            const collect = (chunks) => {
-                for (const chunk of chunks)
-                    frames.push({ at: chunk.at, key: chunk.key, data: Buffer.from(chunk.data, "base64") });
-            };
-            // The DevTools screenshot hands back base64 directly and can skip its slower encoder settings.
-            const cdp = await context.newCDPSession(page);
-            await page.evaluate((config) => window.startEncoder(config), { codec: "vp09.00.10.08", width, height, bitrate: options.bitrate ?? 6_000_000, framerate: fps });
-            for (let index = from; index < to; index += 1) {
-                await page.evaluate((at) => window.show(at), times[index] ?? 0);
-                const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 92, optimizeForSpeed: true });
-                await page.evaluate(([data, at, rate, key]) => window.encode(data, at, rate, key), [shot.data, index, fps, (index - from) % group === 0]);
-                if ((index - from) % 50 === 49)
-                    collect(await page.evaluate(() => window.take()));
-                done += 1;
-                options.progress?.(done, times.length);
-            }
-            collect(await page.evaluate(() => window.finish()));
-            return frames;
-        };
-        const parts = [];
-        for (let worker = 0; worker < workers; worker += 1) {
-            const from = worker * per;
-            const to = Math.min(times.length, from + per);
-            if (from >= to)
-                break;
-            parts.push((worker === 0 ? Promise.resolve(first) : opened()).then(({ page }) => film(page, from, to)));
-        }
-        const frames = (await Promise.all(parts)).flat().sort((a, b) => a.at - b.at);
-        return webmOf({ codec: "V_VP9", width, height, fps }, frames);
+        const film = films.get(decodeURIComponent(name));
+        if (film === undefined)
+            return route.fulfill({ status: 404 });
+        const from = Number(searchParams.get("from") ?? 0);
+        if (folder === "film")
+            return route.fulfill({ body: Buffer.from(film.subarray(from, from + mostAtOnce)), contentType: name.endsWith(".webm") ? "video/webm" : name.endsWith(".jpg") ? "image/jpeg" : "image/png", headers: { "accept-ranges": "none", "x-whole": String(film.length) } });
+        const known = framesIn(film);
+        return known ? route.fulfill({ body: JSON.stringify(known), contentType: "application/json" }) : route.fulfill({ status: 404 });
+    });
+    return { context, width, height };
+}
+/** One picture of a flow's story, as a PNG: at what went wrong, or else at the last thing that held. */
+export async function pictureOf(browser, flow, recordings, options = {}) {
+    const { context } = await staged(browser, flow, recordings, options);
+    try {
+        const page = await context.newPage();
+        await page.goto(`${origin}/export`);
+        await page.evaluate(() => window.ready);
+        const told = clockOf(flow).holds.filter(({ event }) => event !== undefined);
+        const last = (kind) => told.filter(({ event }) => flow.events[event].kind === kind).at(-1);
+        const at = last("fail") ?? last("check");
+        await page.evaluate(([film, seen, card]) => window.show(film, seen, card), [at?.at ?? 0, (at?.seen ?? 0) + 0.01, at === undefined]);
+        return await page.screenshot();
     }
     finally {
         await context.close();
     }
 }
-/** One page per core, up to four. */
+/**
+ * Makes a video of one flow in Chromium, as an MP4, or as a WebM where the browser can't.
+ * `recordings` holds the flow's .webm files by name, or is the one file of a flow with one page.
+ */
+export async function exportFlow(browser, flow, recordings, options = {}) {
+    const fps = options.fps ?? 25;
+    const { context, width, height } = await staged(browser, flow, recordings, options);
+    try {
+        /** What each page has handed over, by the page. */
+        const given = new Map();
+        const came = new Map();
+        let total = 0;
+        await context.exposeBinding("give", ({ page }, chunks, done) => {
+            given.get(page).push(...chunks.map(({ at, key, data }) => ({ at, key, data: Buffer.from(data, "base64") })));
+            came.set(page, done);
+            options.progress?.([...came.values()].reduce((sum, each) => sum + each, 0), total);
+        });
+        const opened = async () => {
+            const page = await context.newPage();
+            given.set(page, []);
+            // The DevTools screenshot hands back base64 directly and can skip its slower encoder settings.
+            const cdp = await context.newCDPSession(page);
+            await page.exposeFunction("snap", async (clip) => (await cdp.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true, ...(clip && { clip }) })).data);
+            await page.goto(`${origin}/export`);
+            const length = await page.evaluate(() => window.ready);
+            return { page, length };
+        };
+        const first = await opened();
+        const card = options.card === false ? [] : Array.from({ length: Math.round(cardSeconds(flow) * fps) }, () => ({ film: 0, seen: 0, card: true }));
+        const whole = framesOf(flow, first.length, fps, options.hold ?? options.slow ?? true);
+        const times = [...card, ...(options.cut ? cutTo(flow, whole) : whole)];
+        total = times.length;
+        const bitrate = options.bitrate ?? defaultBitrate(width, height, fps);
+        const common = { width, height, bitrate, framerate: fps, latencyMode: "quality" };
+        const h264 = { ...common, codec: h264For(width, height, fps), avc: { format: "avc" } };
+        const vp9 = { ...common, codec: "vp09.00.51.08" };
+        const canMp4 = await first.page.evaluate(async (config) => {
+            try {
+                return Boolean((await VideoEncoder.isConfigSupported(config)).supported);
+            }
+            catch {
+                return false;
+            }
+        }, h264);
+        // Each page makes a part of the video with its own encoder. A part begins on a whole picture, so the parts join into one stream.
+        const every = Math.round(fps * keyEvery);
+        const workers = Math.max(1, Math.min(options.parallel ?? defaultParallel(), Math.ceil(times.length / (every * 5))));
+        const per = Math.ceil(times.length / workers);
+        const parts = Array.from({ length: workers }, (_, index) => ({ from: index * per, times: times.slice(index * per, (index + 1) * per) })).filter((part) => part.times.length > 0);
+        const make = async ({ from, times: own }, index) => {
+            const { page } = index === 0 ? first : await opened();
+            const description = await page.evaluate((part) => window.make(part), { times: own, first: from, width, height, fps, config: canMp4 ? h264 : vp9, every });
+            const frames = given.get(page);
+            await page.close();
+            return { description, frames };
+        };
+        const made = await Promise.all(parts.map(make));
+        const frames = made.flatMap((each) => each.frames);
+        const length = times.length / fps;
+        if (!canMp4)
+            return { video: webmOf({ codec: "V_VP9", width, height, fps }, frames), kind: "webm", length, why: blocksOf(width, height) > 36_864 ? `an MP4 can't be ${width}x${height}` : "the browser that made it can't write MP4" };
+        const { description } = made[0];
+        if (!description || made.some((each) => each.description?.data !== description.data))
+            throw new Error("The parts of the video don't fit each other.");
+        const lastFor = length * 1000 - frames.at(-1).at;
+        return { video: mp4Of({ width, height, description: Buffer.from(description.data, "base64"), lastFor, fullRange: description.fullRange }, frames), kind: "mp4", length };
+    }
+    finally {
+        await context.close();
+    }
+}
+/** Each page takes about half a gigabyte, so two, whatever the cores: a third saves a few seconds in a minute. */
 function defaultParallel() {
-    return Math.max(1, Math.min(4, availableParallelism()));
+    return Math.min(2, availableParallelism());
 }
-/** Reads a recording from the run folder, or from index.html when the run inlined it. */
-export function recordingOf(folder, file) {
-    const path = join(folder, file);
-    if (existsSync(path))
-        return readFileSync(path);
-    const index = join(folder, "index.html");
-    if (!existsSync(index))
+/** The player read last: its proofs are asked for one after another. */
+let carried;
+/** Reads a recording or a picture from beside the player, or from the player when it holds it. `path` is the player's folder or its page. */
+export function recordingOf(path, file) {
+    const isPage = existsSync(path) && statSync(path).isFile();
+    const beside = join(isPage ? dirname(path) : path, file);
+    const page = isPage ? path : join(path, "index.html");
+    const isIndex = basename(page) === "index.html";
+    if (isIndex && existsSync(beside))
+        return readFileSync(beside);
+    if (!existsSync(page))
         return undefined;
-    const found = /<script type="application\/json" id="media">([\s\S]*?)<\/script>/.exec(readFileSync(index, "utf8"));
-    if (!found)
-        return undefined;
-    const media = JSON.parse(found[1] ?? "[]");
-    const entry = media.find((each) => each.file === file);
-    return entry ? Buffer.from(entry.base64, "base64") : undefined;
+    const written = statSync(page).mtimeMs;
+    if (carried?.page !== page || carried.written !== written)
+        carried = { page, written, player: readPlayer(readFileSync(page, "utf8")) };
+    const { media, pictures } = carried.player;
+    const base64 = media.find((each) => each.file === file)?.base64 ?? pictures.find((each) => each.file === file)?.data.replace(/^data:[^,]*,/, "");
+    if (base64 !== undefined)
+        return Buffer.from(base64, "base64");
+    return existsSync(beside) ? readFileSync(beside) : undefined;
 }
-/** The exported file of a flow, relative to the run folder: videos/<the recording's name>. */
-export function exportNameOf(flow) {
-    return flow.video ? join("videos", basename(flow.video)) : undefined;
+/** GitHub takes a video of up to 10 MB from an account that doesn't pay. */
+export const mostOnGitHub = 10_000_000;
+/** The exported file of a flow, relative to the run folder: videos/<the recording's name>.mp4. */
+export function exportNameOf(flow, { kind = "mp4", cut = false } = {}) {
+    return flow.video ? exportsOf(flow.video).find((name) => name.endsWith(`${cut ? ".cut" : ""}.${kind}`) && (cut || !name.includes(".cut."))) : undefined;
 }
-/** Exports every chosen flow of a run folder to videos/, and returns the files written, relative to it. */
-export async function exportRun(browser, folder, run, options = {}) {
+/** The recordings of a flow and the pictures shown over them, by name. */
+export function recordingsOf(path, flow) {
+    const found = new Map();
+    for (const file of [...filmsOf([flow]), ...stillsOf(flow)]) {
+        const recording = recordingOf(path, file);
+        if (recording)
+            found.set(file, recording);
+    }
+    return found;
+}
+/** What the card says about where and when a flow was recorded. */
+export function cardOf(run, flow) {
+    const at = flow.recorded ?? run;
+    return { where: whereText(at, shortVersionText(at)), subject: [run.title, linkOf(run.link)?.text].filter(Boolean).join(" · ") };
+}
+/**
+ * A video of at most so many bytes: as asked when that fits, or else smaller and with fewer bits.
+ * It takes two or three goes, as how well a recording compresses shows only when it is made.
+ */
+export async function exportWithin(browser, flow, recordings, most, options = {}) {
+    let made = await exportFlow(browser, flow, recordings, options);
+    const { width = 1920, height = 1080 } = options;
+    const by = Math.min(1, 720 / Math.min(width, height));
+    const small = { width: Math.round((width * by) / 2) * 2, height: Math.round((height * by) / 2) * 2 };
+    let bitrate = Math.min(defaultBitrate(small.width, small.height, options.fps ?? 25), (most * 8 * 0.9) / made.length);
+    for (let go = 0; go < 3 && made.video.length > most; go += 1) {
+        made = await exportFlow(browser, flow, recordings, { ...options, ...small, bitrate: Math.round(bitrate) });
+        bitrate *= (0.9 * most) / made.video.length;
+    }
+    return made;
+}
+/** What to do about a video that GitHub won't take. */
+function smaller(options) {
+    const ways = [...(options.most ? [] : ["--max 10 makes one that fits, less sharp"]), ...(options.cut ? [] : ["--cut keeps only the seconds around each check"])];
+    return `That is more than the 10 MB GitHub takes in a pull request on a free plan${ways.length > 0 ? `: ${ways.join(", and ")}` : ""}.`;
+}
+/**
+ * Exports every chosen flow of a player to videos/, and returns the files written, relative to its
+ * folder. `path` is the player's folder, or its page when that is all there is: then the videos go
+ * to a folder named after it.
+ */
+export async function exportRun(browser, path, run, options = {}) {
     const written = [];
-    const chosen = run.flows.filter((flow) => (!options.failed || flow.verdict === "failed") &&
-        (!options.only || flow.flow.includes(options.only) || flow.title.includes(options.only)));
+    const page = playerPage(path);
+    const folder = dirname(page);
+    const isIndex = basename(page) === "index.html";
+    const latest = run.flows.filter((flow) => flow.triedAgain !== true);
+    const meant = options.only ? named(latest, options.only) : latest;
+    if (options.only && meant.length === 0)
+        throw new Mistake(noneNamed(latest, options.only));
+    const chosen = meant.filter((flow) => !options.failed || (verdicts[flow.verdict] ?? verdicts.failed).fails);
     for (const flow of chosen) {
-        const name = exportNameOf(flow);
-        const recording = flow.video ? recordingOf(folder, flow.video) : undefined;
-        if (!name || !recording) {
+        const recordings = recordingsOf(page, flow);
+        if (!flow.video || recordings.size === 0) {
             options.log?.(`${flow.title}: no recording, skipped`);
             continue;
         }
         const started = Date.now();
-        const video = await exportFlow(browser, flow, recording, options);
-        mkdirSync(join(folder, "videos"), { recursive: true });
+        const wanted = { ...cardOf(run, flow), ...options };
+        const { video, length, kind, why } = options.most ? await exportWithin(browser, flow, recordings, options.most, wanted) : await exportFlow(browser, flow, recordings, wanted);
+        const inRun = exportNameOf(flow, { kind, cut: options.cut ?? false });
+        const name = isIndex ? inRun : join(`${basename(page).replace(/\.html?$/i, "")}-videos`, basename(inRun));
+        mkdirSync(dirname(join(folder, name)), { recursive: true });
         writeFileSync(join(folder, name), video);
+        // The same video from before, in the other format, would be taken for this one.
+        rmSync(join(folder, name.replace(/\w+$/, kind === "mp4" ? "webm" : "mp4")), { force: true });
         written.push(name);
-        options.log?.(`${flow.title}: ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+        options.log?.(`${flow.title}: ${name}, ${clockText(length)} long, ${megabytes(video.length)} (made in ${Math.round((Date.now() - started) / 1000)} s)`);
+        if (why)
+            options.log?.(`  It is a WebM, because ${why}. Safari and QuickTime may not play it.`);
+        if (options.most && video.length > options.most) {
+            options.tooLarge?.(name);
+            options.log?.(`  It could not be made to take ${megabytes(options.most)} or less, because too much moves in it.${options.cut ? "" : " --cut keeps only the seconds around each check."}`);
+        }
+        else if (video.length > mostOnGitHub)
+            options.log?.(`  ${smaller(options)}`);
     }
     return written;
 }

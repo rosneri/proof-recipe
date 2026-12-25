@@ -1,3 +1,5 @@
+import { namesSecret } from "./address.js";
+import { surelyMeant } from "./mistake.js";
 function shownAsText(value) {
     return ["string", "number", "boolean", "bigint"].includes(typeof value);
 }
@@ -26,18 +28,58 @@ export function titleOf(name) {
         .filter((word) => word !== "");
     return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
-/** What a variation sets, as text: a plain object's simple fields, or the value itself. */
+/** The fields of an entry that say how Playwright runs it, when they hold what those hold. A table may use the same words for its own. */
+const choices = {
+    use: (value) => typeof value === "object" && value !== null && !Array.isArray(value),
+    tag: (value) => (Array.isArray(value) ? value : [value]).every((each) => typeof each === "string" && each.startsWith("@")),
+    annotation: (value) => (Array.isArray(value) ? value : [value]).every((each) => typeof each?.type === "string"),
+    skip: (value) => typeof value === "boolean" || typeof value === "string",
+    fixme: (value) => typeof value === "boolean" || typeof value === "string",
+    fail: (value) => typeof value === "boolean" || typeof value === "string",
+    slow: (value) => typeof value === "boolean" || typeof value === "string",
+    only: (value) => typeof value === "boolean",
+};
+function isChoice(key, value) {
+    return choices[key]?.(value) ?? false;
+}
+export function choicesOf(value) {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+        return {};
+    return Object.fromEntries(Object.entries(value).filter(([key, field]) => isChoice(key, field)));
+}
+/** A field, or an option of the claim, that was surely meant to be one that does something: what was typed, and what was meant. */
+export function misspeltField(value) {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+        return undefined;
+    const known = ["description", "title", ...Object.keys(choices)];
+    for (const key of Object.keys(value)) {
+        const meant = known.includes(key) ? undefined : surelyMeant(key, known);
+        const field = value[key];
+        // What that one could not hold is the table's own.
+        const fits = meant !== undefined && (choices[meant]?.(field) ?? typeof field === "string");
+        if (meant !== undefined && fits && !(meant in value))
+            return [key, meant];
+    }
+    return undefined;
+}
+/** What a variation sets, as text: a plain object's simple fields. One named like a secret is not shown. */
 export function paramsOf(value) {
     if (value === null || typeof value !== "object" || Array.isArray(value))
         return undefined;
     const params = {};
     for (const [key, field] of Object.entries(value)) {
-        if (key === "description" || key === "title")
+        if (key === "description" || key === "title" || isChoice(key, field))
             continue;
         if (shownAsText(field))
-            params[key] = String(field);
+            params[key] = namesSecret(key) ? "[hidden]" : String(field);
     }
     return Object.keys(params).length > 0 ? params : undefined;
+}
+/** The values of a variation's fields that are named like a secret, however deep they are. */
+export function secretsOf(value) {
+    if (value === null || typeof value !== "object")
+        return [];
+    return Object.entries(value).flatMap(([key, field]) => shownAsText(field) ? (namesSecret(key) && !["boolean"].includes(typeof field) ? [{ value: String(field), name: `"${key}" of a variation` }] : []) : secretsOf(field));
 }
 function keyOf(flow) {
     return flow.scenario && [flow.flow, flow.project, flow.scenario.group].join("\u0000");
@@ -85,7 +127,8 @@ export function shownOf(flows) {
 /** Marks each variation with where its group forks, from the steps every variation took. */
 export function withForks(flows) {
     const forks = new Map();
-    for (const each of shownOf(flows)) {
+    // An earlier try, or the recording of the version before, is not a variation more.
+    for (const each of shownOf(flows.filter((flow) => !flow.triedAgain))) {
         if (!("group" in each))
             continue;
         const at = forkOf(each.flows);

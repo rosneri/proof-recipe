@@ -1,0 +1,85 @@
+import { withoutRetries } from "./result.js";
+const shortest = 1.4;
+const longest = 7;
+/** Letters read in a second, slowly enough for someone new to the app. */
+const pace = 20;
+/** For a click: long enough to see where the pointer goes. Less when there are many. */
+const pointing = 0.7;
+const pointingAtMany = 0.4;
+const many = 20;
+/**
+ * A recording runs a little behind the page. A check holds the moment something shows, and that is on
+ * film only after this. The proof waits as long after a check before it does anything on the page.
+ */
+export const behind = 0.1;
+/** One frame. A click is pointed at on the frame before it, or its outcome could already show. */
+const frame = 0.04;
+function readingTime({ text, why }) {
+    const letters = text.length + (why?.sentence.length ?? 0);
+    return Math.round(Math.min(longest, Math.max(shortest, 0.8 + letters / pace)) * 10) / 10;
+}
+/** How long a step or a hint should be on screen, with whatever happens meanwhile. */
+function wanted(event) {
+    return event.kind === "step" ? Math.min(2, readingTime(event)) : event.kind === "hint" ? Math.min(4, readingTime(event)) : 0;
+}
+export function clockOf({ events, touches = [], cuts = [] }) {
+    const holds = [];
+    const moments = [];
+    let held = 0;
+    /** Where the recording has come to. It never goes back. */
+    let stands = 0;
+    const hold = (at, long, what) => {
+        stands = Math.max(stands, at);
+        holds.push({ at: stands, seen: stands + held, for: long, ...what });
+        held += long;
+    };
+    const pointed = touches.flatMap((touch, index) => (touch.at <= 0 ? [] : [index]));
+    const long = pointed.length > many ? pointingAtMany : pointing;
+    const pointAt = (until) => {
+        while (pointed.length > 0 && touches[pointed[0]].at <= until) {
+            const touch = pointed.shift();
+            const { at } = touches[touch];
+            // Never before its page is on screen.
+            const cut = Math.max(0, ...cuts.filter((each) => each.at <= at).map((each) => each.at));
+            hold(Math.max(cut, at - frame), long, { touch });
+        }
+    };
+    // A try that failed before its check held is on the way to the answer, not one.
+    const counting = new Set(withoutRetries(events));
+    events.forEach((event, index) => {
+        pointAt(event.at);
+        if ((event.kind !== "check" && event.kind !== "fail") || !counting.has(event)) {
+            moments.push(Math.max(event.at, stands) + held);
+            const until = events[index + 1]?.at;
+            const between = until === undefined ? 0 : pointed.filter((touch) => touches[touch].at <= until).length * long;
+            const lacking = until === undefined ? 0 : wanted(event) - (until - event.at) - between;
+            if (lacking > 0.1)
+                hold(event.at, Math.round(lacking * 10) / 10, { event: index });
+            return;
+        }
+        // The flow does nothing on the page before that. The app may bring another one up.
+        const next = [...cuts, ...touches].map((each) => each.at).filter((at) => at > event.at);
+        const at = Math.max(event.at, stands, Math.min(event.at + behind, Math.min(...next) - frame));
+        moments.push(at + held);
+        hold(at, readingTime(event), { event: index });
+    });
+    pointAt(Number.POSITIVE_INFINITY);
+    return { holds, moments };
+}
+/** When a moment of the recording is seen. */
+export function seenAt({ holds }, at) {
+    return holds.reduce((seen, hold) => (hold.at < at ? seen + hold.for : seen), at);
+}
+/** "0:42", "12:07". */
+export function clockText(seconds) {
+    const whole = Math.max(0, Math.floor(seconds + 1e-6));
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+/** The time of a proof's failure as the player shows it. */
+export function failedAt(flow) {
+    if (flow.failedAt === undefined)
+        return undefined;
+    const clock = clockOf(flow);
+    const event = flow.events.findIndex((each) => each.kind === "fail" && each.at === flow.failedAt);
+    return clockText(event === -1 ? seenAt(clock, flow.failedAt) : clock.moments[event]);
+}

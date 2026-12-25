@@ -18,3 +18,16 @@ export interface WebmTrack {
  * The first frame must be a key frame.
  */
 export declare function webmOf(track: WebmTrack, frames: EncodedFrame[]): Uint8Array;
+/** Where a frame of a recording stands in its file. */
+export interface FrameAt {
+    /** Milliseconds from the start of the recording. */
+    at: number;
+    key: boolean;
+    from: number;
+    size: number;
+}
+/** The frames of a WebM file with one video track, also of one that was cut off; undefined when it is something else. */
+export declare function framesIn(file: Uint8Array): {
+    codec: string;
+    frames: FrameAt[];
+} | undefined;

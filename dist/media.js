@@ -1,30 +1,54 @@
-import { readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
-/** Reads each recording into base64 and removes the file, so index.html alone carries the run. */
-export function inlined(folder, flows) {
-    const files = flows.flatMap((flow) => [
-        ...(flow.video === undefined ? [] : [flow.video]),
-        ...flow.extraVideos,
-    ]);
-    return files.map((file) => {
-        const path = join(folder, file);
-        const base64 = readFileSync(path).toString("base64");
-        rmSync(path);
-        return { file, base64 };
-    });
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+/** A page with more recordings than this in it is slow to open, and some browsers refuse it. */
+export const mostInlined = 150 * 1024 * 1024;
+/** Every recording of these proofs, relative to the run folder. */
+export function filmsOf(flows) {
+    return [
+        ...new Set(flows.flatMap((flow) => [
+            ...(flow.video === undefined ? [] : [flow.video]),
+            ...flow.extraVideos,
+            ...(flow.clips ?? []).flatMap((clip) => (clip.file === undefined ? [] : [clip.file])),
+        ])),
+    ];
 }
-/** Reads the screenshots the page maps show into data: URIs, keyed by their path. Leaves the files. */
-export function inlinedShots(folder, shots) {
-    const out = {};
-    for (const shot of new Set(shots)) {
+export function sizeOf(folder, files) {
+    return files.reduce((total, file) => {
         try {
-            out[shot] = `data:image/png;base64,${readFileSync(join(folder, shot)).toString("base64")}`;
+            return total + statSync(join(folder, file)).size;
         }
         catch {
-            continue;
+            return total;
         }
-    }
-    return out;
+    }, 0);
+}
+/** The names a recording's exported video can have, relative to the run folder: whole or cut to its checks, as an MP4 or a WebM. */
+export function exportsOf(file) {
+    const name = join("videos", basename(file).replace(/\.\w+$/, ""));
+    return [`${name}.mp4`, `${name}.cut.mp4`, `${name}.webm`, `${name}.cut.webm`];
+}
+/** Reads each recording into base64, so index.html alone carries the run. Leaves the files. */
+export function inlined(folder, flows) {
+    return filmsOf(flows).flatMap((file) => {
+        try {
+            return [{ file, base64: readFileSync(join(folder, file)).toString("base64") }];
+        }
+        catch {
+            return [];
+        }
+    });
+}
+/** The pictures that are shown over a proof's recording, where it doesn't show the moment itself. */
+export function stillsOf({ events, touches = [] }) {
+    return [...touches.map((touch) => touch.shot), ...events.map((event) => event.still && event.shot)].filter((file) => typeof file === "string");
+}
+/** Every picture of these proofs, relative to the run folder. */
+export function picturesOf(flows) {
+    return [...new Set(flows.flatMap((flow) => [...flow.events.flatMap((event) => [event.shot, ...(event.also ?? []).map((other) => other.shot)].filter((file) => file !== undefined)), ...stillsOf(flow)]))];
+}
+/** The pictures and saved pages, for a player whose parts are all beside it. */
+export function filesBeside(flows) {
+    return [...picturesOf(flows), ...new Set(flows.flatMap((flow) => flow.events.flatMap((event) => event.html ?? [])))];
 }
 /** Reads each HTML capture into the player and leaves the files beside it for opening on their own. */
 export function inlinedPages(folder, flows) {
@@ -39,4 +63,9 @@ export function inlinedPages(folder, flows) {
             return [];
         }
     });
+}
+/** Writes a file so that whoever opens it finds the old one or the new one, never half of it. */
+export function writeWhole(path, text) {
+    writeFileSync(`${path}.new`, text);
+    renameSync(`${path}.new`, path);
 }

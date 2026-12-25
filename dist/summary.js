@@ -1,20 +1,47 @@
+import { comparedText } from "./changes.js";
+import { failedAt } from "./clock.js";
+import { contentsOf } from "./contents.js";
 import { mermaidOf } from "./diagram.js";
+import { counted, headlinesOf, saidOf, verdicts, withoutRetries } from "./result.js";
 import { shownOf, titleOf } from "./scenarios.js";
-function laterOf(flow) {
+import { versionText } from "./version.js";
+/** Stands between what a person may write at the top of summary.md and what a run writes below it. */
+export const notesEnd = "<!-- Notes above this line are kept when the player is updated. -->";
+/** Where and when a proof ran, when that isn't what the top of the summary says, and what an update said about it. */
+function apartOf(flow) {
     const at = flow.recorded;
-    return at ? ` Recorded later: ${at.against}, commit ${at.commit}, ${at.startedAt}.` : "";
+    return `${at ? ` Recorded against ${at.against}${at.baseUrl ? ` (${at.baseUrl})` : ""}, ${versionText(at)}, ${at.startedAt}.` : ""}${flow.note ? ` ${flow.note}` : ""}`;
 }
 function lineOf(flow, title = flow.title) {
+    const { sign, label } = saidOf(flow);
+    const where = flow.failedAt === undefined || !verdicts[flow.verdict]?.fails ? "" : ` at ${failedAt(flow)}`;
+    const start = `${sign} **${title}** (${flow.project}): ${label.charAt(0).toLowerCase()}${label.slice(1)}${where}.`;
+    const again = flow.verdict === "proved" && flow.error ? ` ${flow.error}` : "";
+    return `- ${start}${flow.verdict === "proved" ? again : ` ${flow.error ?? "No reason given."}`}${apartOf(flow)}`;
+}
+/** What stands under a proof's line: what held, what it doesn't show, and what the app did wrong. */
+function detailsOf(flow, indent, all) {
+    const compared = comparedText(all, flow);
     const steps = flow.events.filter((event) => event.kind === "step").length;
+    const held = withoutRetries(flow.events).filter((event) => event.kind === "check").map((event) => event.text);
     const fromTest = flow.trail.filter((row) => row.source === "test").length;
-    const serverRows = flow.trail.length - fromTest;
-    const server = (flow.trailRead ? `${serverRows} server actions` : "server not read") +
-        (fromTest > 0 ? `, ${fromTest} noted by the test` : "");
-    if (flow.verdict === "proved") {
-        return `- **${title}** (${flow.project}): proved, ${steps} steps, ${server}.${laterOf(flow)}`;
-    }
-    const where = flow.failedAt === undefined ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
-    return `- **${title}** (${flow.project}): failed${where}: ${flow.error ?? "no error given"}.${laterOf(flow)}`;
+    const loose = flow.trail.filter((row) => row.matched === "time").length;
+    const lane = [
+        flow.trailRead ? `${flow.trail.length - fromTest - loose} ${flow.trailStandIn ? "made-up server rows (stand-in)" : "server actions"}` : (flow.trailFailed ?? "server not read"),
+        ...(loose > 0 ? [`${loose} that may belong to another proof`] : []),
+        ...(fromTest > 0 ? [`${fromTest} noted by the test`] : []),
+        ...(flow.untagged?.length ? [`matched by time for ${flow.untagged.join("; ")}`] : []),
+    ];
+    if (flow.events.length === 0)
+        return [];
+    const lines = [
+        ...(compared === undefined ? [] : [compared]),
+        ...(held.length > 0 ? [`Held: ${held.join("; ")}`] : []),
+        ...(flow.notCovered?.length ? [`Not covered: ${flow.notCovered.join("; ")}`] : []),
+        ...(flow.problems?.length ? [`The app meanwhile: ${flow.problems.map((each) => `${each.text}${each.times ? ` (${each.times} times)` : ""}`).join("; ")}`] : []),
+        `${steps} ${steps === 1 ? "step" : "steps"}, ${lane.join(", ")}`,
+    ];
+    return lines.map((line) => `${indent}- ${line}`);
 }
 /** The readable title, and the description when the test gave one: "Pay With PayPal: The member pays…". */
 function variationTitle(flow) {
@@ -22,16 +49,16 @@ function variationTitle(flow) {
     const title = scenario ? scenario.title ?? titleOf(scenario.name) : flow.title;
     return scenario?.description ? `${title}: ${scenario.description}` : title;
 }
-function linesOf(shown) {
+function linesOf(shown, all) {
     if ("flow" in shown)
-        return [lineOf(shown.flow)];
-    const proved = shown.flows.filter((flow) => flow.verdict === "proved").length;
+        return [lineOf(shown.flow), ...detailsOf(shown.flow, "  ", all)];
+    const proved = shown.flows.filter((flow) => !flow.old && flow.verdict === "proved").length;
     const first = shown.flows[0];
     const forksAt = first?.scenario?.forksAt;
     const fork = forksAt === undefined ? "" : `, forking at step ${forksAt + 1}`;
     return [
         `- **${shown.group}** (${first?.project ?? "unknown"}): ${proved} of ${shown.flows.length} variations proved${fork}.`,
-        ...shown.flows.map((flow) => `  ${lineOf(flow, variationTitle(flow))}`),
+        ...shown.flows.flatMap((flow) => [`  ${lineOf(flow, variationTitle(flow))}`, ...detailsOf(flow, "    ", all)]),
     ];
 }
 /** Each flow's sequence and page map, as Mermaid blocks (GitHub draws them in PRs and comments). */
@@ -43,16 +70,37 @@ function diagrams(flows) {
         return [];
     return ["## Diagrams", "", ...drawn.flatMap(({ flow, text }) => [`### ${flow.title}`, "", text, ""])];
 }
-/** The text an agent replies from: never from its memory of the run. */
+/** The text an agent replies from: never from its memory of the run. The result comes first, and what failed before what held. */
 export function summaryOf(run) {
-    const proved = run.flows.filter((flow) => flow.verdict === "proved").length;
+    const flows = counted(run.flows);
+    const bad = flows.filter((flow) => verdicts[flow.verdict]?.fails ?? true);
+    const others = run.otherFailures ?? 0;
+    const { now, kept } = headlinesOf(run);
+    const { size, bad: secrets, facts, warnings } = contentsOf(run);
     return [
-        `# Proof run, ${run.startedAt}`,
+        `# ${now}${kept === undefined ? "" : ` · from earlier runs: ${kept}`}`,
         "",
-        `Proved ${proved} of ${run.flows.length} flows against ${run.against} (${run.baseUrl}), commit ${run.commit}.`,
+        ...(run.title === undefined && run.link === undefined ? [] : [[...(run.title === undefined ? [] : [`**${run.title.replace(/[\\`*_<>[\]]/g, "\\$&")}**`]), ...(run.link === undefined ? [] : [run.link])].join(" · "), ""]),
+        ...(secrets.length > 0 ? [`**Not safe to send:** ${secrets.join(" ")}`, ""] : []),
+        `Against ${run.against}${run.baseUrl ? ` (${run.baseUrl})` : ""}, ${versionText(run)}, ${run.startedAt}.`,
+        ...(others > 0 ? ["", `${others} other ${others === 1 ? "test" : "tests"} that ${others === 1 ? "doesn't" : "don't"} use proof failed in the same run.`] : []),
         "",
-        ...shownOf(run.flows).flatMap(linesOf),
+        `What the player carries: ${size}.`,
+        ...[...facts, ...warnings].map((each) => `- ${each}`),
         "",
-        ...diagrams(run.flows),
+        notesEnd,
+        "",
+        ...(bad.length > 0
+            ? ["## Not proved", "", ...bad.flatMap((flow) => [lineOf(flow), ...(flow.errorFull && flow.errorFull !== flow.error ? ["", ...fenced(flow.errorFull), ""] : [])]), ""]
+            : []),
+        "## Every proof",
+        "",
+        ...shownOf(flows).flatMap((each) => linesOf(each, run.flows)),
+        "",
+        ...diagrams(flows),
     ].join("\n");
+}
+function fenced(text) {
+    const fence = text.includes("```") ? "~~~~" : "```";
+    return [`  ${fence}`, ...text.split("\n").map((line) => `  ${line}`), `  ${fence}`];
 }

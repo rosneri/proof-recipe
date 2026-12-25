@@ -1,3 +1,5 @@
+import type { VariationOptions } from "./proof.js";
+import type { Secret } from "./hidden.js";
 import type { ProvenFlow } from "./types.js";
 /** A variation's description (what it does and expects), when the table entry names one. */
 export declare function descriptionOf(value: unknown): string | undefined;
@@ -5,8 +7,13 @@ export declare function descriptionOf(value: unknown): string | undefined;
 export declare function titleFieldOf(value: unknown): string | undefined;
 /** A table key as a readable heading: "caller-is-not-allowed" becomes "Caller Is Not Allowed". */
 export declare function titleOf(name: string): string;
-/** What a variation sets, as text: a plain object's simple fields, or the value itself. */
+export declare function choicesOf(value: unknown): VariationOptions;
+/** A field, or an option of the claim, that was surely meant to be one that does something: what was typed, and what was meant. */
+export declare function misspeltField(value: unknown): [string, string] | undefined;
+/** What a variation sets, as text: a plain object's simple fields. One named like a secret is not shown. */
 export declare function paramsOf(value: unknown): Record<string, string> | undefined;
+/** The values of a variation's fields that are named like a secret, however deep they are. */
+export declare function secretsOf(value: unknown): Secret[];
 /** The flows of a run in order, with the variations of one claim (same file and project) together. */
 export type Shown = {
     flow: ProvenFlow;

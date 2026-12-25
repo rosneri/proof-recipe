@@ -1,7 +1,20 @@
-/** Every step, hint and check stays on screen at least this long, so a viewer can read it. */
-export const minimumHold = Number(process.env.PROOF_MIN_HOLD ?? 500);
-/** The last thing said stays this long before the recording ends. */
-export const tailHold = 2_000;
-export function waitBeforeNext(sinceLast, hold = minimumHold) {
+import { milliseconds } from "./settings.js";
+/**
+ * How long the flow itself waits after each thing it says. It needn't: whoever watches gets the time
+ * to read from the player, which stands still for it (see `clockOf`).
+ */
+export function minimumHold() {
+    return milliseconds("PROOF_MIN_HOLD", 0);
+}
+/** The recording goes on this long after the last thing said, so that is on it. */
+export function tailHold() {
+    return milliseconds("PROOF_TAIL_HOLD", 200);
+}
+/** Stops at one that is no length of time, before anything is recorded. */
+export function checkHolds() {
+    minimumHold();
+    tailHold();
+}
+export function waitBeforeNext(sinceLast, hold = minimumHold()) {
     return Math.max(0, hold - sinceLast);
 }

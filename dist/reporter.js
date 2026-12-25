@@ -1,216 +1,602 @@
-import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { flowName, provenFlow, runFolderName } from "./folder.js";
+import { aboutRun, flowName, provenFlow, runFolderName } from "./folder.js";
+import { gathered, safeName } from "./gather.js";
 import { clockOffset, placed } from "./place.js";
-import { describeUpdate, updateProofs } from "./update.js";
-import { pagesOf } from "./diagram.js";
+import { describeUpdate, playerFolder, playerPage, runIn, updateProofs } from "./update.js";
+import { goingEvery, goingFile, runsIn } from "./runs.js";
 import { exportRun } from "./export.js";
-import { inlined, inlinedPages, inlinedShots } from "./media.js";
-import { playerOf } from "./player.js";
-import { recordName } from "./narrator.js";
-import { placedShots } from "./shots.js";
+import { addressRule } from "./address.js";
+import { openBrowser } from "./browser.js";
+import { contentsText, isUnsafe } from "./contents.js";
+import { everyText, Hidden } from "./hidden.js";
+import { madeWith } from "./made.js";
+import { filmsOf, inlined, filesBeside, inlinedPages, mostInlined, picturesOf, sizeOf, writeWhole } from "./media.js";
+import { inlinedPictures } from "./pictures.js";
+import { newKey, sealingKey } from "./sealed.js";
+import { lookedThrough, searched } from "./search.js";
+import { commandOf } from "./again.js";
+import { pageOf, playerDataOf, playerOf } from "./player.js";
+import { hasTrail } from "./narrator.js";
+import { partsFolder } from "./parts.js";
+import { Mistake, exits } from "./mistake.js";
+import { tell } from "./outcome.js";
+import { checkHolds } from "./hold.js";
+import { checkOptions, checkSettings, isOn, misspelt } from "./settings.js";
+import { saidAbout } from "./about.js";
+import { addressName } from "./deployment.js";
+import { counted, headlineOf, runFails, saidOf } from "./result.js";
 import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
+import { claimOf, isProof, knownFor, reasonOf, variationOf, specFileOf } from "./tests.js";
+import { runFormat } from "./types.js";
+import { notKnown, topOf, versionOf } from "./version.js";
+const known = ["title", "link", "out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into", "before"];
+/** Set by the command: what was typed after it, as options. It wins over what the config says. */
+export const flagsGiven = "PROOF_FLAGS";
+/** Set by the command: the address that was asked for. */
+export const addressAsked = "PROOF_ASKED";
+const nothing = { shown: "none", events: [], actors: [], traces: [] };
 const margin = 5_000;
 const longest = 60 * 60 * 1000;
-function commitOf() {
-    try {
-        return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-        }).trim();
-    }
-    catch {
-        return "unknown";
-    }
-}
-function recordOf(result) {
-    const attached = result.attachments.find((a) => a.name === recordName);
-    if (attached?.body === undefined)
-        return { shown: "none", events: [], actors: [], traces: [] };
-    return JSON.parse(attached.body.toString("utf8"));
-}
-/** The spec file a test is written in (a test made by `variations()` is located in this package). */
-function specFileOf(test) {
-    let suite = test.parent;
-    while (suite && suite.type !== "file")
-        suite = suite.parent;
-    return suite?.location?.file ?? test.location.file;
-}
-async function trailReader(path) {
+async function trailOf(path) {
     if (typeof path === "function")
-        return path;
+        return { read: path, standIn: false };
     if (!path)
         return undefined;
-    const file = isAbsolute(path) ? path : resolve(process.cwd(), path);
-    const loaded = (await import(pathToFileURL(file).href));
-    return loaded.readTrail;
+    const loaded = (await import(pathToFileURL(path).href));
+    if (typeof loaded.readTrail !== "function")
+        throw new Error(`${path} does not export readTrail.`);
+    return { read: loaded.readTrail, standIn: loaded.standIn === true };
+}
+function isSameAddress(a, b) {
+    return URL.canParse(a) && URL.canParse(b) ? new URL(a).href === new URL(b).href : a === b;
+}
+/** What to call the place at an address: this machine is "local", another is its host. */
+function nameOfPlace(address) {
+    if (address === undefined || !URL.canParse(address))
+        return "local";
+    const { hostname, host } = new URL(address);
+    return /^(localhost|.*\.localhost|127\..*|0\.0\.0\.0|\[::1\]|)$/.test(hostname) ? "local" : host;
+}
+/** An error in one line. */
+function lineOf(error) {
+    return String(error instanceof Error ? error.message : error).split("\n")[0] ?? "";
+}
+function describedBy(test) {
+    const description = test.annotations.find((each) => each.type === "description")?.description;
+    return description === undefined ? {} : { description };
+}
+function expectedOf(test) {
+    return test.expectedStatus === "failed" || test.expectedStatus === "skipped" ? test.expectedStatus : "passed";
+}
+/** What to say when nothing could be recorded because there is no browser: that is nobody's failed proof. */
+function missingBrowser(told) {
+    const recorded = told.filter(({ flow }) => flow.verdict !== "skipped" && flow.verdict !== "unrun");
+    const errors = recorded.map(({ flow }) => `${flow.error ?? ""}\n${flow.errorFull ?? ""}`);
+    if (errors.length === 0)
+        return undefined;
+    if (errors.every((each) => /Executable doesn't exist|executable doesn't exist/.test(each))) {
+        const [, at] = /executable doesn't exist at (\S+)/i.exec(errors[0]) ?? [];
+        return process.env.PROOF_CHROMIUM && at === process.env.PROOF_CHROMIUM
+            ? `There is no browser at ${at}, which PROOF_CHROMIUM names. Nothing was recorded.`
+            : "There is no browser to record with, so nothing was recorded. Install it with: npx playwright install chromium";
+    }
+    if (errors.every((each) => /Host system is missing dependencies/.test(each))) {
+        return "The browser can't start, because this machine lacks libraries it needs, so nothing was recorded. Install them with: npx playwright install --with-deps chromium";
+    }
+    return undefined;
+}
+/** What the terminal says: the count, then a line for each proof that is not proved. */
+function endingOf(run) {
+    const flows = counted(run.flows);
+    return [
+        `${headlineOf(run.flows)}.`,
+        ...flows
+            .filter((flow) => flow.verdict !== "proved" || (flow.tries ?? 1) > 1)
+            .map((flow) => {
+            const { sign, label } = saidOf(flow);
+            return `  ${sign} ${flow.title} (${flow.project}): ${label}.${flow.error ? ` ${flow.error}` : ""}`;
+        }),
+        ...(run.otherFailures ? [`${run.otherFailures} other ${run.otherFailures === 1 ? "test" : "tests"} failed. ${run.otherFailures === 1 ? "It doesn't" : "They don't"} use proof, so ${run.otherFailures === 1 ? "it isn't" : "they aren't"} in the player.`] : []),
+    ].join("\n");
 }
 export default class ProofReporter {
     startedAt = new Date();
-    ended = [];
-    against;
-    root;
+    isShard = false;
+    tries = new Map();
+    gatheredSoFar = 0;
+    suite;
+    maxFailures = 0;
+    configFile;
+    projects = [];
+    /** What is wrong with its options. Thrown from the constructor it would come with Playwright's own lines around it. */
+    wrong;
+    options = {};
+    against = "local";
+    subject = {};
+    root = "";
     trail;
-    inline;
-    video;
+    trailRead = Promise.resolve(undefined);
+    inline = true;
+    video = false;
     into;
-    baseUrl = "";
-    folder = "";
-    constructor(options = {}) {
-        this.against = options.against ?? process.env.PROOF_AGAINST ?? "local";
-        this.root = resolve(options.out ?? process.env.PROOF_OUT ?? "out");
-        this.trail = options.trail ?? process.env.PROOF_TRAIL;
-        this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
-        this.video = options.video ?? process.env.PROOF_VIDEO === "1";
-        this.into = options.into ?? process.env.PROOF_INTO;
-    }
-    onBegin(config) {
-        const withUrl = config.projects.find((project) => project.use.baseURL);
-        this.baseUrl = String(withUrl?.use.baseURL ?? "");
-        // Folder names are to the minute: never write over an earlier run (it may be the player being updated).
-        const name = runFolderName(this.startedAt, this.against);
-        this.folder = join(this.root, name);
-        for (let n = 2; existsSync(this.folder); n += 1)
-            this.folder = join(this.root, `${name}-${n}`);
-    }
-    onTestEnd(test, result) {
-        const project = test.parent.project()?.name ?? "unknown";
-        if (project === "setup")
-            return;
-        const recorded = recordOf(result);
-        const prefix = `${flowName(specFileOf(test))}-${project}-${this.ended.length + 1}`;
-        mkdirSync(this.folder, { recursive: true });
-        const attached = new Map();
-        for (const each of result.attachments)
-            if (each.path)
-                attached.set(each.name, each.path);
-        const shots = placedShots(recorded.events, attached, prefix);
-        for (const copy of shots.copies) {
-            mkdirSync(dirname(join(this.folder, copy.to)), { recursive: true });
-            copyFileSync(copy.from, join(this.folder, copy.to));
-        }
-        const record = { ...recorded, events: shots.events };
-        let video;
-        const extraVideos = [];
-        for (const each of result.attachments) {
-            if (each.path === undefined || !each.name.endsWith(".webm"))
-                continue;
-            const file = `${prefix}-${each.name}`;
-            copyFileSync(each.path, join(this.folder, file));
-            if (each.name === `${record.shown}.webm` && video === undefined)
-                video = file;
-            else
-                extraVideos.push(file);
-        }
-        this.ended.push({
-            record,
-            flow: provenFlow({
-                flow: flowName(specFileOf(test)),
-                title: record.scenario ? `${record.scenario.group} › ${record.scenario.name}` : test.title,
-                project,
-                passed: result.status === "passed",
-                error: result.error?.message?.split("\n").find((line) => line.trim() !== "")?.trim(),
-                record,
-                video,
-                extraVideos,
-            }),
-        });
-    }
-    async onEnd(result) {
-        if (this.ended.length === 0)
-            return;
-        const run = {
-            against: this.against,
-            baseUrl: this.baseUrl,
-            commit: commitOf(),
-            startedAt: this.startedAt.toISOString(),
-            flows: withForks(await this.withLanes()),
-        };
-        // Before inlining, which removes the recordings from the folder.
-        if (this.video)
-            await this.exportVideos(run);
-        const videos = this.inline ? inlined(this.folder, run.flows) : [];
-        const pages = this.inline ? inlinedPages(this.folder, run.flows) : [];
-        const pictured = run.flows.flatMap((flow) => pagesOf(flow).flatMap((lane) => lane.nodes.flatMap((node) => (node.shot ? [node.shot] : []))));
-        const shots = this.inline ? inlinedShots(this.folder, pictured) : {};
-        writeFileSync(join(this.folder, "index.html"), playerOf(run, videos, pages, shots));
-        writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
-        writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
-        process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);
-        if (this.into)
-            this.updateInto(this.into, result?.status === "interrupted");
-    }
-    updateInto(into, interrupted) {
-        if (interrupted) {
-            process.stderr.write(`The run was interrupted, so ${into} is unchanged.\n`);
-            return;
-        }
+    before;
+    commit;
+    app;
+    /** Each address this run proved against, and which version it found there. */
+    versions = new Map();
+    /** Says that the run is still going. */
+    going;
+    /** Undefined when Playwright only lists the tests. */
+    folder;
+    harmless = [];
+    /** Only this run's own processes have it. */
+    key = newKey();
+    launch = {};
+    lookedAt = 0;
+    drafted = { at: 0, took: 0 };
+    constructor(given = {}) {
         try {
-            process.stdout.write(describeUpdate(updateProofs(into, { from: this.folder })));
+            const typed = JSON.parse(process.env[flagsGiven] ?? "{}");
+            checkOptions(given, known);
+            for (const name of ["inline", "video"])
+                if (given[name] !== undefined && typeof given[name] !== "boolean")
+                    throw new Mistake(`The reporter's ${name} is true or false, not ${JSON.stringify(given[name])}.`);
+            const options = { ...given, ...typed };
+            checkHolds();
+            this.options = options;
+            this.trail = options.trail ?? (process.env.PROOF_TRAIL || undefined);
+            this.harmless = options.harmless ?? (process.env.PROOF_HARMLESS ?? "").split("\n").map((each) => each.trim()).filter((each) => each !== "");
+            this.inline = options.inline ?? isOn("PROOF_INLINE", true);
+            this.video = options.video ?? isOn("PROOF_VIDEO", false);
+            this.commit = options.commit ?? (process.env.PROOF_COMMIT || undefined);
         }
         catch (error) {
-            process.stderr.write(`${into} was not updated: ${String(error)}\n`);
-            process.exitCode = 1;
+            this.wrong = error;
         }
+        // The workers inherit this. Tagging has no use without a lane to fill.
+        process.env[hasTrail] = this.trail ? "1" : "0";
+        process.env[sealingKey] = this.key;
+    }
+    onBegin(config, suite) {
+        this.suite = suite;
+        this.maxFailures = config.maxFailures;
+        this.isShard = config.shard !== null;
+        this.configFile = config.configFile;
+        this.projects = config.projects;
+        const like = config.projects[0]?.use;
+        this.launch = { ...like?.launchOptions, ...(like?.channel && { channel: like.channel }) };
+        try {
+            if (this.wrong !== undefined)
+                throw this.wrong;
+            this.settle(config, suite);
+        }
+        catch (error) {
+            this.stop(error);
+        }
+        if (process.argv.includes("--list"))
+            return;
+        this.folder = this.claimed();
+        // The workers write straight into this run's own folder.
+        process.env[partsFolder] = this.parts;
+        this.trailRead = trailOf(this.trail);
+        this.trailRead.catch((error) => this.stop(new Mistake(`The trail module ${String(this.trail)} does not load: ${lineOf(error)}${/node_modules/.test(String(this.trail)) ? " Copy it beside your proof.config.ts, and name it there." : ""}`)));
+    }
+    /** Everything that can be wrong is said before anything is recorded, not after. */
+    settle(config, suite) {
+        const home = config.configFile ? dirname(config.configFile) : process.cwd();
+        /** A path in the config is meant from the config. An older one may be from where the command runs. */
+        const from = (path) => [resolve(home, path), resolve(path)].find((each) => existsSync(each)) ?? resolve(home, path);
+        const { options } = this;
+        this.root = options.out !== undefined ? resolve(home, options.out) : process.env.PROOF_OUT ? resolve(process.env.PROOF_OUT) : join(home, "out");
+        const chosen = suite.suites.flatMap((each) => each.project() ?? []);
+        for (const { use } of chosen)
+            checkSettings(use);
+        for (const line of misspelt())
+            process.stderr.write(`${line}\n`);
+        const asked = process.env[addressAsked];
+        const others = chosen.map(({ use }) => use.baseURL ?? "").filter((each) => asked !== undefined && !isSameAddress(each, asked));
+        if (asked !== undefined && chosen.length > 0 && others.length === chosen.length) {
+            throw new Mistake(`${config.configFile ? basename(config.configFile) : "The config"} has the address ${others[0] || "of no app"}, not ${asked}. Let it read the one you give: baseURL: process.env.PROOF_BASE_URL || "http://localhost:3000"`);
+        }
+        this.subject = saidAbout({ title: options.title ?? process.env.PROOF_TITLE, link: options.link ?? process.env.PROOF_LINK });
+        const place = options.against === undefined && process.env.PROOF_AGAINST ? process.env[addressName(process.env.PROOF_AGAINST)] : undefined;
+        if (place && !chosen.some(({ use }) => isSameAddress(use.baseURL ?? "", place))) {
+            throw new Mistake(`PROOF_AGAINST is ${process.env.PROOF_AGAINST}, whose address is ${place}, and the config has ${chosen[0]?.use.baseURL ?? "no address"}. Run it with: npx proof-recipe prove`);
+        }
+        this.against = options.against ?? (process.env.PROOF_AGAINST || nameOfPlace(chosen[0]?.use.baseURL));
+        if (typeof this.trail === "string") {
+            const path = isAbsolute(this.trail) ? this.trail : options.trail === undefined ? resolve(this.trail) : from(this.trail);
+            if (!existsSync(path))
+                throw new Mistake(`There is no trail module at ${this.trail}.`);
+            this.trail = path;
+        }
+        const app = options.app !== undefined ? from(options.app) : process.env.PROOF_APP || undefined;
+        if (app !== undefined && !existsSync(app))
+            throw new Mistake(`There is no folder at ${options.app ?? app}, which --app (or PROOF_APP) names as the app's.`);
+        this.app = app;
+        const into = options.into !== undefined ? from(options.into) : process.env.PROOF_INTO || undefined;
+        this.into = into === undefined ? undefined : playerFolder(into);
+        const before = options.before === undefined || options.before === "last" ? options.before ?? (process.env.PROOF_BEFORE || undefined) : from(options.before);
+        const earlier = before === "last" ? runsIn(this.root).filter(({ folder }) => existsSync(join(folder, "index.html"))) : [];
+        const last = before === "last" ? (earlier.find(({ run }) => !run.unfinished) ?? earlier[0])?.folder : before;
+        if (before === "last" && last === undefined)
+            throw new Mistake(`There is no earlier run in ${this.root} to compare with. Record the version before first.`);
+        this.before = last === undefined ? undefined : playerPage(last);
+        if (this.before !== undefined)
+            runIn(this.before);
+    }
+    /** Ends the run here, with one sentence. Playwright would only note that a reporter threw, and go on. */
+    stop(error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+        if (this.folder)
+            rmSync(this.folder, { recursive: true, force: true });
+        tell({ mistake: true });
+        process.exit(exits.mistake);
+    }
+    /** A new folder. Names are to the minute, and another run may be asking for the same one now. */
+    claimed() {
+        mkdirSync(this.root, { recursive: true });
+        const about = aboutRun(this.subject.title, (this.suite?.allTests() ?? []).filter(({ type }) => type === "test").map((test) => flowName(specFileOf(test))));
+        const name = runFolderName(this.startedAt, safeName(this.against), about && safeName(about));
+        for (let n = 1;; n += 1) {
+            const folder = join(this.root, n === 1 ? name : `${name}-${n}`);
+            try {
+                mkdirSync(folder);
+                const going = join(folder, goingFile);
+                writeFileSync(going, String(process.pid));
+                this.going = setInterval(() => existsSync(going) && utimesSync(going, new Date(), new Date()), goingEvery).unref();
+                // One that is killed before its first proof has ended is still a run, to be listed and removed.
+                const begun = { format: runFormat, ...this.subject, against: this.against, baseUrl: "", commit: notKnown, startedAt: this.startedAt.toISOString(), madeWith, unfinished: { done: 0, of: this.suite?.allTests().length ?? 0 }, flows: [] };
+                writeFileSync(join(folder, "run.json"), JSON.stringify(begun, null, 2));
+                return folder;
+            }
+            catch (error) {
+                if (error.code !== "EEXIST")
+                    throw error;
+            }
+        }
+    }
+    /** Where something was recorded, in order. */
+    addresses = new Set();
+    get parts() {
+        return join(this.folder ?? this.root, "parts");
+    }
+    /** Looked up until it is found, while the app is still running. */
+    versionAt(baseUrl) {
+        let version = this.versions.get(baseUrl);
+        if (!version || version.commit === notKnown) {
+            version = versionOf({ baseUrl, ...(this.commit !== undefined && { commit: this.commit }), ...(this.app !== undefined && { appFolder: this.app }), ...(this.configFile !== undefined && { proofs: dirname(this.configFile) }) });
+            this.versions.set(baseUrl, version);
+        }
+        const { folder: _, ...known } = version;
+        return known;
+    }
+    /** Where a test ran: what it recorded says so when it has an address of its own. */
+    baseUrlOf(test, record = this.tries.get(test)?.at(-1)?.record) {
+        return record?.address ?? String(test.parent.project()?.use.baseURL ?? "");
+    }
+    /** The app may run only while its test does, so the version is looked for from the first steps on. */
+    onStepEnd(test, _result, step) {
+        const baseUrl = this.baseUrlOf(test);
+        const known = this.versions.get(baseUrl);
+        if (!this.folder || step.category !== "pw:api" || (known && known.commit !== notKnown) || Date.now() - this.lookedAt < 500)
+            return;
+        this.lookedAt = Date.now();
+        this.versionAt(baseUrl);
+    }
+    onTestEnd(test, result) {
+        if (!this.folder)
+            return;
+        const tries = this.tries.get(test) ?? [];
+        this.tries.set(test, tries);
+        const project = safeName(test.parent.project()?.name || "default");
+        this.gatheredSoFar += 1;
+        const prefix = `${safeName(flowName(specFileOf(test)))}-${project}-${this.gatheredSoFar}`;
+        try {
+            const found = gathered(this.folder, this.parts, test.id, result, prefix, this.key);
+            if (found)
+                this.addresses.add(this.baseUrlOf(test, found.record));
+            if (found)
+                this.versionAt(this.baseUrlOf(test, found.record));
+            tries.push({ result, ...(found ?? { record: nothing, extraVideos: [] }) });
+        }
+        catch (error) {
+            tries.push({ result, record: nothing, extraVideos: [], broken: `What it recorded could not be read: ${lineOf(error)}` });
+        }
+        this.draft();
+    }
+    /** The player as it stands, so a run that is killed leaves what it had. It never slows the run by more than a twentieth. */
+    draft() {
+        const started = Date.now();
+        if (!this.folder || started - this.drafted.at < this.drafted.took * 20)
+            return;
+        try {
+            const { told } = this.told("passed", true);
+            if (told.length === 0)
+                return;
+            const run = {
+                // Searching takes until the end, so a run that is cut off has not been.
+                ...this.clean(this.runOf(told.map(({ flow: { searched: _, ...flow } }) => flow))),
+                unfinished: { done: this.tries.size, of: this.suite?.allTests().length ?? this.tries.size },
+            };
+            writeWhole(join(this.folder, "index.html"), playerOf(run));
+            writeWhole(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
+        }
+        catch (error) {
+            process.stderr.write(`The unfinished player was not written: ${lineOf(error)}\n`);
+        }
+        this.drafted = { at: Date.now(), took: Date.now() - started };
+    }
+    /** Every value this run must not show, and every one that lets someone in. */
+    get known() {
+        return [...this.tries.values()].flatMap((tries) => tries.flatMap((each) => each.known ?? []));
+    }
+    /**
+     * The run as it may be read. Each proof cleaned its own texts already. This also covers what was
+     * learned later, by another proof, and what only the reporter hears: errors and server rows.
+     */
+    clean(run) {
+        const hidden = new Hidden(this.known.filter((each) => each.kind === "hidden"));
+        const { flows, link, ...rest } = run;
+        const plain = addressRule();
+        // Where a secret was found is told in the flow's own words, which may hold it.
+        const none = new Hidden(this.known);
+        const named = (carries) => ({ ...carries, ...(carries.onScreen && { onScreen: carries.onScreen.map(({ name, where }) => ({ name, where: where.map((each) => none.text(each)) })) }) });
+        return {
+            ...everyText(rest, (text) => plain(hidden.text(text))),
+            // Whoever ran it gave this address to be opened, so its parameters stay.
+            ...(link !== undefined && { link: hidden.text(link) }),
+            flows: flows.map(({ carries, ...flow }) => {
+                const rule = carries?.safeParams ? addressRule(carries.safeParams) : plain;
+                return { ...everyText(flow, (text) => rule(hidden.text(text))), ...(carries && { carries: named(carries) }) };
+            }),
+        };
+    }
+    /** Another app may have the port: said when what answered is not of the repo the proofs are in. */
+    get elsewhere() {
+        const home = this.configFile && dirname(this.configFile);
+        const mine = home && topOf(home);
+        if (mine === undefined)
+            return "";
+        return [...this.versions]
+            .flatMap(([address, { folder }]) => (folder === undefined || topOf(folder) === mine ? [] : [`! What answers at ${address} runs in ${folder}, which is another repo than these proofs. If that is not the app you meant, start yours at another port.\n`]))
+            .join("");
+    }
+    /** Where the run was: the first address something was recorded at, or else the one it was meant for. */
+    get address() {
+        return [...this.addresses, ...this.versions.keys()].find((each) => each !== "") ?? (this.suite?.allTests() ?? []).map((test) => this.baseUrlOf(test)).find((each) => each !== "") ?? "";
+    }
+    /** The run around these proofs. A proof against another address than the first one says so itself. */
+    runOf(flows) {
+        const baseUrl = this.address;
+        return {
+            format: runFormat,
+            ...this.subject,
+            against: this.against,
+            baseUrl,
+            ...this.versionAt(baseUrl),
+            startedAt: this.startedAt.toISOString(),
+            madeWith,
+            flows: withForks(flows),
+        };
+    }
+    /** Every proof the run chose, in order, each followed by its earlier tries. */
+    told(ended, soFar = false) {
+        const all = this.suite?.allTests() ?? [...this.tries.keys()];
+        const around = { all, ended, maxFailures: this.maxFailures };
+        const recorded = new Set(all.filter((test) => this.tries.get(test)?.some((each) => each.record !== nothing || each.broken)));
+        const proofs = all.filter((test) => isProof(test, all, recorded));
+        const told = [];
+        let otherFailures = 0;
+        for (const test of all) {
+            if (!proofs.includes(test)) {
+                if (test.outcome() === "unexpected" && test.results.some((result) => result.status !== "skipped"))
+                    otherFailures += 1;
+                continue;
+            }
+            // In a serial group, one that passed is run once more when another is tried again.
+            const tries = (this.tries.get(test) ?? []).filter((each, index, all) => index === all.length - 1 || (each.result.status !== "skipped" && each.result.status !== test.expectedStatus));
+            if (soFar && tries.length === 0)
+                continue;
+            const reason = reasonOf(test, around);
+            const last = tries.at(-1);
+            // Two tests of one name are told apart by what they stand in.
+            const twin = proofs.some((other) => other !== test && other.title === test.title && other.parent.project() === test.parent.project());
+            const latest = this.flowOf(test, last, twin, { tries: tries.length, ...(reason !== undefined && { reason }) });
+            told.push(latest, ...tries.slice(0, -1).map((each, index) => this.flowOf(test, each, twin, { tries: index + 1, triedAgain: true })));
+        }
+        return { told, otherFailures };
+    }
+    flowOf(test, one, twin, about) {
+        const record = one?.record ?? nothing;
+        const result = one?.result;
+        const error = one?.broken ?? result?.errors.map((each) => each.message ?? each.value).find((each) => each !== undefined);
+        const claim = claimOf(test);
+        const within = test.titlePath().slice(3, -1).filter((title) => title !== "");
+        const baseUrl = this.baseUrlOf(test, record);
+        const elsewhere = this.versions.has(baseUrl) && this.address !== baseUrl
+            ? { against: this.against, baseUrl, ...this.versionAt(baseUrl), startedAt: this.startedAt.toISOString() }
+            : undefined;
+        const flow = provenFlow({
+            id: [...test.titlePath().slice(1).filter((title) => title !== ""), ...(test.repeatEachIndex > 0 ? [`time ${test.repeatEachIndex + 1}`] : [])].join(" › "),
+            ...(elsewhere && { recorded: elsewhere }),
+            flow: flowName(specFileOf(test)),
+            title: record.scenario ? `${record.scenario.group} › ${record.scenario.name}` : claim ? `${claim} › ${test.title}` : twin ? [...within, test.title].join(" › ") : test.title,
+            ...describedBy(test),
+            project: test.parent.project()?.name || "default",
+            status: result?.status ?? "unrun",
+            // Read at the end: a test can mark itself while it runs.
+            expected: expectedOf(test),
+            ...(knownFor(test) !== undefined && { known: knownFor(test) }),
+            ...(error !== undefined && { error }),
+            ...about,
+            // `variations()` tells the group through the recording. One that never ran is placed by its title.
+            record: record.scenario || !claim ? record : { ...record, scenario: variationOf(test) },
+            ...(one?.video !== undefined && { video: one.video }),
+            extraVideos: one?.extraVideos ?? [],
+            searched: one?.known ? "known" : "shapes",
+            again: commandOf(test, { file: specFileOf(test), flow: flowName(specFileOf(test)), configFile: this.configFile, projects: this.projects }),
+        });
+        // What was seen is gone, so nothing can be said to be proved.
+        return { record, flow: one?.broken === undefined ? flow : { ...flow, verdict: "failed", error: one.broken } };
+    }
+    async onEnd(result) {
+        const { folder } = this;
+        if (!folder)
+            return undefined;
+        const { told, otherFailures } = this.told(result?.status ?? "passed");
+        const missing = missingBrowser(told);
+        if (told.length === 0 || missing !== undefined) {
+            rmSync(folder, { recursive: true, force: true });
+            if (missing !== undefined)
+                process.stderr.write(`\n${missing}\n`);
+            tell(missing !== undefined ? { noBrowser: true } : otherFailures > 0 ? { failed: true } : this.isShard && this.suite?.allTests().length === 0 ? { emptyShard: true } : {});
+            return undefined;
+        }
+        const run = searched(folder, {
+            ...this.clean(this.runOf(await this.withLanes(told))),
+            ...(otherFailures > 0 && { otherFailures }),
+        }, this.known, this.harmless);
+        const browser = this.video || this.inline ? await this.ownBrowser() : undefined;
+        let written;
+        try {
+            if (this.video && browser)
+                await this.exportVideos(browser, folder, run);
+            written = await this.write(folder, run, browser);
+        }
+        finally {
+            await browser?.close();
+        }
+        rmSync(this.parts, { recursive: true, force: true });
+        clearInterval(this.going);
+        rmSync(join(folder, goingFile), { force: true });
+        const beside = this.before === undefined ? "" : this.compare(folder, this.before);
+        if (beside !== "")
+            written = runIn(folder);
+        process.stdout.write(`\n${endingOf(written)}\n${beside}${contentsText(written)}\n${this.elsewhere}Proof player: ${join(folder, "index.html")}\n`);
+        const into = this.into === undefined ? "updated" : this.updateInto(this.into, folder, result?.status === "interrupted");
+        const failed = runFails(run.flows) || into === "unchanged" || otherFailures > 0;
+        // The player that was updated may have held a secret before.
+        const unsafe = isUnsafe(written) || into === "unsafe";
+        tell({ player: true, ...(failed && { failed }), ...(unsafe && { unsafe }) });
+        // Playwright calls a run passed when nothing ran, or when a flow caught its own failed check.
+        return result?.status === "passed" && (failed || unsafe) ? { status: "failed" } : undefined;
+    }
+    /** Writes the run's files, with as much as fits inside index.html. */
+    async write(folder, run, browser) {
+        const films = filmsOf(run.flows);
+        const filmed = sizeOf(folder, films);
+        const fits = filmed <= mostInlined;
+        const media = this.inline && fits ? inlined(folder, run.flows) : [];
+        const pages = this.inline ? inlinedPages(folder, run.flows) : [];
+        const pictures = this.inline ? await inlinedPictures(folder, picturesOf(run.flows), browser) : [];
+        const player = playerDataOf(run, { media, pages, pictures });
+        const beside = this.inline ? (fits ? 0 : filmed) : sizeOf(folder, [...films, ...filesBeside(run.flows)]);
+        const bytes = pageOf({ ...player, media: [] }).length + media.reduce((total, each) => total + each.base64.length, 0) + beside;
+        const sized = { ...run, bytes };
+        writeWhole(join(folder, "index.html"), pageOf({ ...player, run: sized }));
+        writeWhole(join(folder, "summary.md"), summaryOf(sized));
+        writeWhole(join(folder, "run.json"), JSON.stringify(sized, null, 2));
+        // Only now that the player holds them.
+        for (const { file } of media)
+            rmSync(join(folder, file), { force: true });
+        if (this.inline && !fits)
+            process.stdout.write("The recordings are too large for one page, so they are beside it: share the whole folder.\n");
+        return sized;
+    }
+    /** For the pictures and the videos. Without it the pictures go in at their full size. */
+    async ownBrowser() {
+        try {
+            return await openBrowser(this.launch);
+        }
+        catch (error) {
+            process.stderr.write(`No browser for the pictures${this.video ? " and videos" : ""}: ${lineOf(error)}\n`);
+            return undefined;
+        }
+    }
+    /** Puts the recordings of the version before beside this run's own, and says what changed. */
+    compare(folder, before) {
+        try {
+            const { compared, changes, alone, apart } = updateProofs(folder, { before, fresh: true, look: (flow, pageOf) => lookedThrough(flow, pageOf, this.known, this.harmless) });
+            return [
+                ...(compared.length > 0 ? [`Compared with ${before}:`] : [`Nothing to compare: ${before} has none of these proofs.`]),
+                ...compared.flatMap((name) => [`  ${name}`, ...changes.get(name).map((line) => `    ${line}`)]),
+                ...(compared.length > 0 ? alone.map((name) => `  ${name}: no recording there to compare with`) : []),
+                ...(apart ? ["The recordings of both are too large for one page, so they are beside it: share the whole folder."] : []),
+                "",
+            ].join("\n");
+        }
+        catch (error) {
+            return `Not compared with ${before}: ${lineOf(error)}\n`;
+        }
+    }
+    /** What came of the player to update. */
+    updateInto(into, folder, interrupted) {
+        if (interrupted) {
+            process.stderr.write(`The run was interrupted, so ${into} is unchanged.\n`);
+            return "unchanged";
+        }
+        try {
+            const update = updateProofs(into, { from: folder });
+            process.stdout.write(describeUpdate(update));
+            return update.unsafe ? "unsafe" : "updated";
+        }
+        catch (error) {
+            process.stderr.write(`${into} was not updated: ${lineOf(error)}\n`);
+            return "unchanged";
+        }
+    }
+    /** Something broke before or around the tests, such as a flow that doesn't load. Playwright prints it. */
+    onError({ message = "" }) {
+        if (!message.includes("No tests found"))
+            tell({ broken: true });
     }
     printsToStdio() {
         return false;
     }
-    async exportVideos(run) {
-        const { chromium } = await import("@playwright/test");
-        const executablePath = process.env.PROOF_CHROMIUM;
+    async exportVideos(browser, folder, run) {
         try {
-            const browser = await chromium.launch(executablePath ? { executablePath } : {});
-            try {
-                const written = await exportRun(browser, this.folder, run, {
-                    log: (line) => process.stdout.write(`Video export · ${line}\n`),
-                });
-                if (written.length)
-                    process.stdout.write(`Exported ${written.length} video${written.length === 1 ? "" : "s"} to ${join(this.folder, "videos")}\n`);
-            }
-            finally {
-                await browser.close();
-            }
+            const written = await exportRun(browser, folder, run, {
+                log: (line) => process.stdout.write(`Video export · ${line}\n`),
+            });
+            if (written.length)
+                process.stdout.write(`Exported ${written.length} video${written.length === 1 ? "" : "s"} to ${join(folder, "videos")}\n`);
         }
         catch (error) {
             process.stderr.write(`The video export failed: ${String(error)}\n`);
         }
     }
-    async withLanes() {
-        const flows = this.ended.map((each) => each.flow);
-        let read;
-        try {
-            read = await trailReader(this.trail);
-        }
-        catch (error) {
-            process.stderr.write(`The trail source did not load: ${String(error)}\n`);
-        }
+    async withLanes(told) {
+        const { read, standIn } = (await this.trailRead) ?? {};
         if (!read)
-            return flows;
-        const offset = await clockOffset(this.baseUrl);
-        const reader = read;
-        return Promise.all(this.ended.map(async ({ flow, record }) => {
+            return told.map(({ flow }) => flow);
+        const offsets = new Map();
+        return Promise.all(told.map(async ({ flow, record }) => {
             if (record.zeroAt === undefined || record.endedAt === undefined)
                 return flow;
-            const from = record.zeroAt + offset - margin;
+            const baseUrl = flow.recorded?.baseUrl ?? this.address;
+            if (!offsets.has(baseUrl))
+                offsets.set(baseUrl, clockOffset(baseUrl));
+            const offset = await offsets.get(baseUrl);
+            const from = Math.min(record.openedAt ?? record.zeroAt, record.zeroAt) + offset - margin;
             const until = Math.min(record.endedAt + offset + margin, from + longest);
             try {
-                const rows = await reader({
-                    baseUrl: this.baseUrl,
+                const rows = await read({
+                    baseUrl,
                     traceIds: record.traces.map((trace) => trace.traceId),
                     from: new Date(from).toISOString(),
                     until: new Date(until).toISOString(),
                 });
                 const server = placed(rows, record.events, record.zeroAt, offset, record.traces);
-                const trail = [...flow.trail, ...server].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-                return { ...flow, trail, trailRead: true };
+                const all = [...flow.trail, ...server].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+                return { ...flow, trail: all, trailRead: true, ...(standIn && { trailStandIn: true }) };
             }
             catch (error) {
-                process.stderr.write(`The server lane of ${flow.flow} was not read: ${String(error)}\n`);
-                return flow;
+                process.stderr.write(`The server lane of ${flow.flow} was not read: ${lineOf(error)}\n`);
+                return { ...flow, trailFailed: `The server lane could not be read: ${lineOf(error)}` };
             }
         }));
     }

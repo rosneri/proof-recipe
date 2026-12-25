@@ -1,433 +1,103 @@
 # Proof recipe
 
-**Ask "prove it" and get a page you can watch.** Proof recipe runs a user flow in a real browser
-and gives you one portable HTML player: the screen recording beside the steps the test took, the
-failing step marked, and (optionally) what the server did under each step. One command, no ffmpeg,
-no hosted service.
+**Ask "prove it" and get a page you can watch.** Proof recipe runs a user flow in a real browser and makes one
+HTML file of it: the recording beside the steps, what was checked, and, when something is wrong, the moment it went
+wrong and why. It all stays on your machine.
 
-[![Release](https://github.com/rosneri/proof-recipe/actions/workflows/release.yml/badge.svg)](https://github.com/rosneri/proof-recipe/actions/workflows/release.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Node 22](https://img.shields.io/badge/node-22-339933.svg)
-![Built on Playwright](https://img.shields.io/badge/built%20on-Playwright-2EAD33.svg)
+[![A proof in the player: the recording, its steps and checks, and the timeline](docs/player.png)](https://raw.githack.com/rosneri/proof-recipe/main/examples/selftest/index.html)
+
+**[Watch a live example](https://raw.githack.com/rosneri/proof-recipe/main/examples/selftest/index.html)**, or download
+[the same file](examples/selftest/index.html) and open it from your disk. It proves Harbor, a small app this repo
+ships with.
 
 Works with any web app, and any mobile app that has a web build (Expo web, Flutter web).
 
-- [Quick start](#quick-start)
-- [Features](#features)
-- [How it works](#how-it-works)
-- [Use it as a package](#use-it-as-a-package)
-- [Setup](#setup)
-- [Reference](#diagrams-of-each-proof): diagrams, timeline rows, the player, export, HTML captures, variations
-- [Writing a good proof](#writing-a-good-proof)
-- [Gotchas](#gotchas)
-- [Layout](#layout)
-- [Contributing](#contributing)
+## Start
 
-## Quick start
-
-You need Node 22 and a Chromium that matches your Playwright version.
+You need Node 22 or later, and an app that runs somewhere. In your repo:
 
 ```sh
-git clone https://github.com/rosneri/proof-recipe && cd proof-recipe
-npm install
-npx playwright install chromium   # or set PROOF_CHROMIUM to a browser you already have
-npm run selftest                  # proves Harbor, a small app it ships with: no app of yours needed
+npm install -D github:rosneri/proof-recipe @playwright/test
+npx playwright install chromium
+npx proof-recipe init
 ```
 
-Open the `index.html` that `selftest` prints under `out/`, or look at the committed result first: [`examples/selftest/index.html`](examples/selftest/index.html) (download it with its `shots/` and `snaps/` folders and open it in a browser). The self-test is a worked example of a real project: it starts Harbor, a small crew app (sign-in, a profile page, a crew list for admins), and proves five things about it, including a wrong password, a name that is too long, an admin seeing a member's change and a phone. To prove one of your own flows:
+`init` makes a `proof/` folder with a config and a first flow, and adds a `prove` script to `package.json`. It lists
+the changes first and touches nothing else. Start your app, and:
 
 ```sh
-npm run prove -- member-updates-their-name --against staging
+npm run prove
 ```
 
-A proof is a Playwright test that narrates itself:
+It ends with the address of the player: open that `index.html` in a browser.
+
+With pnpm, yarn or bun, add `github:rosneri/proof-recipe#release` instead, which is built already. No app at hand?
+Clone this repo, then `npm install` and `npm run selftest`.
+
+## Write your own
+
+A proof is a Playwright test that tells its story. Put it in `proof/flows/change-name.proof.ts`:
 
 ```ts
 import { expect, test } from "proof-recipe";
 
-test.use({ shown: "member" });
-
-test("a member changes their display name and sees it in the header", async ({ actors, proof }) => {
+test("a member changes their display name", async ({ actors, proof }) => {
   const member = await actors.open("member");
 
-  await proof.step("Open account settings");
+  await proof.step("Open the profile");
   await member.goto("/settings/profile");
-  await proof.check("The profile form shows", expect(member.getByRole("heading", { name: "Profile" })).toBeVisible());
+  await proof.check("The form shows", expect(member.getByRole("heading", { name: "Profile" })).toBeVisible());
 
-  await proof.step("Change the display name");
+  await proof.step("Change the name");
   await member.getByLabel("Display name").fill("Dana");
   await member.getByRole("button", { name: "Save" }).click();
   await proof.check("It is saved", expect(member.getByText("Saved")).toBeVisible());
 });
 ```
 
-The full example is `flows/web/member-updates-their-name.proof.ts`; setup for your own app is
-under [Setup](#setup). Inside this repo, import from `../../src/proof` instead.
-
-## Features
-
-- **Video beside the steps.** Each step, hint and check is stamped with its time on the recording,
-  and the failing step is marked.
-- **One portable file.** `index.html` carries the videos inside. Send it, attach it, open it from disk.
-- **Several people in one flow.** Each actor records itself; the shown one is the main video.
-- **Server lane (optional).** Every request carries a W3C `traceparent`, so server work lands under
-  the step that caused it.
-- **Diagrams for free.** A sequence diagram and a page map of every flow, drawn from the run.
-- **Variations.** One claim, several versions (another payment method, a refusal), compared in the player.
-- **Page captures.** The page as HTML at chosen moments, the failing check by default.
-- **Update in place.** Record one proof again, or add one, without recording the rest.
-- **Video export.** Each proof as one video with its story drawn on.
-- **Agent friendly.** `docs/agent-instructions.md` teaches a coding agent when and how to prove a flow.
-
-A run writes:
-
-```
-out/20260103-0905-staging/
-  index.html     the player: one portable file with the videos (base64), timeline and lane inside
-  summary.md     one line per flow: proved / failed at N s, steps, server actions; each flow's diagrams as Mermaid
-  run.json       the run's data, for tools: every step, hint and check with its time and screenshot, and every page visited
-  shots/         one PNG of the shown page per step, hint and check
-  snaps/         the shown page as HTML at chosen moments (the failing check, by default)
-  videos/        with PROOF_VIDEO=1 or `npm run export`: each flow as one video with its story drawn on
-```
-
-`index.html` plays on its own: send it, attach it, open it from disk. For a run too large for
-one file, `PROOF_INLINE=0` keeps the `.webm` recordings and HTML captures beside it instead.
-
-## How it works
-
-1. **A proof is a Playwright test** in `flows/<project>/<name>.proof.ts`, one claim per file
-   (one test, or one test per variation with `variations()`). It
-   narrates itself with three calls: `proof.step("…")`, `proof.hint("…")` and
-   `proof.check("…", expect(…))`.
-2. **Holds make the video readable.** Each call waits until the previous one has been on screen
-   500 ms (`PROOF_MIN_HOLD`), and the end holds 2 s. Clicks between calls run at full speed.
-3. **Actors record themselves.** `actors.open("member")` opens its own browser context with
-   `recordVideo` (sized to the viewport) and the saved sign-in from the setup project. The first
-   actor opened (or `test.use({ shown })`) is the main video; others become extra clips.
-4. **Video zero is measured.** The moment the shown actor's first page opens is the video's
-   start; every event is stamped in seconds from it (accurate to about one frame).
-5. **Each step gets a trace id.** Every request to `baseURL` carries a W3C `traceparent`
-   header, with a new trace per step, so server work can be matched to the step that caused it.
-6. **A custom reporter assembles the run** in `onEnd` (videos are complete only after their
-   contexts close): optionally reads the server lane, inlines the recordings as base64, and
-   writes the player, `summary.md` and `run.json`.
-7. **The server lane is a plug-in.** Point `PROOF_TRAIL` at a module exporting
-   `readTrail({ baseUrl, traceIds, from, until })`. Rows are placed by trace id, then by a sibling
-   row of the same request, then by time (shifted by the server's `Date` header offset).
-
-## Use it as a package
-
-Every push to `main` is checked, built and published to the `release` branch, so another repo can
-depend on it and take updates by refreshing its lockfile:
-
 ```sh
-pnpm add -D proof-recipe@github:rosneri/proof-recipe#release   # or npm / yarn the same way
+npm run prove -- change-name                                          # this flow
+npm run prove -- change-name --base-url https://staging.example.com   # somewhere else
 ```
 
-- `import { test, expect } from "proof-recipe"` gives the `proof` and `actors` fixtures.
-- `capturePage(page, { mask })` gives the HTML capture on its own, for any Playwright page.
-- Have your own fixtures that open browser contexts (personas, signed-in users)? Use the core:
-  `const told = narrator(testInfo, { origin })`, hand each context to `told.watch(name, context,
-  { shown })`, give the test `told.proof`, then `await told.hold()` before the contexts close and
-  `await told.finish(shownName)` after. Attach each recording as `<name>.webm`.
-- The reporter is `proof-recipe/reporter`. To fill the server lane from code, subclass it:
-  `export default class extends ProofReporter { constructor() { super({ trail: readTrail }); } }`.
+A step is what a person does, and a check is what they see. A check is green only when it tested something and all of
+it held. To start signed in, say once in `proof.config.ts` how each person signs in: the file has an example.
 
-## Setup
+## What you get
 
-```sh
-# 1. copy this folder into your repo (e.g. apps/proof or e2e/proof), then
-npm install
-npx playwright install chromium      # skip if you already have a browser; or set PROOF_CHROMIUM
-npm run selftest                     # proves Harbor, the app it ships with (variations, redirects, captures, two actors, phone, server lane)
-npm test                             # unit tests of the run data, placement and player
-```
+- **The result first.** The page opens on what came of it and why, over a real picture, with one Play button. What is
+  not proved comes before what is.
+- **The right page at the right moment.** Every person and window is filmed, and the video follows whoever acts. Each
+  click is pointed at, and it stands still at each check long enough to read it.
+- **One file to send.** The recordings are inside. A link opens it at a moment. It works on a phone, by keyboard and
+  with a screen reader.
+- **Safe to send.** `mask` hides a thing everywhere. Each player says what it carries, and is searched for the run's own
+  passwords and tokens: when one is found, the command fails.
+- **Versions side by side.** One claim with several variations: another payment method, a refusal, a phone.
+- **What the server did**, under the step that caused it, when you point it at your audit log or traces.
+- **Which version** of your app was proved, and how that is known.
 
-Then:
+## The commands
 
-1. **Sign-in.** Edit `flows/setup/sign-in.setup.ts` for your sign-in page and list your roles in
-   `signedIn` in `proof.config.ts`. Credentials come from the environment
-   (`PROOF_MEMBER_EMAIL`, `PROOF_MEMBER_PASSWORD`, …), never the repo. Use test accounts.
-2. **Deployments.** In `scripts/prove.ts`, `deployments` maps a name to an address (`local`
-   reads `PROOF_BASE_URL`/`PORT`, `staging` reads `PROOF_STAGING_URL`). Never prove against
-   production with real people's data.
-3. **First flow.** Copy `flows/web/member-updates-their-name.proof.ts` and replace its routes,
-   labels and texts. Prefer role and label locators so the steps read like the UI.
-4. **Run it:** `npm run prove -- member-updates-their-name --against staging`. It exits non-zero
-   if any flow failed, after writing the player.
-5. **Optional server lane.** Try it with the stand-in: `PROOF_TRAIL=examples/trail-fake.ts`.
-   For real rows either (a) build a staff-only, read-only, window-limited endpoint over your audit
-   log (`examples/server-trail.ts`) and use `examples/trail-http.ts`, or (b) if you run
-   OpenTelemetry/Sentry/Datadog, query spans by trace id there: they already read `traceparent`.
-6. **Tell your agent.** Paste `docs/agent-instructions.md` into AGENTS.md / CLAUDE.md.
-
-An agent can do all of this for you: the Claude Code skill in `skills/install-proof-recipe/` installs
-proof-recipe beside an existing project (never inside its repo), configures it, and runs a first proof.
-Copy that folder to `~/.claude/skills/`.
-
-## Diagrams of each proof
-
-Each flow gets two diagrams, drawn from what the run recorded, with nothing to write in the test:
-
-- **Sequence.** One band per step, a lifeline per actor, then `app` and `test`. Arrows are the
-  pages the step's actor opened and the server lane's rows under that step (reads fold into one
-  arrow, writes are bold, failures marked); rows from `proof.track` / `proof.note` sit on the
-  dashed `test` lifeline; checks are ticks (or a cross) on the actor's lifeline.
-- **Pages.** A lane per actor with each page it landed on, in order, ids folded (`/orders/:id`).
-  Edges carry the step that moved it; a redirect is dashed and names the addresses it went
-  through. The shown actor's pages carry the step screenshot, and each page lists its checks.
-
-The player shows them under the video (click any part to seek to it), and `summary.md` has them
-as Mermaid blocks, which GitHub draws in PRs and comments. To get them, the narrator records each
-actor's main-frame navigations (with redirect chains) and which actor acted in each step: the one
-the test names with `proof.step("…", { actor: "admin" })`, else the first to navigate or send a
-non-GET request, else the first to send anything, else the previous step's.
-
-## Timeline rows from the test
-
-Where the server lane can't see something (another system, a job you trigger, a check in the
-database), the test puts it on the timeline itself, under the current step, marked as from the
-test (a dashed dot in the player):
-
-```ts
-const order = await proof.track("create_order", () => api.createOrder(cart), {
-  effect: "write",
-  result: (created) => ({ order: created.id }),
-});
-proof.note("email_sent", { to: "member", subject: "Your receipt" });
-```
-
-`track` times the call, records `done` or `failed` with the error's first line, returns the value
-and rethrows the error. `note` records a fact with optional details and an effect (`note` by
-default; `read` rows fold like the server's reads). Use them as a stand-in until the real system
-feeds the lane, and remove them once it does.
-
-## Watching a proof
-
-Each flow's video has its own timeline. A variation's opening overview card is the first mark (blue, wide), and every check is a mark on it (green when it passed, amber
-for the one that failed), and steps and hints can be marked too. Each check on a page card in the Pages view (the default; Sequence is the other tab) seeks to its own moment. Hover a mark to see the check,
-its time and frame, and the screenshot taken when it passed; click it to stop on that frame.
-With the player focused, ← and → jump between marks, Shift+← and Shift+→ step one frame, and
-Space plays or pauses. The current check is captioned in a strip under the video, never over it (switch it off with "Check
-caption"), and "Slow down at checks" (on by default) plays at a quarter of the speed around each check. The
-player opens in the focused view (one proof at a time; "Show all" or F leaves it) and remembers
-these switches in that browser.
-
-Say how much a check matters with `proof.check("…", expect(…), { severity: "critical" })`
-(`"critical"`, `"major"` or `"minor"`; no severity counts as `"major"`). When a proof has any, its
-timeline gets Critical / Major / Minor switches: only the selected severities keep their marks,
-timeline rows and corner label, and "Slow down at selected severities" slows playback only
-around those. Critical marks are taller and minor ones shorter. A failed check always stays
-visible and slows playback, whatever its severity.
-
-## Updating chosen proofs in a player
-
-After a change that touches one thing, record only that and put it into the player you already have:
-
-```sh
-npm run prove -- checkout --grep paypal --into path/to/player   # record and update in one go
-npm run update -- path/to/player out/20260103-0905-local        # or update from a run you already have
-npm run update -- path/to/player --remove "refund"              # take a proof out
-```
-
-`path/to/player` is the folder with its `index.html` (or the file itself). A proof the player already
-has (same file, project and variation) is replaced where it stands, a new one is added at the end,
-and every other proof keeps its recording. The player says which proofs were recorded later, and at
-which commit. `summary.md` and `run.json` are rewritten to match; paragraphs you added above the
-list in `summary.md` are kept. What was there before is moved to `replaced/`, not deleted. A skipped
-test, or one whose setup failed, changes nothing; one that ran and failed replaces the old proof.
-`--remove` takes a proof's title, flow file name, variation or `flow/variation`. With the package,
-set `PROOF_INTO` (or the reporter's `into` option), or call `updateProofs` from `proof-recipe`.
-
-## Exporting a proof as a video
-
-For a place that takes a video but not a page (Slack, a ticket, a slide), export each flow as one
-`.webm` with its story drawn on: the recording, the latest check (or failure) captioned over it,
-a side panel with the steps (done ✓, current, failed ✕), the failure's message and what the
-server did in the current step, and a timeline with every mark and the playhead along the
-bottom. It slows to a quarter speed around each check, as the player does.
-
-```sh
-PROOF_VIDEO=1 npm run prove -- member-updates-their-name   # export as part of the run
-npm run export                                             # or afterwards, from the newest run in out/
-npm run export -- out/20260103-0905-staging --failed --size 1280x720 --no-panel
-```
-
-Options: `--flow <text>` (only flows whose name or title contains it), `--failed`, `--no-panel`
-(captions and timeline only), `--no-slow`, `--size WxH` (default 1920x1080; the layout scales with
-the height) and `--fps` (default 25). From code: `exportRun(browser, folder, run, options)` or
-`exportFlow(browser, flow, recording, options)` from `proof-recipe/export`, or
-`new ProofReporter({ video: true })`.
-
-It needs no ffmpeg. Chromium opens an export layout of the flow, seeks the recording one frame at
-a time and screenshots it, and WebCodecs in the same browser encodes VP9, which `src/webm.ts`
-writes as a seekable WebM. Pages film separate parts at once (one per core, up to four), so a
-flow takes about its own length to export on four cores. The output is WebM only: it plays in
-Chrome, Firefox, Edge, Slack and GitHub; convert it if you need MP4 for Safari or PowerPoint. Only
-the shown actor's recording is exported.
-
-## The page as HTML
-
-A screenshot shows the page; an HTML capture lets you read it: select and search its text, see
-the values in its fields, open it in a tab and inspect it. Ask for one at any moment:
-
-```ts
-await proof.snapshot("Cart before paying");
-```
-
-and choose which other moments are captured with `test.use({ htmlMoments })`: `"fails"` (the
-failing check, the default), `"checks"` (every check and the failure), `"all"` (every step, hint
-and check) or `false` (only `proof.snapshot`). `test.use({ htmlMask: ["[data-secret]"] })`
-blanks what must not be stored; password fields are always written as dots, and hidden inputs,
-scripts and meta tags are dropped.
-
-Each capture is one file that opens without the app. Styles are inlined; images and fonts are
-fetched with the test's cookies and inlined; typed values, ticked boxes and open `<details>` are
-written into the markup; open shadow roots become declarative shadow DOM. Every iframe,
-cross-origin ones too, is captured the same way into a sandboxed `srcdoc`. What HTML can't hold
-is photographed where it sits and placed as an image with a dashed outline: a WebGL canvas, a
-video, an `<embed>` or `<object>`, or a frame that can't be read. A capture takes about 0.1 s on
-a small page; the proof's hold covers it.
-
-In the player, a mark with a capture says so in its tooltip, and its row in the timeline has an
-HTML tag. Stop on that moment (click the mark, or ← and →) and the capture replaces the video
-frame (only while stopped on the mark: not while the video plays, nor a few frames after it), scaled to fit, with the check caption still under it; "Video" shows the frame again, "Open"
-opens the capture in its own tab, and "Page as HTML when stopped" turns it off. Hover and focus
-states, animations mid-way and closed shadow roots are not kept: the element that had focus gets
-a blue outline instead, and animations show their resting state.
-
-## Scenarios and variations of one proof
-
-When one claim has several versions (pay by card, with PayPal, with a declined card), write it
-once with `variations()`. Each entry of the table becomes its own test with its own video, and the
-body gets the entry as `variant`:
-
-```ts
-import { expect, variations } from "proof-recipe";
-
-variations("a member pays for the Pro plan", {
-  card: { description: "The member pays with a Visa test card. The plan turns to Pro.", method: "card", number: "4242 4242 4242 4242" },
-  paypal: { title: "Pay With PayPal", description: "The member pays through PayPal. The plan turns to Pro.", method: "paypal" },
-  declined: { description: "The member pays with a card the bank declines. A clear refusal shows and the plan stays Free.", method: "card", number: "4000 0000 0000 0002", ends: "declined" },
-}, async ({ actors, proof, variant }) => {
-  const member = await actors.open("member");
-  await proof.step("Choose Pro");
-  // …
-  await proof.step(`Pay with ${variant.method}`);
-  // …
-});
-```
-
-- The tests are titled `<claim> › <name>`, so `--grep paypal` runs one. `name` is the table key
-  (a slug); the player and `summary.md` show it as a Title Case heading (`caller-is-not-allowed`
-  becomes "Caller Is Not Allowed"), or the entry's own `title` when it has one.
-- Write the description for a person who has not seen the code. Each entry's `description` says,
-  in plain short sentences, the setup, what is done and what is expected. The fourth argument,
-  `{ description: "…" }`, says what the whole claim is about. Both show on the overview card. A
-  variation without a description gets one made from its steps.
-- `run.json` gives each one a `scenario`: its `group` (the claim), `name`, optional
-  `title`, `description`, `groupDescription`, `params` (the entry's other simple fields as text) and `forksAt`, the first
-  step (from 0) whose text differs between the variations. Word shared steps the same in every
-  variation so the fork lands where it really is.
-- The player shows the claim once, with a tab per variation and a **Compare all** view: one
-  column per variation with its title, its steps lined up, the shared ones greyed, the
-  fork marked, and the last screenshot (shown when `shots/` sits beside `index.html`).
-  Opening a variation starts on a card, not the video: the claim and its description, the variation's title and description, and the
-  checks about to play. Play, or jump to a mark, to see the recording.
-  `summary.md` puts the variations under their claim: `2 of 3 variations proved, forking at step 3`,
-  and each line names the title and the description.
-- An unhappy variation proves what the person sees ("A clear decline shows"), so it is still
-  "proved" when the app behaves.
-- Prefer your own loop? `test.use({ scenario: { group, groupDescription, name, title, description, params } })` in a
-  `test.describe` groups tests the same way.
-
-## Writing a good proof
-
-- Happy path only unless asked. One user goal per file; the test title is the claim. Versions of
-  the same goal (another payment method, an expected refusal) are `variations()` of it.
-- A step is what a person does ("Pay with the test card"); a check is what they see ("The
-  receipt is listed"). Put the exact account, order id or setting in a `hint`.
-- Wait on what the person waits on: `expect(async () => { await page.reload(); … }).toPass(…)`
-  for work that lands later (webhooks, jobs), with a hint saying why.
-- Several people in one flow: open each actor; the shown one is the video, the rest are clips.
-- Payment providers: use their test mode and test cards on a non-production deployment.
-- Native-only parts (push, camera, share sheet, in-app purchase) are stubbed or named in the
-  summary as not covered.
-
-## Delivering the proof
-
-Publish or attach `index.html`: it carries the recordings inside and plays from blob URLs, so it
-works on any static host, in a PR or CI artifact, as an email attachment or opened from disk. The reply about it is written from `summary.md`, never from memory of the run.
-
-## Gotchas
-
-- **Chromium and ffmpeg.** Recording needs the ffmpeg build that matches your Playwright
-  version. With a preinstalled browser set `PROOF_CHROMIUM` (its path) and, if needed,
-  `PLAYWRIGHT_BROWSERS_PATH`.
-- **`video` stays `off` in the config:** actors record their own contexts. Playwright's own `page`
-  fixture is not recorded; use `actors.open`.
-- **One worker.** Proofs run serially so holds and clocks are honest and shared test data doesn't
-  race.
-- **Cross-origin requests** are not stamped (only `baseURL`'s origin), so CORS is untouched.
-- **Clock skew.** Time placement has the 1 s resolution of the `Date` header and a ±5 s window;
-  trace ids are exact, so prefer them.
-- **Sessions on other origins.** An app served from another origin (e.g. a dev server) keeps its
-  own token; give its requests a trace by pointing it at the same `baseURL`.
-
-## Layout
-
-| Path | What it is |
+| Command | What it does |
 | --- | --- |
-| `proof.config.ts` | Playwright config: projects per client, reporter, sign-in states |
-| `src/proof.ts` | The `test` with `proof` (step, hint, check, snapshot, track, note) and `actors` fixtures: holds, video zero, traceparent; `variations()` |
-| `src/reporter.ts` | Copies videos, reads the lane, writes `index.html`, `summary.md`, `run.json` |
-| `src/player.ts` | The self-contained HTML player |
-| `src/export.ts`, `src/webm.ts` | The video export: export layout, frame stepping, WebCodecs, WebM muxer |
-| `src/capture.ts` | The page as one HTML file, with photos for what HTML can't hold |
-| `src/place.ts` | Puts server rows under steps; server clock offset |
-| `src/diagram.ts` | Each flow's sequence diagram and page map: data, Mermaid and SVG |
-| `src/scenarios.ts` | Groups the variations of a claim and finds where they fork |
-| `src/summary.ts`, `src/folder.ts`, `src/hold.ts`, `src/types.ts` | Run data and helpers |
-| `scripts/prove.ts` | The CLI: picks the project by folder, checks the app answers, runs Playwright |
-| `scripts/export.ts` | `npm run export`: exports a run folder's flows as videos |
-| `flows/` | `setup` (sign-in), `web` (your flows), `selftest` (Harbor, a small app it starts itself: no app of yours needed) |
-| `examples/` | Trail sources (HTTP, stand-in), a server-side sketch, and `selftest/`: the self-test's player, committed |
-| `skills/` | Claude Code skill that installs and integrates proof-recipe into an existing project |
-| `tests/` | Vitest unit tests (including that the skill's commands and paths exist) |
+| `proof-recipe init` | Sets proofs up in your repo |
+| `proof-recipe prove [<flow>…]` | Records flows and writes the player. Playwright's own options work too |
+| `proof-recipe update <player> [<run>]` | Puts new proofs into a player you have, or takes some out |
+| `proof-recipe export [<player>]` | Makes a video of each proof |
+| `proof-recipe pr [<player>]` | Makes a clip and a summary for a pull request, and `proof-recipe post <number>` posts them |
+| `proof-recipe runs`, `proof-recipe clean` | Lists the runs on this machine, and removes old ones |
+| `proof-recipe search <player>` | Says what a player carries |
 
-## Contributing
+Each has `--help`. They end with `0` when all is proved, `1` when a proof failed, `2` when something is typed or set
+wrong, `3` when a secret was found, `4` without a browser, and `5` when the app doesn't answer.
 
-```sh
-npm install
-npm run typecheck
-npm test                 # unit tests (vitest)
-npm run selftest         # end to end, no app needed
-npm run example          # refresh examples/selftest/ (commit what it changes)
-```
+## Read on
 
-Every new feature or changed behaviour also extends the self-test (`flows/selftest/`), so
-`npm run selftest` exercises it; a feature with no self-test coverage is not done. The self-test
-is written as a believable project, not a feature checklist: `harbor.ts` is the app under test
-(a real local server, started fresh by each flow, with fixed people and words so reruns match),
-and each flow is a scenario about it. Extend a scenario, or add one, in Harbor's terms:
+- [Reference](docs/reference.md): every command, setting, option and variable, and how each part works.
+- [For your coding agent](docs/agent-instructions.md): paste it into `AGENTS.md` or `CLAUDE.md`. The skill in
+  `skills/install-proof-recipe/` sets proofs up in a project: copy it to `~/.claude/skills/`.
+- [The run's data](docs/run-format.md), for other tools.
+- [What changed](CHANGELOG.md), and [working on this repo](CONTRIBUTING.md).
 
-| Flow | Scenario | Covers |
-| --- | --- | --- |
-| `01-sign-in` | A member gets a wrong password, then signs in through two redirects | Held steps, hints, check severities, `track` (read and write), `note`, `snapshot` (WebGL canvas, iframe), page map redirects, server lane |
-| `02-name-update` | Three variations of changing a display name, one refused by the server | `variations()` with descriptions, the fork, tabs and compare view, the explanation card |
-| `03-profile-page-kept` | The profile page is kept as HTML at each check | `htmlMoments`, `htmlMask`, fields, details, frames, shadow roots |
-| `04-crew-sees-the-new-name` | A member renames herself, then an admin finds the new name | Two actors, steps named for who acts, in-app route change, a failed `track` that does not fail the proof |
-| `05-on-a-phone` | The same change on a phone | Phone viewport and recording, tap |
-
-`examples/selftest/` is the self-test's player, committed so people can see the result without
-running anything. When you change the self-test, the recorder or the player (`flows/selftest/`,
-`src/`, `proof.config.ts`, `scripts/check-player.ts`), run `npm run example` and commit what it
-changes. A recording is never byte-identical, so it rewrites the player only when what the
-self-test *proved* changed (compared by `fingerprint.json`); a rerun with nothing changed leaves
-git clean. `npm test` fails if `inputs.json` shows the example is behind those sources. Pushes to
-`main` are typechecked, tested, built and published to the `release` branch.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+MIT license.

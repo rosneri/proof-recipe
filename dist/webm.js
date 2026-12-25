@@ -167,3 +167,52 @@ export function webmOf(track, frames) {
     const seekHead = seekHeadOf([infoAt, tracksAt, clusterAt]);
     return joined([header, element(ids.segment, [seekHead, info, tracks, ...clusters, cues])]);
 }
+/** The frames of a WebM file with one video track, also of one that was cut off; undefined when it is something else. */
+export function framesIn(file) {
+    const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+    const inside = new Set([ids.segment, ids.info, ids.cluster, ids.tracks, ids.trackEntry, 0xa0]);
+    const frames = [];
+    let codec = "";
+    let scale = 1_000_000;
+    let cluster = 0;
+    let at = 0;
+    const lengthAt = (from) => Math.clz32(file[from] ?? 0) - 23;
+    const uintAt = (from, size) => file.subarray(from, from + size).reduce((sum, byte) => sum * 256 + byte, 0);
+    if (file.length < 4 || view.getUint32(0) !== ids.ebml)
+        return undefined;
+    while (at < file.length) {
+        const idLength = lengthAt(at);
+        if (idLength > 4)
+            break;
+        const id = uintAt(at, idLength);
+        const sizeAt = at + idLength;
+        const sizeLength = lengthAt(sizeAt);
+        if (sizeLength > 8 || sizeAt + sizeLength > file.length)
+            break;
+        // The marker in the first byte goes first: with it, an eight-byte length is more than a number holds exactly.
+        const size = ((file[sizeAt] ?? 0) & (0xff >> sizeLength)) * 256 ** (sizeLength - 1) + uintAt(sizeAt + 1, sizeLength - 1);
+        const from = sizeAt + sizeLength;
+        // What holds others is gone into, whatever length it says: a recorder that was cut off didn't write it.
+        if (inside.has(id)) {
+            at = from;
+            continue;
+        }
+        if (id === ids.timecodeScale)
+            scale = uintAt(from, size);
+        else if (id === ids.codecId)
+            codec = new TextDecoder().decode(file.subarray(from, from + size));
+        else if (id === ids.timecode)
+            cluster = uintAt(from, size);
+        else if ((id === ids.simpleBlock || id === 0xa1) && from + size <= file.length) {
+            const head = from + lengthAt(from);
+            const data = head + 3;
+            // The lowest bit of the first byte of a VP8 frame, and the third of a VP9 one, say whether it needs one before it.
+            const first = file[data] ?? 0;
+            const key = id === ids.simpleBlock ? ((file[head + 2] ?? 0) & 0x80) !== 0 : codec === "V_VP8" ? (first & 1) === 0 : (first & 4) === 0;
+            frames.push({ at: ((cluster + view.getInt16(head)) * scale) / 1_000_000, key, from: data, size: from + size - data });
+        }
+        at = from + size;
+    }
+    const known = { V_VP8: "vp8", V_VP9: "vp09.00.51.08" }[codec];
+    return known === undefined || !frames[0]?.key ? undefined : { codec: known, frames };
+}
