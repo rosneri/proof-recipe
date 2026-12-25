@@ -1,3 +1,4 @@
+import { linkOf, type Link } from "./about.js";
 import { Mistake } from "./mistake.js";
 import { clockOf, failedAt, type Clock } from "./clock.js";
 import { contentsOf, isUnsafe } from "./contents.js";
@@ -13,7 +14,7 @@ import { style } from "./page/style.js";
 import type { InlinedPicture } from "./pictures.js";
 import { reelSource } from "./reel-view.js";
 import { counted, headlinesOf, isKept, saidOf, withoutRetries, type Said } from "./result.js";
-import type { ProofRun, ProvenFlow, RunStamp } from "./types.js";
+import { runFormat, type ProofRun, type ProvenFlow, type RunStamp } from "./types.js";
 import { notKnown, shortVersionText, whereText, versionText } from "./version.js";
 
 /**
@@ -91,10 +92,15 @@ export function readPlayer(html: string): PlayerData {
   }
   function read<T>(id: string): T | undefined {
     const found: string | undefined = script(`application/json" id="${id}"`);
-    return found === undefined ? undefined : (JSON.parse(found) as T);
+    try {
+      return found === undefined ? undefined : (JSON.parse(found) as T);
+    } catch {
+      throw new Mistake("This player is damaged: its data can't be read. Make it again, or take another copy.");
+    }
   }
   const run = read<ProofRun>("run");
   if (run === undefined) throw new Mistake('Not a proof player: it has no "run" data.');
+  if ((run.format ?? 0) > runFormat) throw new Mistake(`This player was made by a newer proof-recipe (${run.madeWith ?? "unknown"}). Update yours to read it.`);
   const about = read<{ pictures: Record<string, number>; media: string[]; pages: string[] }>("about");
   if (about === undefined) return readOlder(run, read);
 
@@ -193,8 +199,10 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
   const short = shortly(counted(run.flows).filter((flow) => kept === undefined || !isKept(flow, run)));
   // Good news about the newest run is not all of it when a proof kept beside it failed.
   const keptFailing: number = kept === undefined ? 0 : counted(run.flows).filter((flow) => isKept(flow, run) && saidOf(flow).fails).length;
-  if (keptFailing > 0) Object.assign(short, { tone: "bad", text: `${short.text}, ${keptFailing} kept ${keptFailing === 1 ? "one" : "ones"} not` });
-  const title = `${signs[short.tone]} ${short.text} · ${run.against}`;
+  if (keptFailing > 0) Object.assign(short, { tone: "bad", text: `${short.text}, ${keptFailing} from earlier runs not` });
+  const title = `${signs[short.tone]} ${short.text} · ${run.title ?? run.against}`;
+  const link: Link | undefined = linkOf(run.link);
+  const subject = run.title === undefined && link === undefined ? undefined : { ...(run.title !== undefined && { title: run.title }), ...(link && { link }) };
 
   const wheres = new Once();
   const flows: About[] = run.flows.map((flow) => {
@@ -213,7 +221,7 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
     };
   });
   const headline: string = kept === undefined ? now : `${now} · from earlier runs: ${kept}`;
-  const about = { headline, short: short.text, tone: short.tone, title, flows, where: wheres.all, diagrams: diagramsOf(run), pictures: shots, pages: slim.map(({ file }) => file), media: media.map(({ file }) => file) };
+  const about = { ...(subject && { subject }), headline, short: short.text, tone: short.tone, title, flows, where: wheres.all, diagrams: diagramsOf(run), pictures: shots, pages: slim.map(({ file }) => file), media: media.map(({ file }) => file) };
 
   const contents = contentsOf(run);
   const unsafe: boolean = isUnsafe(run);
@@ -226,7 +234,8 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
 <link rel="icon" href="${iconOf(short.tone)}">
 <style>${style}</style></head><body>
 <nav id="topbar" aria-label="Proofs" hidden></nav>
-<header><h1>${escaped(headline)}</h1>
+<header><h1>${escaped(headline)}</h1>${subject ? `
+<p class="subject">${[...(subject.title === undefined ? [] : [`<b>${escaped(subject.title)}</b>`]), ...(link ? [`<a href="${escaped(link.href)}" target="_blank" rel="noopener noreferrer">${escaped(link.text)}</a>`] : [])].join(" · ")}</p>` : ""}
 <p class="mute">${escaped(whereText(run))} · <time datetime="${escaped(run.startedAt)}">${escaped(dayText(run.startedAt))}</time></p>${versions.length > 1 ? `
 <p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}
 <div id="verdicts"></div></header>

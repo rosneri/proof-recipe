@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { exampleInputs, fingerprintOf, inputsHash, playerHash } from "../src/example";
+import { takePicture } from "./picture";
 
 /**
  * Keeps examples/selftest/ (the self-test's player, as a browsable example) current.
@@ -33,7 +34,8 @@ if (!same(fingerprint, readJson(`${target}/fingerprint.json`))) {
     if (existsSync(`${run}/${name}`)) cpSync(`${run}/${name}`, `${target}/${name}`, { recursive: true });
   }
   writeFileSync(`${target}/fingerprint.json`, `${JSON.stringify(fingerprint, null, 2)}\n`);
-  process.stdout.write("examples/selftest/ updated: the self-test now proves, or shows, something different.\n");
+  await takePicture();
+  process.stdout.write("examples/selftest/ and the README's picture updated: the self-test now proves, or shows, something different.\n");
 } else {
   process.stdout.write("examples/selftest/ left as is: the self-test proves the same as before.\n");
 }

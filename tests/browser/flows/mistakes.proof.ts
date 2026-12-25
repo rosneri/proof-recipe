@@ -17,12 +17,12 @@ if (process.env.MISSPELL) {
 
   test("a person", async ({ actors, proof }) => {
     await proof.step("Open the shop");
-    await actors.open("membr");
+    await actors.open("memebr");
   });
 
   test("an actor", async ({ actors, proof }) => {
     const page = await actors.open("visitor");
     await page.goto("/");
-    await proof.step("Look around", { actor: "visitr" });
+    await proof.step("Look around", { actor: "visiotr" });
   });
 }

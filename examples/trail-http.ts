@@ -1,8 +1,8 @@
-import type { ReadTrail, ServerRow } from "../src/types";
+import type { ReadTrail, ServerRow } from "proof-recipe";
 
 /**
  * A trail source that asks your app for what it did during a flow.
- * Use it with: PROOF_TRAIL=examples/trail-http.ts PROOF_TRAIL_TOKEN=… npm run prove -- <flow>
+ * Copy it beside your proof.config.ts, and: PROOF_TRAIL_TOKEN=… npm run prove -- <flow> --trail proof/trail-http.ts
  *
  * The endpoint is yours to build (see examples/server-trail.ts). Keep it staff-only,
  * window-limited and read-only. The token comes from the environment, never the repo.

@@ -45,12 +45,12 @@ try {
   const updated = JSON.parse(readFileSync(`${copy}/run.json`, "utf8")) as ProofRun;
   const again = updated.flows.filter((flow) => !flow.recorded);
   expectThat(again.length === 1 && again[0]?.scenario?.name === "padded", "update: only the variation recorded again is replaced");
-  expectThat(updated.flows.length === 9, "update: every other proof is still there");
+  expectThat(updated.flows.length === 10, "update: every other proof is still there");
   const after: Page = await browser.newPage(wide);
   await after.goto(`file://${copy}/index.html`);
   await after.locator("#spread").click();
   expectThat((await after.locator("h1").innerText()) .startsWith("1 proved · from earlier runs: "), "update: the headline is about the proof just recorded");
-  expectThat((await after.locator(".filenote").innerText()).includes("Kept from earlier runs: 6 proved, 1 skipped, 1 failed as expected"), "update: the kept proofs are counted apart");
+  expectThat((await after.locator(".filenote").innerText()).includes("Kept from earlier runs: 7 proved, 1 skipped, 1 failed as expected"), "update: the kept proofs are counted apart");
   expectThat(existsSync(`${copy}.replaced/.gitignore`) && !existsSync(`${copy}/replaced`), "update: the previous player is kept outside the folder that is shared");
   await after.close();
 
@@ -63,10 +63,11 @@ try {
   expectThat(first.flows.every((flow) => flow.again?.startsWith("npm run prove -- ") && flow.again.includes(flow.flow)), "again: every proof carries the command that records it");
 
   // The first screen: the result, the claim, the version, a real picture and one Play.
-  expectThat((await page.title()) === "✓ ada signs in and lands on her account · 7 of 9 proved · local", "first screen: the tab says the result and the proof");
+  expectThat((await page.title()) === "✓ ada signs in and lands on her account · 8 of 10 proved · Harbor: signing in, and changing your name", "first screen: the tab says the result and the proof");
   const seen: string = await current.innerText();
   expectThat(seen.startsWith("✓ Proved") && seen.includes("ada signs in and lands on her account") && seen.includes(`commit ${first.commit}`), "first screen: the result, the claim and the version");
-  expectThat((await page.locator("#topbar").innerText()).includes("7 proved, 1 skipped, 1 failed as expected"), "first screen: the bar counts each kind of ending");
+  expectThat((await page.locator("#topbar").innerText()).includes("8 proved, 1 skipped, 1 failed as expected"), "first screen: the bar counts each kind of ending");
+  expectThat(seen.includes("Harbor: signing in, and changing your name · github.com/rosneri/proof-recipe/tree/main/flows/selftest"), "first screen: what the run is about, with its link");
   const card: Locator = current.locator(".lead");
   expectThat(await card.locator(".still").evaluate((image) => (image as HTMLImageElement).naturalWidth > 0), "first screen: the card is over a real picture of the proof");
   expectThat((await card.getByRole("button", { name: /Play/ }).count()) === 1 && /Play\s*0:\d\d/.test(await card.locator(".start").innerText()), "first screen: one Play button, with the length");
@@ -89,12 +90,12 @@ try {
   const line: string = await current.locator(".caption").innerText();
   expectThat(line.includes("Step 2 of 4") && line.includes("✓ Harbor says the details do not match"), "caption: the step and its check, once, under the video");
   await page.keyboard.press("?");
-  expectThat((await page.locator("dialog").innerText()).includes("Previous or next check"), "keys: ? lists them");
+  expectThat((await page.locator("dialog[open]").innerText()).includes("Previous or next check"), "keys: ? lists them");
   await page.keyboard.press("Escape");
 
   // The list of every proof is a click away from any of them.
   await page.keyboard.press("l");
-  const list: string = await page.locator("dialog").innerText();
+  const list: string = await page.locator("dialog[open]").innerText();
   expectThat(list.includes("Harbor has no payments yet.") && list.includes("grace sees the name ada saved") && list.indexOf("half-typed") < list.indexOf("Proved"), "list: every proof with its result, the unusual ones first");
   await page.locator("dialog").getByRole("button", { name: /the profile page is kept as HTML/ }).click();
   expectThat((await current.locator("h2").innerText()).startsWith("the profile page is kept as HTML"), "list: it goes to the proof");
@@ -121,7 +122,7 @@ try {
   await page.keyboard.press("ArrowUp");
   expectThat((await current.locator("h2").innerText()) === "a member changes their display name", "variations: they are one proof, under their claim");
   const tabs: string[] = (await current.getByRole("tab").allInnerTexts()).map((each) => each.trim());
-  expectThat(JSON.stringify(tabs) === JSON.stringify(["✓ Short", "✓ Padded", "✓ Names Over 24 Characters Are Refused", "⇄ Compare all"]), `variations: each has its title and its result (${tabs.join(" | ")})`);
+  expectThat(JSON.stringify(tabs) === JSON.stringify(["✓ Short", "✓ Padded", "✓ Names Over 24 Characters Are Refused", "✓ On A Phone", "⇄ Compare all"]), `variations: each has its title and its result (${tabs.join(" | ")})`);
   await current.getByRole("tab", { name: "Padded" }).click();
   const padded: string = await current.locator(".variation:not([hidden]) .lead").innerText();
   expectThat(padded.includes("A crew member renames themselves on the profile page") && padded.includes("Ada types her full name with extra spaces") && padded.includes("The header shows Ada Lovelace"), "variations: the card says what the claim is, what this one does, and what held");

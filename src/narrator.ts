@@ -1,5 +1,6 @@
 import type { Browser, BrowserContext, Page, TestInfo } from "@playwright/test";
 import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { firstLine, judged, UnclearCheck, type Assertion } from "./assertion.js";
@@ -11,7 +12,9 @@ import { addressRule } from "./address.js";
 import { everyText, Hidden, type Secret } from "./hidden.js";
 import { Masks, type Mask } from "./masking.js";
 import { Session } from "./session.js";
-import { isAct, mayChange, listen, unheard } from "./looks.js";
+import { isAct, listen, unheard } from "./looks.js";
+import { OnScreen, textsOn } from "./on-screen.js";
+import type { SignInFailed } from "./sign-in.js";
 import { hearTouches, type Touch as Touched } from "./clicks.js";
 import { Parts } from "./parts.js";
 import { traceMark } from "./place.js";
@@ -27,6 +30,7 @@ import { plain, whyOf } from "./why.js";
 import type { Film, Size } from "./film.js";
 import type {
   Clip,
+  Found,
   PageVisit,
   ProofEvent,
   ProofEventKind,
@@ -124,6 +128,8 @@ export interface NarratorOptions {
   scenario?: Scenario;
   /** Who can be signed in, so that a name misspelt in a step is noticed. */
   people?: string[];
+  /** The app's address, when the test has another one than its project. */
+  address?: string;
 }
 
 /**
@@ -143,7 +149,11 @@ export interface Narrator {
   /** What was typed into the password fields of such a context. */
   passwordsIn(context: BrowserContext): string[];
   /** Forgets the pages opened so far: they were not part of the flow. */
-  startOver(): void;
+  startOver(actor: string): void;
+  /** A person could not be signed in, on a page that isn't filmed. */
+  signInFailed(failed: SignInFailed): void;
+  /** The proof failed, and this person's sign-in was one kept from before. */
+  signInWasOld(actor: string, minutes: number): void;
   /**
    * Says that this actor began signed in, for the list of what the file carries. `isKnown` tells whether the
    * password of a sign-in that was kept from before is among these values.
@@ -341,6 +351,26 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     }
   }
 
+  /** What a page shows of what nobody should see is told: its picture and the recording have it. */
+  async function look(pages: number[], where: string): Promise<void> {
+    await Promise.all(pages.flatMap((index) => reel.pageAt(index) ?? []).map(async (page) => onScreen.saw(await textsOn(page), where)));
+  }
+  const onScreen = new OnScreen();
+
+  function shownSecrets(): Found[] {
+    const covered = new Set(masks.secrets.map(({ value }) => value.trim()));
+    return onScreen.found([...(options.secrets ?? []), ...session.secrets].filter(({ value }) => !covered.has(value.trim())));
+  }
+
+  /** A picture that was taken elsewhere: of a page that is gone by now. */
+  async function keep(png: Buffer): Promise<{ name: string; png: Buffer }> {
+    const name: string = shotName(taken);
+    taken += 1;
+    writeFileSync(parts.path(name), png);
+    await parts.keep(name, "image/png");
+    return { name, png };
+  }
+
   async function shoot(page: Page | undefined): Promise<{ name: string; png: Buffer } | undefined> {
     if (!screenshots || !page) return undefined;
     const name: string = shotName(taken);
@@ -441,17 +471,20 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   /** Puts something on the timeline at a moment that has just been, with the picture of that moment. */
-  async function mark(kind: ProofEventKind, text: string, { ms, pages, valuesOnly }: { ms: number; pages: number[]; valuesOnly?: boolean }, more: More = {}): Promise<void> {
+  async function mark(kind: ProofEventKind, text: string, { ms, pages, valuesOnly, elsewhere }: { ms: number; pages: number[]; valuesOnly?: boolean; elsewhere?: SignInFailed | undefined }, more: More = {}): Promise<void> {
     if (over) return;
     last = Math.max(last ?? 0, ms);
     const order: number = said;
     said += 1;
     const about: number | undefined = pages.at(-1);
     const others: number[] = pages.slice(0, -1);
-    const [taken, ...rest] = await Promise.all([shoot(reel.pageAt(about)), ...others.map((each) => shoot(reel.pageAt(each)))]);
+    const [taken, ...rest] = await Promise.all([elsewhere?.picture ? keep(elsewhere.picture) : shoot(reel.pageAt(about)), ...others.map((each) => shoot(reel.pageAt(each)))]);
     // A page that crashed or closed can't be pictured any more: the last picture before it is shown.
     const shot: string | undefined = taken?.name ?? (kind === "fail" ? [...spokenOf].reverse().find(({ event }) => event.shot && event.page === about)?.event.shot : undefined);
     readings.push(...[...contexts.keys()].map((each) => session.read(each)));
+    const where = `what is on screen at the ${kind} “${text}”`;
+    if (elsewhere) onScreen.saw(elsewhere.texts ?? [], where);
+    else await look(pages, where);
     const missing: string[] = [];
     if (screenshots && !taken && about !== undefined) missing.push("a picture of this moment");
     const html: string | undefined = capturesHtml(kind) ? await capture(reel.pageAt(about), htmlName(order), missing, taken?.png) : undefined;
@@ -477,11 +510,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     writeDown();
     // What was checked has to be on film before the flow changes it.
     if (kind !== "check" && kind !== "fail") return;
-    filmedBy = Math.max(filmedBy, ms + behind * 1000 + 20);
-    readings.push(sleep(Math.max(0, filmedBy - Date.now())).then(() => wasLate(spoken, about)));
+    // Whatever comes next may change it, on the page or behind it, so the flow waits here.
+    await sleep(Math.max(0, ms + behind * 1000 + 20 - Date.now()));
+    wasLate(spoken, about);
   }
-  /** When what was checked last is on film. */
-  let filmedBy = 0;
 
   /** The page it looked at may not have been drawn for the recording, which then still shows the one before. */
   function wasLate(spoken: (typeof spokenOf)[number], about: number | undefined): void {
@@ -524,6 +556,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     told.push(plain(messageOf(error)));
   }
 
+  const refused: SignInFailed[] = [];
+  const oldSignIns: { actor: string; minutes: number }[] = [];
+
   /** Something broke outside every check. */
   function broke(error: unknown, outside: boolean = true): Promise<void> {
     remember(error);
@@ -536,7 +571,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     return inTurn(async () => {
       // When it can't start, what broke must still be told.
       await startVideo().catch(() => undefined);
-      await mark("fail", why.sentence, { ms, pages: about === undefined ? [] : [about] }, { why, ...(outside && { outside: true as const }) });
+      const elsewhere: SignInFailed | undefined = refused.find((each) => each.picture && why.full.includes(plain(each.message).split("\n")[0]!));
+      await mark("fail", why.sentence, { ms, pages: about === undefined ? [] : [about], elsewhere }, { why, ...(outside && { outside: true as const }) });
     });
   }
 
@@ -652,10 +688,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       return undefined;
     }
     const index: number | undefined = reel.indexOf(call.page);
-    // Nothing changes before the last check is on film.
-    const first: Promise<unknown> | undefined = mayChange(call.method) && filmedBy > Date.now() ? sleep(filmedBy - Date.now()) : undefined;
-    const waiting = (): Promise<unknown> | undefined => (first && ready.has(call.page) ? Promise.all([first, ready.get(call.page)]) : (first ?? ready.get(call.page)));
-    if (call.method === "close") return waiting();
+    if (call.method === "close") return ready.get(call.page);
     const claim: Claim | undefined = steps.now();
     if (index === undefined) {
       if (claim) claim.strange = true;
@@ -663,10 +696,10 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     }
     if (claim && !claim.pages.includes(call.page)) claim.pages.push(call.page);
     reel.use(index, claim !== undefined || call.method === "expect" || isAct(call.method));
-    if (!isAct(call.method)) return first;
+    if (!isAct(call.method)) return undefined;
     callsMade += 1;
     lastCalls.set(call.page, /^(selectOption|fill|setInputFiles)$/.test(call.method) ? String(callsMade) : "");
-    return waiting();
+    return ready.get(call.page);
   }
   let callsMade = 0;
 
@@ -716,6 +749,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       if (checkOptions.severity !== undefined && !severities.includes(checkOptions.severity)) {
         throw errorAt(place, new Error(`A check's severity is "critical", "major" or "minor", not ${JSON.stringify(checkOptions.severity)}.`));
       }
+      const strange: string | undefined = Object.keys(checkOptions).find((name) => name !== "severity");
+      if (strange !== undefined) throw errorAt(place, new Error(`A check has no option ${strange}. It has severity: "critical", "major" or "minor".`));
       return spoken(`proof.check(${JSON.stringify(text)})`, place, async () => {
         try {
           await checked(text, mine, place, assertion, checkOptions);
@@ -837,9 +872,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     // No navigation and no check: the video still needs something to hold.
     if (late.size > 0 || (start && zero === undefined)) {
       await startVideo().catch(() => undefined);
-      await sleep(tailHold);
+      await sleep(tailHold());
     }
-    if (last !== undefined) await sleep(Math.max(0, tailHold - (Date.now() - last)));
+    if (last !== undefined) await sleep(Math.max(0, tailHold() - (Date.now() - last)));
     for (const stop of stopListening) stop();
     await Promise.allSettled(begun);
     await reel.stop();
@@ -885,9 +920,12 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const notKnownNow: string[] = [...keptSignIns].flatMap(([name, isKnown]) => (isKnown(known) ? [] : [name]));
     const withPassword = [...signedIn, ...[...masks.typedIn].flatMap((each) => contexts.get(each) ?? [])];
     const open: string[] = [...session.heldBy].flatMap((each) => contexts.get(each) ?? []).filter((name) => !withPassword.includes(name));
+    const shows: Found[] = shownSecrets();
     const cuts = reel.settled(secondsAt, shown, [...spokenOf.flatMap(({ ms, event }) => (event.page === undefined ? [] : [{ ms, page: event.page }])), ...touches.map(({ ms, index }) => ({ ms, page: index }))]);
     return {
       shown,
+      ...(options.address !== undefined && { address: options.address }),
+      ...(oldSignIns.length > 0 && { oldSignIns: [...oldSignIns] }),
       ...(options.scenario && { scenario: options.scenario }),
       events,
       ...(from !== undefined && { zeroAt: from }),
@@ -901,6 +939,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       ...(clips.length > 0 && { clips, cuts }),
       ...(touches.length > 0 && { touches: touchesNow(clips) }),
       carries: {
+        ...(shows.length > 0 && { onScreen: shows }),
         signedIn: [...new Set(withPassword)],
         ...(notKnownNow.length > 0 && { keptSignIns: notKnownNow }),
         ...(open.length > 0 && { sessions: open }),
@@ -952,5 +991,5 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     loadTook ??= milliseconds;
   }
 
-  return { proof, watch, startVideo, loadedIn, guard: (context) => masks.onto(context), passwordsIn: (context) => masks.passwordsIn(context), startOver: () => void visits.splice(0), signedIn: (name, isKnown) => void (signedIn.add(name), isKnown && keptSignIns.set(name, isKnown)), hear, settle, hold, finish, drop };
+  return { proof, watch, startVideo, loadedIn, guard: (context) => masks.onto(context), passwordsIn: (context) => masks.passwordsIn(context), signInWasOld: (actor, minutes) => void oldSignIns.push({ actor, minutes }), signInFailed: (failed) => void refused.push(failed), startOver: (name) => void visits.splice(0, visits.length, ...visits.filter((each) => each.actor !== name)), signedIn: (name, isKnown) => void (signedIn.add(name), isKnown && keptSignIns.set(name, isKnown)), hear, settle, hold, finish, drop };
 }

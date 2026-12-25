@@ -86,6 +86,8 @@ interface Band {
   at: number;
   actor: string;
   events: ProofEvent[];
+  /** The step itself. */
+  event?: ProofEvent;
 }
 
 /** The flow's steps as the player groups them: events before the first step form their own. */
@@ -106,7 +108,7 @@ function bandsOf(flow: ProvenFlow): Band[] {
     if (event.kind === "step") {
       number += 1;
       const actor: string = event.actor ?? bands.at(-1)?.actor ?? shown;
-      bands.push({ number, title: event.text, at: event.at, actor, events: [] });
+      bands.push({ number, title: event.text, at: event.at, actor, events: [], event });
     }
     bands.at(-1)?.events.push(event);
   }
@@ -223,7 +225,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
       });
     }
 
-    return { number: band.number, title: band.title, at: band.at, time: clockText(seenAt(clock, band.at)), actor: band.actor, items: sorted(timed) };
+    return { number: band.number, title: band.title, at: band.at, time: clockText(band.event === undefined ? seenAt(clock, band.at) : clock.moments[flow.events.indexOf(band.event)]!), actor: band.actor, items: sorted(timed) };
   });
 
   const used = new Set<string>();

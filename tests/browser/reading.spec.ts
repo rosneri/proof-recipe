@@ -90,17 +90,20 @@ test("on one page, the place someone reads keeps still and Next goes on from the
   const count: number = await page.locator(".shell").count();
   // Straight down into proofs that are not built yet.
   await page.evaluate(() => { const shell = document.querySelectorAll(".shell")[9]!; scrollTo(0, shell.getBoundingClientRect().top + scrollY - 80); });
-  await expect(page.locator(".place")).toHaveText("12 of 20");
+  await expect(page.locator(".place")).toHaveText("13 of 21");
   const top = () => page.evaluate(() => document.querySelectorAll(".shell")[9]!.getBoundingClientRect().top);
   await page.waitForFunction(() => [...document.querySelectorAll(".shell")].every((shell) => shell.querySelector(".player")));
   await page.waitForTimeout(500);
   expect(Math.abs((await top()) - 80)).toBeLessThan(3);
-  await page.getByRole("button", { name: "Next proof" }).click();
-  await expect(page.locator(".place")).toHaveText("13 of 20");
+  // With the mouse itself: before a click Playwright scrolls to what it takes for hidden, which a bar at the top is to it.
+  const button = (await page.getByRole("button", { name: "Next proof" }).boundingBox())!;
+  const next = (): Promise<void> => page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await next();
+  await expect(page.locator(".place")).toHaveText("14 of 21");
   await expect(page.locator(".shell").nth(10).locator("h2").first()).toBeInViewport();
   // The last ones can't come to the top, and are gone through all the same.
-  for (let at = 12; at <= count; at += 1) await page.getByRole("button", { name: "Next proof" }).click();
-  await expect(page.locator(".place")).toHaveText("20 of 20");
+  for (let at = 12; at <= count; at += 1) await next();
+  await expect(page.locator(".place")).toHaveText("21 of 21");
 });
 
 test("the keys work after the mouse did something", async ({ page }) => {
@@ -203,13 +206,13 @@ test("on one page the last proof stays the one being read: back and forth, from 
     await page.waitForTimeout(700);
   };
   await settled();
-  await expect(page.locator(".place")).toHaveText("20 of 20");
+  await expect(page.locator(".place")).toHaveText("21 of 21");
   await page.keyboard.press("f");
-  await expect(page.locator(".place")).toHaveText("20 of 20");
+  await expect(page.locator(".place")).toHaveText("21 of 21");
   await page.keyboard.press("f");
   await page.reload();
   await settled();
-  await expect(page.locator(".place")).toHaveText("20 of 20");
+  await expect(page.locator(".place")).toHaveText("21 of 21");
 
   await page.goto("about:blank");
   await page.goto(`${address}#one-more-proof-7`);
@@ -217,11 +220,11 @@ test("on one page the last proof stays the one being read: back and forth, from 
   await page.mouse.move(400, 400);
   await page.mouse.wheel(0, 150);
   await page.waitForTimeout(200);
-  await expect(page.locator(".place")).toHaveText("13 of 20");
+  await expect(page.locator(".place")).toHaveText("14 of 21");
   for (const [width, height] of [[390, 844], [844, 390], [1280, 720]] as const) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(900);
-    await expect(page.locator(".place"), `${width}`).toHaveText("13 of 20");
+    await expect(page.locator(".place"), `${width}`).toHaveText("14 of 21");
   }
   // The address and the tab name what is being read.
   expect(page.url()).toMatch(/#one-more-proof-7$/);

@@ -78,11 +78,6 @@ function pageOfRoute(request: { frame(): { page(): Page } }): Page | undefined {
   }
 }
 
-/** Whether a call may change what is on the page. */
-export function mayChange(method: string): boolean {
-  return isAct(method) || /^(evaluate|evalOn|close)/.test(method);
-}
-
 /** What a person would do, or what brings another page up. Reading a value is not one of them. */
 export function isAct(method: string): boolean {
   return /^(goto|reload|goBack|goForward|setContent|click|dblclick|tap|fill|type|press|check|uncheck|hover|selectOption|setInputFiles|dragAndDrop|drop|dispatchEvent|focus|bringToFront|keyboard\w+|mouse\w+|touchscreen\w+)$/.test(method);

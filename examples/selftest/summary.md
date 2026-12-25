@@ -1,6 +1,14 @@
-# 7 proved, 1 skipped, 1 failed as expected
+# 8 proved, 1 skipped, 1 failed as expected
 
-Against local (http://127.0.0.1:4178), commit 3980ad7 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T10:31:46.728Z.
+**Harbor: signing in, and changing your name** · https://github.com/rosneri/proof-recipe/tree/main/flows/selftest
+
+Against local (http://127.0.0.1:4178), commit 2b785f5 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T13:25:10.934Z.
+
+What the player carries: 2.0 MB, 10 proofs, 10 recordings, 6 saved pages, 60 pictures.
+- Signed in: ada, grace.
+- Masked: recovery code (only on the pages of 1 proof).
+- No known secrets found in the text, or on the pages at each step and check. What the recordings show in between is not searched.
+- Not searched for, because they don't look like a sign-in: cookie "harbor".
 
 <!-- Notes above this line are kept when the player is updated. -->
 
@@ -10,7 +18,7 @@ Against local (http://127.0.0.1:4178), commit 3980ad7 (from the folder the app r
   - Held: She is sent to the sign-in page; Harbor says the details do not match; She lands on her profile; The header greets her by name; Saving the page did not open its Sign out link
   - The app meanwhile: POST /api/session: 401
   - 4 steps, 5 server actions, 3 noted by the test
-- **a member changes their display name** (selftest): 3 of 3 variations proved, forking at step 2.
+- **a member changes their display name** (selftest): 4 of 4 variations proved, forking at step 2.
   - ✓ **Short: Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.** (selftest): proved.
     - Held: The profile form shows; The name starts as Ada; Harbor says it is saved; The header shows Ada L.
     - 2 steps, 4 server actions, 1 noted by the test
@@ -20,6 +28,9 @@ Against local (http://127.0.0.1:4178), commit 3980ad7 (from the folder the app r
   - ✓ **Names Over 24 Characters Are Refused: Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.** (selftest): proved.
     - Held: The profile form shows; The name starts as Ada; Harbor explains the limit; The header shows Ada
     - The app meanwhile: PUT /api/profile: 422
+    - 2 steps, 4 server actions, 1 noted by the test
+  - ✓ **On A Phone: Ada does the same on a phone. The short name is saved, and the header shows it.** (selftest): proved.
+    - Held: The profile form shows; The name starts as Ada; Harbor says it is saved; The header shows Ada on a phone
     - 2 steps, 4 server actions, 1 noted by the test
 - ✓ **the profile page is kept as HTML, fields and all, without its secrets** (selftest): proved.
   - Held: The profile form shows; The name is typed; The advanced details are open
@@ -31,7 +42,7 @@ Against local (http://127.0.0.1:4178), commit 3980ad7 (from the folder the app r
 - ✓ **ada renames herself on her phone** (selftest): proved.
   - Held: The profile shows; It was saved
   - 2 steps, 4 server actions
-- – **a half-typed name survives a reload** (selftest): known failure. “The half-typed name is still there” did not hold. Expected the field “Display name” to hold "Ada Lov". Saw "Ada".
+- – **a half-typed name survives a reload** (selftest): known failure. Harbor keeps no drafts yet. “The half-typed name is still there” did not hold. Expected the field “Display name” to hold "Ada Lov". Saw "Ada".
   - Held: The form is ready, with the name typed
   - Not covered: Drafts kept between two devices
   - 2 steps, 4 server actions
@@ -49,10 +60,10 @@ sequenceDiagram
   Note over p0,p2: 1 · Open her account while signed out (0:00)
   p0->>p1: opens /sign-in via /account
   Note right of p0: ✓ She is sent to the sign-in page
-  Note over p0,p2: 2 · Try a wrong password (0:03)
+  Note over p0,p2: 2 · Try a wrong password (0:08)
   p0-xp1: session.create · write · refused
   Note right of p0: ✓ Harbor says the details do not match
-  Note over p0,p2: 3 · Sign in with the right password (0:08)
+  Note over p0,p2: 3 · Sign in with the right password (0:12)
   p2-->>p2: sign_in · write
   p0->>p1: session.create · write
   p1->>p1: sign_in_email.queue · system
@@ -61,7 +72,7 @@ sequenceDiagram
   Note right of p0: ✓ She lands on her profile
   Note right of p0: ✓ The header greets her by name
   p2-->>p2: new_sign_in_email_sent · write
-  Note over p0,p2: 4 · Read her profile back (0:16)
+  Note over p0,p2: 4 · Read her profile back (0:19)
   p2-->>p2: read_profile · read
   p0->>p1: profile.read
   p0->>p1: opens /account
@@ -170,6 +181,37 @@ flowchart LR
   p0_0 -. "1 · Sign in and open the profile via /welcome, /start" .-> p0_1
 ```
 
+### a member changes their display name › on-a-phone
+
+```mermaid
+sequenceDiagram
+  participant p0 as ada
+  participant p1 as app
+  participant p2 as test
+  Note over p0,p2: 1 · Sign in and open the profile (0:00)
+  p0->>p1: opens /sign-in
+  p0->>p1: session.create · write
+  p1->>p1: sign_in_email.queue · system
+  p0->>p1: profile.read
+  p0->>p1: opens /account via /welcome, /start
+  Note right of p0: ✓ The profile form shows
+  Note right of p0: ✓ The name starts as Ada
+  Note over p0,p2: 2 · Type the name #quot;Ada on a phone#quot; and save (0:06)
+  p2-->>p2: save_profile · write
+  p0->>p1: profile.update · write
+  Note right of p0: ✓ Harbor says it is saved
+  Note right of p0: ✓ The header shows Ada on a phone
+```
+
+```mermaid
+flowchart LR
+  subgraph a0["ada"]
+    p0_0["/sign-in"]
+    p0_1["/account<br/>✓ The profile form shows<br/>✓ The name starts as Ada<br/>✓ Harbor says it is saved<br/>✓ The header shows Ada on a phone"]
+  end
+  p0_0 -. "1 · Sign in and open the profile via /welcome, /start" .-> p0_1
+```
+
 ### the profile page is kept as HTML, fields and all, without its secrets
 
 ```mermaid
@@ -224,7 +266,7 @@ sequenceDiagram
   p1->>p2: opens /admin/crew via /welcome, /start
   Note right of p1: ✓ Grace lands on the crew list
   Note right of p1: ✓ The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name
-  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (0:21)
+  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (0:20)
   p1->>p2: opens /admin/billing
   Note right of p1: ✓ The billing tab shows without a reload
   p3-xp3: look_up_invoice · read · failed
@@ -288,7 +330,7 @@ sequenceDiagram
   p0->>p1: profile.read
   p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The form is ready, with the name typed
-  Note over p0,p1: 2 · Reload the page (0:06)
+  Note over p0,p1: 2 · Reload the page (0:05)
   p0->>p1: profile.read
   p0->>p1: opens /account
   Note right of p0: ✕ The half-typed name is still there

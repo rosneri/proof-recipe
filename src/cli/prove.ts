@@ -1,16 +1,20 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { saidAbout } from "../about.js";
 import { calledAs } from "../again.js";
-import { exits, Mistake, nearest } from "../mistake.js";
+import { isAlive } from "../alive.js";
+import { addressName } from "../deployment.js";
+import { didYouMean, exits, Mistake, nearest } from "../mistake.js";
+import { listedFile, type Listed } from "../lister.js";
 import { outcomeAt, outcomeFile, type Outcome } from "../outcome.js";
 import { addressAsked, flagsGiven, type ProofReporterOptions } from "../reporter.js";
 import { playerFolder } from "../update.js";
 import { readArgs, type Command, type Given } from "./args.js";
-import { configAt, configFrom, flowsOf, isCalled, nameOfFlow } from "./home.js";
+import { called, configAt, configFrom, flowsOf, leftOut, nameOfFlow, type Flow, type Homes } from "./home.js";
 
 export const proveCommand: Command = {
   name: "prove",
@@ -22,6 +26,8 @@ export const proveCommand: Command = {
     { name: "grep", short: "g", takes: "<pattern>", says: "Only the proofs whose title matches" },
     { name: "project", takes: "<name>", many: true, says: "Only this project of the config; can be given again" },
     { name: "into", takes: "<player>", says: "Also put the new proofs into this player", env: "PROOF_INTO" },
+    { name: "title", takes: "<text>", says: "What the run is about, shown first in the player", env: "PROOF_TITLE" },
+    { name: "link", takes: "<address>", says: "The change or ticket it belongs to", env: "PROOF_LINK" },
     { name: "video", says: "Also export each proof as a video", env: "PROOF_VIDEO=1" },
     { name: "commit", takes: "<version>", says: "The app's version, when it can't be found out", env: "PROOF_COMMIT" },
     { name: "app", takes: "<folder>", says: "The app's folder, to read its version from", env: "PROOF_APP" },
@@ -43,6 +49,8 @@ export interface Around {
   startsItself?: boolean;
   /** How to call the command again. */
   called?: string;
+  /** The project to record with, for flows that are in several. */
+  usual?: string;
 }
 
 /** How the person called this, so that what is shown to them can be typed as it is. */
@@ -59,67 +67,59 @@ function unknown(asked: string, names: string[]): string {
 }
 
 /** Exactly this file, as Playwright takes it: a pattern, and maybe a line. */
-function patternOf(file: string, line: string): string {
+function patternOf({ file, line }: Chosen): string {
   return `${file.replaceAll("\\", "/").split("/").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]")}${line === "" ? "$" : line}`;
 }
 
-interface Chosen {
-  /** The files, relative to the config. */
-  files: { file: string; line: string }[];
-  /** Names two flows share. */
-  shared: boolean;
+/** A title as the tool writes it has a "›" between the claim and the variation. Playwright has a space there. */
+function titled(pattern: string): string {
+  return pattern.replaceAll(" › ", "(?: › | )");
 }
 
-function chosen(asked: string[], all: string[], projects: string[]): Chosen {
-  const names: string[] = all.map((file) => nameOfFlow(file, all));
-  const files = asked.flatMap((each) => {
+interface Chosen extends Flow {
+  /** ":12", or nothing. */
+  line: string;
+}
+
+/** The flows that were named, or all. */
+function chosen(asked: string[], all: Flow[], homes: Homes, projects: string[]): Chosen[] {
+  const within = (each: Flow): boolean => projects.length === 0 || projects.some((project) => project.includes("*") || each.projects.some((name) => name.toLowerCase() === project.toLowerCase()));
+  const files: string[] = all.map(({ file }) => file);
+  const nameOf = (file: string): string => nameOfFlow(file, files);
+  return asked.flatMap((each) => {
     const [, name = each, line = ""] = /^(.*?)((?::\d+){0,2})$/.exec(each) ?? [];
-    const found: string[] = all.filter((file) => isCalled(file, name));
-    if (found.length === 0) throw new Mistake(unknown(each, names));
-    if (found.length > 1 && projects.length === 0) throw new Mistake(`${found.length} flows are called "${each}": ${found.map((file) => nameOfFlow(file, all)).join(", ")}. Say which.`);
-    return found.map((file) => ({ file, line }));
+    const found: string[] = called(name, files, homes);
+    if (found.length === 0) throw new Mistake(unknown(name, files.map(nameOf)));
+    const flows: Flow[] = all.filter((one) => found.includes(one.file) && within(one));
+    if (flows.length === 0) throw new Mistake(`${name} is not a flow of ${projects.join(" or ")}, but of ${[...new Set(all.filter(({ file }) => found.includes(file)).flatMap((one) => one.projects))].join(" and ")}.`);
+    if (flows.length > 1) throw new Mistake(`${flows.length} flows are called "${name}": ${flows.map(({ file }) => nameOf(file)).join(", ")}. Say which.`);
+    return flows.map((one) => ({ ...one, line }));
   });
-  return { files, shared: names.some((name) => name.includes("/")) };
 }
 
-/**
- * The project that is meant when none is named: the one called like the flows' own folder, or `web`.
- * A config with neither runs every project the flows are in.
- */
-function projectFor(files: string[], text: string): string | undefined {
-  const isNamed = (name: string): boolean => new RegExp(`name:\\s*["'\`]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`).test(text);
-  const folders = new Set(files.map((file) => basename(dirname(file))));
-  const [only] = [...folders];
-  if (folders.size === 1 && only && isNamed(only)) return only;
-  return (files.length === 0 || folders.size > 1) && isNamed("web") ? "web" : undefined;
-}
-
-interface Place {
-  /** The address, when it was asked for. */
-  asked?: string;
-  /** The one the config falls back to. */
-  usual?: string;
-}
-
-function placeOf(against: string | undefined, typed: string | undefined, text: string): Place {
+/** The address that was asked for, or nothing: then the config's own is used. */
+function addressOf(against: string | undefined, typed: string | undefined, isNamed: boolean): string | undefined {
   const checked = (address: string, from: string): string => {
     if (!URL.canParse(address) || !/^https?:$/.test(new URL(address).protocol)) throw new Mistake(`${from} is an address such as http://localhost:3000, not "${address}".`);
     return address;
   };
-  if (typed !== undefined) return { asked: checked(typed, "--base-url") };
+  if (typed !== undefined) return checked(typed, "--base-url");
+  const plain: string | undefined = process.env.PROOF_BASE_URL || undefined;
   if (against !== undefined) {
-    const name = `PROOF_${against.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_URL`;
-    const address: string | undefined = process.env[name] || (against === "local" ? undefined : "");
-    if (address === "") throw new Mistake(`There is no address for "${against}": set ${name}, or pass --base-url.`);
-    if (address !== undefined) return { asked: checked(address, name) };
+    const name: string = addressName(against);
+    const address: string | undefined = process.env[name] || undefined;
+    if (address !== undefined) return checked(address, name);
+    // As a variable it may only name the place that PROOF_BASE_URL is the address of.
+    if (against !== "local" && (isNamed || plain === undefined)) throw new Mistake(`There is no address for "${against}": set ${name}, or pass --base-url.`);
   }
-  if (process.env.PROOF_BASE_URL) return { asked: checked(process.env.PROOF_BASE_URL, "PROOF_BASE_URL") };
-  const [, usual] = /PROOF_BASE_URL\s*(?:\?\?|\|\|)\s*["'`](https?:\/\/[^"'`$]+)["'`]/.exec(text) ?? [];
-  return usual === undefined ? {} : { usual };
+  return plain === undefined ? undefined : checked(plain, "PROOF_BASE_URL");
 }
 
-/** Why the app can't be proved now, or nothing when it answers. */
-async function silence(address: string): Promise<string | undefined> {
+/** How long the app's first answer is waited for. */
+const patience = 10_000;
+
+/** What is wrong with the app's answer, and whether there is no use in going on. */
+async function silence(address: string): Promise<{ says: string; ends?: true } | undefined> {
   const plain = new URL(address);
   const { username, password } = plain;
   plain.username = plain.password = "";
@@ -127,13 +127,14 @@ async function silence(address: string): Promise<string | undefined> {
   const headers: Record<string, string> = username === "" ? {} : { authorization: `Basic ${Buffer.from(`${decodeURIComponent(username)}:${decodeURIComponent(password)}`).toString("base64")}` };
   const at: string = plain.href.replace(/\/$/, "");
   try {
-    const { status } = await fetch(plain, { redirect: "manual", headers, signal: AbortSignal.timeout(10_000) });
-    return status < 500 ? undefined : `${at} answers with an error (${status}). Nothing was recorded.`;
+    const { status } = await fetch(plain, { redirect: "manual", headers, signal: AbortSignal.timeout(patience) });
+    return status < 500 ? undefined : { says: `${at} answers with an error (${status}).` };
   } catch (error) {
-    if ((error as Error).name === "TimeoutError") return `${at} takes the connection and never answers. Nothing was recorded.`;
+    if ((error as Error).name === "TimeoutError") return { says: `${at} has not answered for ${patience / 1000} seconds.` };
     const code = String((error as { cause?: { code?: string } }).cause?.code ?? "");
-    // The browser may be told to take a certificate that this can't check.
-    return /CERT|SSL|TLS|SELF_SIGNED/.test(code) ? undefined : `${at} does not answer. Start the app, then run again.`;
+    const isUnknown: boolean = code === "ENOTFOUND" && !Object.keys(process.env).some((name) => /^(https?|all)_proxy$/i.test(name));
+    // Anything else, such as a certificate that this can't check, may be no trouble to the browser.
+    return code === "ECONNREFUSED" || isUnknown ? { says: `${at} does not answer.`, ends: true } : undefined;
   }
 }
 
@@ -153,16 +154,33 @@ function playwrightFor(config: string): string {
   throw new Mistake("@playwright/test is not installed. Run: npm install -D @playwright/test && npx playwright install chromium");
 }
 
+/** A module of this package that Playwright loads by its path. */
+function ours(name: string): string {
+  const path: string = fileURLToPath(new URL(`../${name}${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
+  // Playwright takes a comma for the start of another reporter, and a path as one from here.
+  return path.includes(",") ? relative(process.cwd(), path) : path;
+}
+
 /** The config's own reporters give way to the ones that were asked for, except the one that makes the player. */
 function withOurs(passed: string[]): string[] {
-  const beside: string = fileURLToPath(new URL(`../reporter-beside${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
-  return passed.map((each) => (each.startsWith("--reporter=") ? `${each},${beside}` : each));
+  return passed.map((each) => (each.startsWith("--reporter=") ? `${each},${ours("reporter-beside")}` : each));
+}
+
+/** What the config says, as Playwright reads it. Nothing of a flow runs. */
+async function listedBy(playwright: string, config: string, env: NodeJS.ProcessEnv, into: string): Promise<Listed> {
+  const none = "a name that no flow has";
+  const child = spawn(process.execPath, [playwright, "test", `--config=${config}`, "--list", `--reporter=${ours("lister")}`, none], { env: { ...env, [listedFile]: into }, stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  child.stdout.on("data", (each: Buffer) => (said += each.toString()));
+  child.stderr.on("data", (each: Buffer) => (said += each.toString()));
+  await new Promise((done, fail) => child.once("error", fail).once("close", done));
+  if (!existsSync(into)) throw new Mistake(`${basename(config)} does not load.\n${said.trim()}`);
+  return JSON.parse(readFileSync(into, "utf8")) as Listed;
 }
 
 /** The words after the command that record the same again, without the flows and --grep. */
-function againOf({ flags }: Given, project: string | undefined): string[] {
-  const kept = ["config", "against", "base-url"].flatMap((name) => (flags.get(name) ?? []).flatMap((value) => [`--${name}`, value]));
-  return project === undefined ? kept : ["--project", project, ...kept];
+function againOf({ flags }: Given): string[] {
+  return ["config", "against", "base-url"].flatMap((name) => (flags.get(name)?.slice(-1) ?? []).flatMap((value) => [`--${name}`, value]));
 }
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
@@ -191,46 +209,57 @@ function lend(home: string, attempt: string): void {
   copyFileSync(last, join(home, results, attempt, lastRun));
 }
 
-/** Leaves nothing of this run's own folder but what Playwright saved about a failure. */
+/** How many failing runs Playwright's own files are kept of. */
+const mostKept = 5;
+
+/** Leaves nothing of this run's own folder but what Playwright saved about a failure, and that of the last few runs. */
 function leave(home: string, attempt: string): void {
   const folder: string = join(home, results, attempt);
   if (existsSync(join(folder, lastRun))) renameSync(join(folder, lastRun), join(home, results, lastRun));
   if (existsSync(folder) && readdirSync(folder).length === 0) rmdirSync(folder);
+  const all: string = join(home, results);
+  if (!existsSync(all)) return;
+  // They are called by the number of the command's process. One that still runs needs its own.
+  const over: string[] = readdirSync(all).filter((name) => /^\d+$/.test(name) && (name === attempt || !isAlive(Number(name))));
+  const runs = over.map((name) => ({ path: join(all, name), at: statSync(join(all, name), { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((a, b) => b.at - a.at);
+  for (const { path } of runs.slice(mostKept)) rmSync(path, { recursive: true, force: true });
 }
 
-function exitOf(status: number, outcome: Outcome | undefined): number {
+/** How the command ends, and what there is to say about a run that made no player. */
+function exitOf(status: number, outcome: Outcome | undefined, { listed, config, asked }: { listed: boolean; config: string; asked: string }): number {
   if (status >= 128) return status;
   if (outcome?.mistake) return exits.mistake;
   if (outcome?.noBrowser) return exits.noBrowser;
   if (outcome?.unsafe) return exits.unsafe;
   if (outcome?.failed) return exits.failed;
-  // Playwright refused before a proof began: an unknown project, a config that doesn't load, no test found.
-  return status === 0 ? exits.proved : exits.mistake;
+  if (listed) return status === 0 ? exits.proved : exits.mistake;
+  if (outcome?.player) return status === 0 ? exits.proved : exits.failed;
+  if (outcome === undefined && status === 0) {
+    throw new Mistake(`The tests ran, and no player was made: ${basename(config)} does not have the reporter that makes it. Add it: reporter: [["list"], ["proof-recipe/reporter"]]`);
+  }
+  if (outcome?.emptyShard && status === 0) {
+    process.stdout.write("There are more shards than flows, so this one had nothing to run.\n");
+    return exits.proved;
+  }
+  if (status === 0) throw new Mistake("The tests ran, and none of them recorded a proof. A proof is a test that uses proof.step and proof.check, with the test from proof-recipe.", exits.failed);
+  // Playwright refused before a proof began, and has said why, or found no test.
+  if (outcome !== undefined && !outcome.broken && asked !== "") throw new Mistake(`No proof was found for ${asked}.`);
+  return exits.mistake;
 }
 
 export async function prove(typed: string[], around: Around = {}): Promise<number> {
   const given: Given = readArgs(typed, proveCommand, true);
   const { names, flags, passed } = given;
-  const one = (name: string): string | undefined => flags.get(name)?.[0];
+  const one = (name: string): string | undefined => flags.get(name)?.at(-1);
 
   const cwd: string = process.cwd();
-  const configs: string | undefined = one("config");
-  const config: string = configs === undefined ? configFrom(cwd) : configAt(configs, cwd);
+  const named: string | undefined = one("config");
+  const config: string = named === undefined ? configFrom(cwd, names) : configAt(named, cwd);
   const home: string = dirname(config);
-  /** Read, not run: what it says plainly is enough here, and Playwright runs it right after. */
-  const text: string = readFileSync(config, "utf8");
-  const all: string[] = flowsOf(config).map((file) => relative(home, file));
   const projects: string[] = flags.get("project") ?? [];
-  const { files, shared } = chosen(names, all, projects);
-  const usualProject: string | undefined = projects.length > 0 ? undefined : projectFor(files.length > 0 ? files.map(({ file }) => file) : all, text);
-  const named: string[] = [...text.matchAll(/\bname:\s*["'`]([^"'`$]+)["'`]/g)].map(([, name]) => name!);
-  for (const project of projects) {
-    const near: string | undefined = named.includes(project) ? undefined : nearest(project, named);
-    if (near !== undefined) throw new Mistake(`${basename(config)} has no project ${project}. Did you mean ${near}?`);
-  }
 
-  const against: string | undefined = one("against");
-  const { asked, usual } = placeOf(against, one("base-url"), text);
+  const against: string | undefined = one("against") ?? (process.env.PROOF_AGAINST || undefined);
+  const asked: string | undefined = addressOf(against, one("base-url"), flags.has("against"));
   const into: string | undefined = one("into");
   if (into !== undefined) playerFolder(into);
   const app: string | undefined = one("app");
@@ -239,15 +268,9 @@ export async function prove(typed: string[], around: Around = {}): Promise<numbe
   if (trail !== undefined && !existsSync(trail)) throw new Mistake(`There is no trail module at ${trail}.`);
   const playwright: string = playwrightFor(config);
 
-  const address: string | undefined = asked ?? usual;
-  const starts: boolean = around.startsItself === true || /\bwebServer\b/.test(text);
-  if (address !== undefined && !starts && !passed.includes("--list")) {
-    const why: string | undefined = await silence(address);
-    if (why !== undefined) throw new Mistake(why, exits.noApp);
-  }
-
   const options: ProofReporterOptions = {
     ...(against !== undefined && { against }),
+    ...saidAbout({ title: one("title"), link: one("link") }),
     ...(into !== undefined && { into: resolve(into) }),
     ...(flags.has("video") && { video: true }),
     ...(flags.has("commit") && { commit: one("commit")! }),
@@ -256,11 +279,43 @@ export async function prove(typed: string[], around: Around = {}): Promise<numbe
     ...(trail !== undefined && { trail: resolve(trail) }),
     ...(flags.has("out") && { out: resolve(one("out")!) }),
   };
-  const ownFolder: boolean = !passed.some((each) => each.startsWith("--output")) && !/\boutputDir\b/.test(text);
   const own: string = mkdtempSync(join(tmpdir(), "proof-"));
   const told: string = join(own, "outcome.json");
   const attempt: string = process.env.PROOF_RUN ?? String(process.pid);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    // Set to nothing, as a build does with one it doesn't have, is not set.
+    ...(process.env.PROOF_BASE_URL === "" && { PROOF_BASE_URL: undefined }),
+    ...(asked !== undefined && { PROOF_BASE_URL: asked, [addressAsked]: asked }),
+    PROOF_CONFIG: config,
+    PROOF_RUN: attempt,
+  };
   try {
+    const listed: Listed = await listedBy(playwright, config, env, join(own, "listed.json"));
+    const all: Flow[] = flowsOf(listed);
+    const lost: number = all.length > 0 ? 0 : leftOut(listed).length;
+    if (lost > 0) throw new Mistake(`${basename(config)} leaves out ${lost === 1 ? "the one flow" : `all ${lost} flows`} in its folder. Say which files are flows: testMatch: /.*\\.proof\\.ts/`);
+    for (const project of projects) {
+      const known: string[] = listed.projects.map(({ name }) => name);
+      if (project.includes("*") || known.some((name) => name.toLowerCase() === project.toLowerCase())) continue;
+      const some: string[] = known.filter((name) => name !== "");
+      throw new Mistake(`${basename(config)} has no project ${project}.${didYouMean(project, some)} ${some.length === 0 ? "It names none, so leave --project out." : `It has: ${some.join(", ")}.`}`);
+    }
+    const files: Chosen[] = chosen(names, all, { cwd, home, folders: listed.projects.map(({ folder }) => folder) }, projects);
+    const { usual } = around;
+    const within: string[] = projects.length > 0 || usual === undefined || !(files.length > 0 ? files : all.filter((each) => each.projects.includes(usual))).every((each) => each.projects.includes(usual)) ? projects : [usual];
+
+    const isListing: boolean = passed.includes("--list");
+    if (around.startsItself !== true && !listed.startsApp && !isListing) {
+      const inUse = listed.projects.filter(({ name }) => (within.length > 0 ? within.includes(name) : (files.length > 0 ? files : all).some((each) => each.projects.includes(name))));
+      const addresses = new Set(asked !== undefined ? (inUse.some(({ byProxy }) => byProxy) ? [] : [asked]) : inUse.flatMap(({ address, byProxy }) => (address !== undefined && !byProxy && /^https?:/.test(address) && URL.canParse(address) ? [address] : [])));
+      const troubles = (await Promise.all([...addresses].map(silence))).filter((each) => each !== undefined);
+      const end = listed.setsUp ? undefined : troubles.find(({ ends }) => ends);
+      if (end) throw new Mistake(`${end.says} Start the app, then run again.`, exits.noApp);
+      for (const { says } of troubles) process.stderr.write(`! ${says} The flows run anyway.\n`);
+    }
+
+    const ownFolder: boolean = !passed.some((each) => each.startsWith("--output")) && !/\boutputDir\b/.test(readFileSync(config, "utf8"));
     if (passed.includes("--last-failed")) lend(home, attempt);
     const status: number = await run(
       process.execPath,
@@ -268,24 +323,17 @@ export async function prove(typed: string[], around: Around = {}): Promise<numbe
         playwright,
         "test",
         `--config=${config}`,
-        ...(usualProject === undefined ? projects : [usualProject]).map((each) => `--project=${each}`),
-        ...(flags.has("grep") ? [`--grep=${one("grep")!}`] : []),
+        ...within.map((each) => `--project=${each}`),
+        ...(flags.has("grep") ? [`--grep=${titled(one("grep")!)}`] : []),
         ...withOurs(passed),
         // Playwright empties this folder when a run starts, so two runs at once must not share it.
         ...(ownFolder ? [`--output=${join(home, results, attempt)}`] : []),
-        ...files.map(({ file, line }) => patternOf(`${sep}${file}`, line)),
+        ...files.map(patternOf),
       ],
-      {
-        ...process.env,
-        ...(asked !== undefined && { PROOF_BASE_URL: asked, [addressAsked]: asked }),
-        [flagsGiven]: JSON.stringify(options),
-        [outcomeFile]: told,
-        [calledAs]: [around.called ?? calledBy("prove"), ...againOf(given, projects.length > 0 || shared ? "{project}" : usualProject === undefined ? "{project?}" : undefined)].join("\n"),
-        PROOF_CONFIG: config,
-        PROOF_RUN: attempt,
-      },
+      { ...env, [flagsGiven]: JSON.stringify(options), [outcomeFile]: told, [calledAs]: [around.called ?? calledBy("prove"), ...againOf(given)].join("\n") },
     );
-    return exitOf(status, outcomeAt(told));
+    const what: string = [...names, ...(flags.has("grep") ? [`--grep ${one("grep")!}`] : [])].join(" ");
+    return exitOf(status, outcomeAt(told), { listed: isListing || passed.some((each) => each === "--ui" || each === "--debug"), config, asked: what });
   } finally {
     rmSync(own, { recursive: true, force: true });
     leave(home, attempt);

@@ -1,138 +1,81 @@
 ---
 name: install-proof-recipe
-description: Install proof-recipe next to an existing web project and wire it up (config, sign-in, adapters, first proof). Use when asked to set up, add or integrate proof-recipe or "prove it" video proofs.
+description: Set proof-recipe up for a web project and record its first proof, a page that shows a user flow working. Use when asked to install, add or set up proof-recipe or "prove it" video proofs.
 ---
 
-# Install and integrate proof-recipe into an existing project
+# Set up proof-recipe and make a first proof
 
-proof-recipe turns a Playwright test into a watchable proof: the recording, the steps, the checks
-(and optionally the server's work). This skill sets it up beside a project that already exists
-and gets one real proof running. Ask before assuming anything you cannot read from the project.
+proof-recipe records a user flow in a real browser and makes one page of it: the recording, the steps and the checks.
+At the end of this the person has a proof of their own app open, and knows the one command that makes another.
 
-## The rule that shapes everything
+## 1. Look first
 
-**Proof material never goes into the product repo.** No proof folder, config, flow, adapter, stub,
-sign-in state or `out/` run is committed to it. Everything lives in a separate working folder
-(by default `proof/` beside the work, for example the ticket's folder, and outside the product
-repo's tracked files). If that folder would sit inside the product repo's working tree, keep it
-untracked (`.git/info/exclude`, not `.gitignore`, which would be a committed change) and say so.
-If the project has its own convention for where proofs live, follow it and tell the user.
+Read, and change nothing yet:
 
-## 1. Look before you install
+- How the app starts, its local address, its sign-in page and its roles.
+- The package manager (its lockfile), and whether Playwright is there already and in which version (1.59 or later).
+- Which test accounts there are, and a deployment that isn't production. Never prove against production with real
+  people's data.
 
-Read, don't change:
+**Where the proofs live.** In the repo, in `proof/`, unless the person or the project says otherwise. Some teams want no
+proof material in the product repo: then make a folder beside it with a `package.json` of its own (`npm init -y`) and do
+the rest there. Either way runs, kept sign-ins and passwords never go into git.
 
-- The app: framework, how to start it, its local address, its sign-in page, its roles.
-- Whether it already uses Playwright (`@playwright/test` version, browsers path) and which
-  package manager (lockfile).
-- Where proofs should go (the user's folder, or ask once).
-- Test accounts and a non-production deployment. Never prove against production with real
-  people's data. Credentials come from the environment, never from files.
-- Any existing instructions file (AGENTS.md, CLAUDE.md) in the working folder, not the product repo.
+## 2. Install
 
-State your plan in a few lines (folder, deployment, roles, first flow) and continue unless the
-user must choose.
+In the folder with the `package.json`:
 
-## 2. Install into the proof folder
+```sh
+npm install -D github:rosneri/proof-recipe @playwright/test
+npx playwright install chromium
+npx proof-recipe init --url http://localhost:3000
+```
 
-Pick one way:
+- pnpm, yarn and bun take the copy that is built already: `pnpm add -D github:rosneri/proof-recipe#release @playwright/test`.
+- A browser that is there already works too: set `PROOF_CHROMIUM` to its path.
+- `init --dry-run` lists what it changes: a config, a first flow, a `.gitignore` in the proof folder and a `prove`
+  script. It touches nothing else. `init e2e/proof` puts it in another folder.
 
-- **As a package** (preferred when the proof folder has its own `package.json`):
-  `npm add -D proof-recipe@github:rosneri/proof-recipe#release @playwright/test`
-  (pnpm or yarn the same way). Then use `import { test, expect, variations } from "proof-recipe"`
-  and add `proof-recipe/reporter` as the reporter.
-- **As a clone** (when you also want the CLI, self-test and the example flows):
-  `git clone https://github.com/rosneri/proof-recipe <proof folder>/proof-recipe`, then
-  `npm install` inside it. Update later with `git pull --ff-only`.
+Start the app and run `npm run prove`. The first flow opens the front page and checks that it has a title: when it is
+proved, the installation works. When it says that what answers at the address runs in another repo, another app has that
+port: start yours at a free one, and change the address in the config. Exit codes: `1` a proof failed, `2` something is typed or set wrong, `3` a secret was
+found, `4` no browser, `5` the app doesn't answer.
 
-Then, in the proof folder:
+## 3. Sign people in
 
-1. Reuse an installed browser if there is one: set `PROOF_CHROMIUM` (its path) and, if needed,
-   `PLAYWRIGHT_BROWSERS_PATH`. Otherwise `npx playwright install chromium`. Recording needs the
-   ffmpeg build matching the Playwright version.
-2. Check the install works before touching the app: with a clone run `npm run selftest`
-   (needs no app). With the package, run a one-step proof against a local page of your own.
+Skip this when the flow needs no account. In `proof/proof.config.ts` there is an example under `signedIn`: one entry for
+each role, that fills in the app's own sign-in page.
 
-## 3. Configure
+- Read the account and the password from the environment (`PROOF_MEMBER_EMAIL`, `PROOF_MEMBER_PASSWORD`), never from a
+  file that git has.
+- End it when the app shows that it worked: `await page.waitForURL("**/home")`.
+- The tool keeps the sign-in for an hour, and signs in again when it has run out.
 
-Adapt the clone's files, or write the equivalents for the package:
+Put what nobody may see (keys, balances, other people's details) in `mask`, in the config's `use`.
 
-- `proof.config.ts`: `baseURL` from `PROOF_BASE_URL`; projects per client (`web`, `web-phone`);
-  `signedIn: people`; keep `video: "off"`, one worker, and the
-  `./src/reporter.ts` (clone) or `proof-recipe/reporter` (package) reporter.
-- `flows/people.ts`: how each role signs in on the app's sign-in page, with its credentials read from
-  `PROOF_<ROLE>_EMAIL` and `PROOF_<ROLE>_PASSWORD`. Use role and label locators, and end when the app
-  shows that it worked. The tool keeps the sign-in per address and account, and signs in again when it runs out.
-- `mask` in the config's `use`: what no reader may see (keys, balances, other people's details).
-- Deployments: `--against staging` proves the address in `PROOF_STAGING_URL`, and other names work the same
-  way. No secrets, no production.
-- `.gitignore` in the proof folder: `node_modules/`, `out/`, `.auth/`, `test-results/`.
+## 4. The first real proof
 
-## 4. Adapters and stubs (only where needed)
+1. Take one goal of a person: the one they asked for, or the most important one. Write it in
+   `proof/flows/<name>.proof.ts` and delete `first.proof.ts`.
+2. `docs/agent-instructions.md` in the package has the form, with an example: `node_modules/proof-recipe/docs/`. A step
+   is what a person does and a check is what they see. Find things by role and label.
+3. What can't be shown on the web (push, camera, a real payment) is stubbed or left out, and named with
+   `proof.notCovered("…")`. Payment providers have a test mode.
+4. `npm run prove -- <name>`. When it fails, read the reason: fix the flow when the flow is wrong, and tell the person
+   when the app is.
+5. Make one check wrong on purpose and run again: it has to fail, and say why. Put it back.
 
-Everything the product repo would otherwise have to change goes here, in the proof folder:
+## 5. Hand over
 
-- **Server lane** (optional): set `PROOF_TRAIL` to a module exporting
-  `readTrail({ baseUrl, traceIds, from, until })`. Start with `examples/trail-fake.ts` to see it
-  work; real rows come from an HTTP endpoint (`examples/trail-http.ts`) or from the team's
-  tracing tool queried by trace id (once `PROOF_TRAIL` is set, requests carry `traceparent`; list
-  an API on another address with `test.use({ stampAlso: ["https://api.example.com"] })`). Do not add the
-  endpoint to the product repo; if it is needed, describe it to the user as a separate change.
-- **Test seams** for third parties (payments, email, push, camera): use the provider's test mode
-  on a non-production deployment, or a stub in the proof folder. Parts that cannot be proved on
-  web are named in the summary as not covered.
-- `proof.track` and `proof.note` as a stand-in for what the lane can't see yet; remove them once
-  the lane covers it.
+- Open `proof/out/<run>/index.html`, and read "What the file carries". When it says "Not safe to send", mask what was
+  found and record again.
+- Paste `node_modules/proof-recipe/docs/agent-instructions.md` into the project's `AGENTS.md` or `CLAUDE.md`, so that
+  later sessions know how to prove something.
+- Tell the person where the proofs are, the command, the variables to set, and what is stubbed or left out. Reply from
+  the run's `summary.md`, never from memory of the run.
+- `git status` shows only what you meant to add: no `out/`, no `.auth/`, no passwords.
 
-## 5. The first proof
+## Only when it is wanted: what the server did
 
-1. Ask for, or choose, one happy-path user goal. One claim per file in
-   `flows/web/<name>.proof.ts`, based on `flows/web/member-updates-their-name.proof.ts`.
-2. A step is what a person does; a check is what they see; put exact accounts, ids and settings
-   in a `hint`. A check needs an `expect`, a wait for something named, or `true` from a helper;
-   list what is stubbed or left out with `proof.notCovered("…")`. Prefer role and label locators. Give checks a `severity` where it matters.
-3. Several versions of the same goal go in `variations()`: a plain-language `description` on each
-   entry (setup, action, expected outcome, in short sentences), a `description` option for the
-   claim, and a `title` on an entry only when its key (shown in Title Case) reads badly.
-4. Start the app (or use staging), then run
-   `npm run prove -- <name> --against local|staging` (clone) or Playwright with your config
-   (package). It exits non-zero when a flow fails, never runs or checks nothing, after writing the player.
-5. Open `out/<run>/index.html` and confirm the opening card says what the proof shows (give the
-   test a `description` annotation), the video starts on a drawn page and plays, the steps line up, and a deliberately
-   wrong check shows as failed. Fix the flow, not the tool, if it flakes.
-6. Read what the file carries (printed at the end, and in the player). If it says "Not safe to send", mask what
-   was found and record again. Then report from `out/<run>/summary.md`, never from memory of the run, and
-   attach `index.html`.
-
-To change a player that already exists, record only what changed with
-`npm run prove -- <name> --into <player folder>` (package: set `PROOF_INTO`); the other proofs stay.
-
-## 6. Hand over
-
-- Paste `docs/agent-instructions.md` (clone) into the working folder's AGENTS.md or CLAUDE.md,
-  so later sessions know how to prove a flow and not to run it in checks or commit hooks.
-- Tell the user: where everything lives, the env vars to set, how to run a proof, how to update
-  proof-recipe, and what you stubbed or left uncovered.
-- Confirm that `git status` in the product repo shows no proof material.
-
-## Checklist before you say done
-
-- [ ] Nothing from the proof folder is tracked or staged in the product repo.
-- [ ] No credentials in any file; `.auth/` and `out/` are ignored.
-- [ ] Self-test or a local smoke proof passed after install.
-- [ ] One real proof ran and its `index.html` and `summary.md` were opened.
-- [ ] Anything stubbed or not covered is listed in the reply.
-
-## If something goes wrong
-
-- *Recording fails or videos are empty*: Playwright and ffmpeg versions don't match, or the
-  browser is a different build. Set `PROOF_CHROMIUM`, or install the matching browser.
-- *"does not answer"*: the app isn't up at the deployment's address.
-- *Signed-in actors land on the sign-in page*: the role isn't in `signedIn`, or its `signIn` ends before the
-  app has signed the person in: end it with a wait for the page they land on. Deleting `.auth/` starts afresh.
-- *Playwright's own `page` isn't signed in*: use `actors.open("role")`.
-- *"This check tests nothing"*: the check was given a click, a pause or a bare element. The message
-  shows the forms that work.
-- *Server rows land under the wrong step*: prefer trace ids over time placement.
-
-Changing proof-recipe itself is a different job: every feature also extends `flows/selftest/`.
+With a trail, each step also lists what the server did in it. Copy `examples/trail-fake.ts` from the package into the proof folder to see
+what that looks like, then read "The server lane" in `node_modules/proof-recipe/docs/reference.md`.

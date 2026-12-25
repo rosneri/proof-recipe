@@ -26,6 +26,7 @@ export const endings: [number, string][] = [
   [exits.unsafe, "a secret was found: don't send the player"],
   [exits.noBrowser, "there is no browser to record with"],
   [exits.noApp, "the app doesn't answer"],
+  [130, "it was stopped with Ctrl+C"],
 ];
 
 function help(): string {

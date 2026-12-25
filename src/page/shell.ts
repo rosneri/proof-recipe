@@ -37,7 +37,9 @@ const main = document.getElementById("flows");
 main.replaceChildren();
 /** Whether an item is why the run is not proved. */
 const troubled = (item) => flowsOf(item).some((flow) => came(flow).fails);
-let at = Math.max(0, items.findIndex(troubled));
+/** What is not proved comes first, and then what was recorded last. */
+const isNew = (item) => flowsOf(item).some((flow) => !told.get(flow).kept);
+let at = [(item) => troubled(item) && isNew(item), troubled, isNew].map((each) => items.findIndex(each)).find((index) => index >= 0) || 0;
 let focus = items.length > 0 && remembered("focus", true);
 const focused = () => focus;
 
@@ -137,10 +139,19 @@ function build(item) {
   if (item.entries) { const view = claimView(item); item.view = view; }
   else proofView(item);
   item.shell.replaceChildren(item.view);
-  stayPut();
   return item.view;
 }
-const seen = new IntersectionObserver((all) => all.forEach((each) => { if (each.isIntersecting) { const item = each.target.item; seen.unobserve(each.target); build(item); const entry = entryOf(item); if (entry && entry.player) entry.player.open(); } }), { rootMargin: "600px" });
+/** Does this without the page moving, not even when it is shorter for a moment and the browser goes to its end. */
+function still(work) {
+  const was = window.scrollY;
+  const isPut = meant >= 0 && !strayed();
+  work();
+  if (focus || !tops || presenting()) return;
+  if (isPut) { putOn(meant); holdOn(); return; }
+  if (window.scrollY !== was) window.scrollTo({ top: was, behavior: "instant" });
+  stayPut();
+}
+const seen = new IntersectionObserver((all) => all.forEach((each) => { if (each.isIntersecting) { const item = each.target.item; seen.unobserve(each.target); still(() => { build(item); const entry = entryOf(item); if (entry && entry.player) entry.player.open(); }); } }), { rootMargin: "600px" });
 items.forEach((item) => {
   item.shell = box("shell");
   item.shell.item = item;
@@ -155,7 +166,10 @@ function readNow() {
   return found;
 }
 // What is being read stays where it is, whatever is built or changes its height above it.
-let anchor = null;
+/** Where each proof began when the page was last put right, and the part of a pixel that is still owed. */
+let tops = null, owed = 0;
+const topOf = (shell) => shell.getBoundingClientRect().top + window.scrollY;
+function holdOn() { tops = items.map((item) => topOf(item.shell)); owed = 0; }
 /** The proof the page was put on, until someone scrolls. The last ones can't come to the top, and are meant all the same. */
 let meant = -1, put = 0, tall = 0;
 function putOn(index) {
@@ -163,6 +177,11 @@ function putOn(index) {
   meant = index;
   put = window.scrollY;
   tall = document.documentElement.scrollHeight;
+}
+/** Whether someone scrolled away from where the page was put. One that got shorter moves by itself, to its end. */
+function strayed() {
+  const all = document.documentElement.scrollHeight;
+  return Math.abs(window.scrollY - put) >= 2 && !(all < tall && window.scrollY >= all - window.innerHeight - 2);
 }
 /** How far into its proof someone has read, for when the window gets another width and everything another height. */
 let reading = null, turning = 0;
@@ -183,35 +202,36 @@ window.addEventListener("resize", () => {
   readOn();
   turning = setTimeout(() => { readOn(); turning = 0; holdOn(); moved(); noteReading(); }, 500);
 });
-const topOf = (shell) => shell.getBoundingClientRect().top + window.scrollY;
 function stayPut() {
-  if (focus || !anchor || presenting()) return;
+  if (focus || !tops || presenting()) return;
   if (turning) { readOn(); return; }
-  if (meant >= 0) { putOn(meant); return; }
-  const top = topOf(anchor.shell);
-  if (Math.abs(top - anchor.top) < 1) return;
+  if (meant >= 0 && !strayed()) { putOn(meant); holdOn(); return; }
+  meant = -1;
+  // Someone may have scrolled just now, before the page heard of it: what counts is where they are.
   const was = window.scrollY;
-  window.scrollBy({ top: top - anchor.top, behavior: "instant" });
+  let read = 0;
+  tops.forEach((top, index) => { if (top - was <= window.innerHeight / 2) read = index; });
+  const moved = topOf(items[read].shell) - tops[read] + owed;
+  if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: "instant" });
   // A browser scrolls by whole pixels, so what is left over counts the next time.
-  anchor.top += window.scrollY - was;
+  const left = moved - (window.scrollY - was);
+  holdOn();
+  if (Math.abs(left) < 1) owed = left;
 }
-function holdOn() { const { shell } = items[at]; anchor = { shell, top: topOf(shell) }; }
 const heights = new ResizeObserver(stayPut);
 items.forEach((item) => heights.observe(item.shell));
 window.addEventListener("scroll", () => {
   if (focus || presenting() || !settledIn || turning || (reading && window.innerWidth !== reading.width)) return;
   if (meant >= 0) {
     if (Math.abs(window.scrollY - put) < 2) return;
-    // The page changed its height, and the browser moved it.
-    if (tall !== document.documentElement.scrollHeight) { putOn(meant); return; }
+    if (!strayed()) { putOn(meant); return; }
     meant = -1;
-    holdOn();
-  } else stayPut();
+  }
+  stayPut();
   const now = readNow();
   if (now !== at) {
     at = now;
     moved();
-    holdOn();
   }
   noteReading();
 }, { passive: true });
@@ -240,10 +260,13 @@ function showItem(to, entry) {
   at = to;
   const item = items[at];
   items.forEach((each) => each.shell.classList.toggle("current", each === item));
-  build(item);
-  if (entry && item.entries) item.pick(entry);
+  still(() => {
+    build(item);
+    if (entry && item.entries) item.pick(entry);
+    const { player } = entryOf(item) || {};
+    if (player) player.open();
+  });
   const now = entryOf(item);
-  if (now && now.player) now.player.open();
   moved();
   if (focus) window.scrollTo(0, 0);
   else { putOn(at); holdOn(); noteReading(); }
@@ -265,7 +288,7 @@ function setFocus(on) {
 /** Builds the others one at a time, whenever the page has nothing else to do, those further down first. */
 function buildOn() {
   const item = focus ? undefined : items.find((each, index) => index > at && !each.view) || items.findLast((each) => !each.view);
-  if (item) (window.requestIdleCallback || setTimeout)(() => { build(item); const entry = entryOf(item); if (entry && entry.player) entry.player.open(); buildOn(); });
+  if (item) (window.requestIdleCallback || setTimeout)(() => { still(() => { build(item); const entry = entryOf(item); if (entry && entry.player) entry.player.open(); }); buildOn(); });
 }
 addEventListener("beforeprint", () => { (focus ? [items[at]] : items).forEach((item) => { if (!item) return; build(item); if (item.entries) item.all(); }); });
 /** What comes after a proof has played: its claim's next variation, or the next proof. */

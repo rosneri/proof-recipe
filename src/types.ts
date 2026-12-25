@@ -157,6 +157,8 @@ export interface Carries {
   notHidden?: string[];
   /** Parameters whose values are shown in addresses. */
   safeParams?: string[];
+  /** Secrets that a page showed at a step or a check. The recording and the pictures have them. */
+  onScreen?: Found[];
   /** Cookies that don't look like a sign-in, so nobody looked for them in the files. */
   notSearched?: string[];
 }
@@ -172,6 +174,10 @@ export interface Found {
 /** What the proof fixture writes about one test (attached as proof.json, read by the reporter). */
 export interface ProofRecord {
   shown: string;
+  /** The app's address, when the test has another one than its project. */
+  address?: string;
+  /** Who started with a sign-in kept from before, how old it was, when the proof failed. */
+  oldSignIns?: { actor: string; minutes: number }[];
   scenario?: Scenario;
   events: ProofEvent[];
   zeroAt?: number;
@@ -294,8 +300,17 @@ export interface ProvenFlow {
 /** Where and when something ran. */
 export type RunStamp = Pick<ProofRun, "against" | "baseUrl" | "commit" | "commitNote" | "startedAt">;
 
-/** A whole run: what the player, summary.md and run.json are written from. */
+/** The version of the run's data. It goes up when something in it changes its meaning or goes away. */
+export const runFormat = 1;
+
+/** A whole run: what the player, summary.md and run.json are written from. docs/run-format.md describes it. */
 export interface ProofRun {
+  /** The version of this data, `runFormat`. Left out before 3.0.0. */
+  format?: number;
+  /** What the run is about, in the words of whoever ran it. */
+  title?: string;
+  /** The web address of the change, ticket or page it belongs to. */
+  link?: string;
   against: string;
   baseUrl: string;
   /** The app's version: a commit, or "not known". */

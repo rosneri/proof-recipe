@@ -138,7 +138,7 @@ async function checkPlayer(): Promise<void> {
   await group.scrollIntoViewIfNeeded();
   await group.getByRole("tab", { name: "Compare all" }).click();
   await page.waitForTimeout(200);
-  expectThat((await group.locator(".compare > .steps img").evaluateAll((all) => all.filter((image) => (image as HTMLImageElement).naturalWidth > 0).length)) === 3, "player: the comparison has its pictures without the folder");
+  expectThat((await group.locator(".compare > .steps img").evaluateAll((all) => all.filter((image) => (image as HTMLImageElement).naturalWidth > 0).length)) === 4, "player: the comparison has its pictures without the folder");
   await two.locator(".mk.check").first().hover();
   expectThat(await two.locator(".tip img").evaluate((image) => (image as HTMLImageElement).decode().then(() => true, () => false)), "player: a mark's tooltip has its picture without the folder");
 

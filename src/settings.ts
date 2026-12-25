@@ -1,5 +1,5 @@
 import type { HtmlMoments } from "./narrator.js";
-import { didYouMean, Mistake, nearest, oneOf } from "./mistake.js";
+import { Mistake, nearest, oneOf, surelyMeant } from "./mistake.js";
 import type { Severity } from "./types.js";
 
 /** Every word a setting takes, and what is said about one that it doesn't. */
@@ -11,6 +11,8 @@ const starts = ["loaded", "opened"] as const;
 /** Every variable the tool reads. The reference lists them from here. */
 export const variables: Record<string, string> = {
   PROOF_BASE_URL: "The address of the app. Your `proof.config.ts` reads it.",
+  PROOF_TITLE: "What the run is about, shown first in the player.",
+  PROOF_LINK: "The address of the change or ticket it belongs to.",
   PROOF_AGAINST: "The name of where it runs, shown in the player: `staging`.",
   PROOF_OUT: "The folder runs go into. Default: `out/` beside the config.",
   PROOF_TRAIL: "The module that reads the server's rows.",
@@ -26,7 +28,7 @@ export const variables: Record<string, string> = {
 };
 
 /** Set by the tool for its own processes. */
-const own = new Set(["PROOF_HAS_TRAIL", "PROOF_KEY", "PROOF_PARTS", "PROOF_COMMAND", "PROOF_RUN", "PROOF_FLAGS", "PROOF_OUTCOME", "PROOF_ASKED", "PROOF_CONFIG"]);
+const own = new Set(["PROOF_HAS_TRAIL", "PROOF_KEY", "PROOF_PARTS", "PROOF_COMMAND", "PROOF_RUN", "PROOF_FLAGS", "PROOF_OUTCOME", "PROOF_ASKED", "PROOF_CONFIG", "PROOF_LISTED"]);
 
 /** What to say about variables that look like one of the tool's, misspelt. They may be the flow's own, so nothing stops. */
 export function misspelt(env: Record<string, string | undefined> = process.env): string[] {
@@ -37,6 +39,13 @@ export function misspelt(env: Record<string, string | undefined> = process.env):
       const near: string | undefined = nearest(name.slice(6), names.keys());
       return near === undefined ? [] : [`${name} is not a variable of this tool. Did you mean PROOF_${near}?`];
     });
+}
+
+/** A variable that is a length of time. */
+export function milliseconds(name: string, unset: number): number {
+  const value: string = (process.env[name] ?? "").trim();
+  if (value !== "" && !/^\d+$/.test(value)) throw new Mistake(`${name} is a number of milliseconds, such as 500, not "${value}".`);
+  return value === "" ? unset : Number(value);
 }
 
 /** A variable that is on or off. */
@@ -58,9 +67,11 @@ function isSize(value: unknown): boolean {
 }
 
 /** Stops at the first of these settings that can't work, in one sentence. */
-export function checkSettings(use: Record<string, unknown>): void {
-  const wrong: string | undefined = Object.keys(use).find((name) => !(settings as readonly string[]).includes(name) && !playwrights.includes(name) && nearSetting(name) !== undefined);
-  if (wrong !== undefined) throw new Mistake(`There is no setting ${wrong}. Did you mean ${nearSetting(wrong)}?`);
+export function checkSettings(use: Record<string, unknown>, names: string[] = Object.keys(use)): void {
+  for (const name of names) {
+    const meant: string | undefined = settings.includes(name as never) || playwrights.includes(name) ? undefined : surelyMeant(name, settings);
+    if (meant !== undefined) throw new Mistake(`There is no setting ${name}. Did you mean ${meant}? One of your own needs a name that is less like it.`);
+  }
   if (use.htmlMoments !== undefined) oneOf(use.htmlMoments, moments, "htmlMoments");
   if (use.videoFrom !== undefined) oneOf(use.videoFrom, starts, "videoFrom");
   if (use.recordingSize !== undefined && !isSize(use.recordingSize)) {
@@ -74,10 +85,6 @@ export function checkSettings(use: Record<string, unknown>): void {
   }
 }
 
-function nearSetting(name: string): string | undefined {
-  return settings.find((each) => each.toLowerCase() === name.toLowerCase()) ?? (name.length < 6 ? undefined : nearest(name, settings));
-}
-
 function checkPeople(people: unknown): void {
   if (typeof people !== "object" || people === null || Array.isArray(people)) throw new Mistake('signedIn says for each person how they sign in, such as { member: ".auth/member.json" }.');
   for (const [name, how] of Object.entries(people)) {
@@ -86,18 +93,21 @@ function checkPeople(people: unknown): void {
   }
 }
 
-/** Stops at an option the reporter doesn't have. */
+/** Stops at an option the reporter doesn't have, when it is one of ours misspelt. Newer versions of Playwright hand their own to every reporter. */
 export function checkOptions(given: object, known: readonly string[]): void {
-  // Playwright adds its own: configDir, and names that start with a line.
-  const wrong: string | undefined = Object.keys(given).find((name) => !known.includes(name) && name !== "configDir" && !name.startsWith("_"));
-  if (wrong !== undefined) throw new Mistake(`The reporter has no option ${wrong}.${didYouMean(wrong, known)} It has: ${known.join(", ")}.`);
+  for (const name of Object.keys(given)) {
+    if (known.includes(name) || /^(configDir|onlyFailures|_.*)$/.test(name)) continue;
+    const meant: string | undefined = nearest(name, known);
+    if (meant !== undefined) throw new Mistake(`The reporter has no option ${name}. Did you mean ${meant}? It has: ${known.join(", ")}.`);
+    process.stderr.write(`proof-recipe's reporter has no option ${name}. It has: ${known.join(", ")}.\n`);
+  }
 }
 
 /** Someone the flow calls almost, but not quite, like a person it knows. Numbers tell people apart on purpose. */
 export function almost(name: string, known: Iterable<string>): string | undefined {
   const all: string[] = [...known];
-  const plain = (text: string): string => text.toLowerCase().replace(/[\d\s_-]+/g, "");
   if (all.includes(name)) return undefined;
-  const near: string | undefined = nearest(name, all) ?? all.find((each) => each.toLowerCase() === name.toLowerCase());
-  return near !== undefined && (plain(near) !== plain(name) || near.toLowerCase() === name.toLowerCase()) ? near : undefined;
+  const letters = (text: string): string => [...text.toLowerCase()].sort().join("");
+  // "adam" is not "ada", nor "users" "user": only the same letters in another order, or as capitals, are a slip.
+  return all.find((each) => letters(each) === letters(name) && surelyMeant(name, [each]) !== undefined);
 }

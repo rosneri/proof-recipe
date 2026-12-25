@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { basename, join } from "node:path";
 import { reelSource, reelStyle } from "./reel-view.js";
 import { clockOf, clockText } from "./clock.js";
+import { linkOf } from "./about.js";
 import { Mistake } from "./mistake.js";
 import { named, noneNamed } from "./named.js";
 import { saidOf, verdicts } from "./result.js";
@@ -27,6 +28,8 @@ export interface ExportOptions {
   card?: boolean;
   /** Where and which version it was, for that card. */
   where?: string;
+  /** What the run is about, for that card. */
+  subject?: string;
   /** @deprecated Say `hold`. */
   slow?: boolean;
   /** Target bitrate in bits per second. Default 6 Mb/s. */
@@ -180,6 +183,7 @@ $("card").append(...[
   (scenario.description || flow.description) && el("p", "", scenario.description || flow.description),
   flow.error && el("p", "", flow.error),
   settings.where && el("p", "mute", settings.where),
+  settings.subject && el("p", "mute", settings.subject),
 ].filter(Boolean));
 
 const steps = stepsOf(flow).map((step) => ({ ...step, events: step.events.map((each) => each.event).filter((event) => event.kind !== "step") }));
@@ -371,9 +375,9 @@ window.finish = async () => { await encoder.flush(); encoder.close(); if (window
 `;
 
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
-export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?: number; where?: string } = {}): string {
+export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?: number; where?: string; subject?: string } = {}): string {
   const { holds, moments } = clockOf(flow);
-  const settings = { said: saidOf(flow), moments, holds, where: options.where, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
+  const settings = { said: saidOf(flow), moments, holds, where: options.where, subject: options.subject, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${flow.flow}</title>
 <style>${style}</style></head><body>
@@ -424,7 +428,7 @@ async function filmed(
   const width: number = options.width ?? 1920;
   const height: number = options.height ?? 1080;
   const fps: number = options.fps ?? 25;
-  const html: string = exportPageOf(flow, { panel: options.panel, ...(options.where !== undefined && { where: options.where }) });
+  const html: string = exportPageOf(flow, { panel: options.panel, ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }) });
   // The layout is drawn for a 1080-pixel-high screen and scaled to the asked size, so text keeps its proportion.
   const scale: number = height / layoutHeight;
   const viewport = { width: Math.round(width / scale), height: layoutHeight };
@@ -554,7 +558,7 @@ export async function exportRun(
       continue;
     }
     const started: number = Date.now();
-    const { video, length } = await filmed(browser, flow, recordings, { where: whereText(flow.recorded ?? run, shortVersionText(flow.recorded ?? run)), ...options });
+    const { video, length } = await filmed(browser, flow, recordings, { where: whereText(flow.recorded ?? run, shortVersionText(flow.recorded ?? run)), subject: [run.title, linkOf(run.link)?.text].filter(Boolean).join(" · "), ...options });
     mkdirSync(join(folder, "videos"), { recursive: true });
     writeFileSync(join(folder, name), video);
     written.push(name);

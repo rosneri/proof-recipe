@@ -5,7 +5,33 @@ import { recordName } from "./parts.js";
 
 /** Which tests of a run are proofs, and why one of them has nothing to show. */
 
-/** The spec file a test is written in (a test made by `variations()` is located in this package). */
+/** The annotation on a test that `variations()` made. It says of which claim. */
+export const variationMark = "variation of";
+
+/** What a variation is called and what it is, for one that never ran. */
+export const variationTitle = "variation title";
+export const variationSays = "variation description";
+
+/** The variation a test is, as its file says it. */
+export function variationOf(test: TestCase): { group: string; name: string; title?: string; description?: string } | undefined {
+  const group: string | undefined = claimOf(test);
+  const said = (type: string): string | undefined => test.annotations.find((each) => each.type === type)?.description;
+  const title: string | undefined = said(variationTitle);
+  const description: string | undefined = said(variationSays);
+  return group === undefined ? undefined : { group, name: test.title, ...(title !== undefined && { title }), ...(description !== undefined && { description }) };
+}
+
+/** Why it is marked to fail, as a sentence. */
+export function knownFor(test: TestCase): string | undefined {
+  const said: string | undefined = [...test.annotations, ...test.results.flatMap((result) => result.annotations ?? [])].find((each) => each.type === "fail" && each.description)?.description;
+  return said === undefined ? undefined : sentence(said);
+}
+
+export function claimOf(test: TestCase): string | undefined {
+  return test.annotations.find((each) => each.type === variationMark)?.description;
+}
+
+/** The spec file a test is written in. */
 export function specFileOf(test: TestCase): string {
   let suite: Suite | undefined = test.parent;
   while (suite && suite.type !== "file") suite = suite.parent;
@@ -38,8 +64,7 @@ export function isProof(test: TestCase, all: TestCase[], recorded: ReadonlySet<T
   // It ran to its end without ever asking for `proof`.
   if (test.results.some((result) => result.status === "passed")) return false;
   const file: string = specFileOf(test);
-  // Made by `variations()`.
-  if (test.location.file !== file) return true;
+  if (claimOf(test) !== undefined || test.location.file !== file) return true;
   const next: number = Math.min(
     ...all.filter((other) => other.location.file === file && other.location.line > test.location.line).map((other) => other.location.line),
     Number.POSITIVE_INFINITY,

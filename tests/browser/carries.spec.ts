@@ -114,7 +114,9 @@ test("no planted secret is left in any text it writes or prints", async () => {
   expect(made.said).toContain("Signed in: user.");
   expect(made.said).toContain("A mask that matched nothing: .never.");
   expect(made.said).toContain("Masked: recovery code (only on the pages of 3 proofs), API key (only on the pages of 3 proofs).");
-  expect(made.said).toContain("No known secrets found in the text; pictures and recordings not searched.");
+  // The browser's own page about an address that doesn't open shows all of it, so the recording has the token.
+  expect(made.said).toMatch(/✕ Not safe to send:\n {2}✕ "token" in an address is in “fails on an address with a token”: what is on screen at the fail/);
+  expect(made.said).not.toMatch(/✕ .* is in “(?!fails on an address)/);
   expect(made.said).toContain('Not searched for, because they don\'t look like a sign-in: cookie "theme".');
 });
 
@@ -122,7 +124,7 @@ test("a session in the page's text makes the file unsafe, and the command fails"
   const made: Proven = await prove("leaks", { baseURL: site.origin });
   expect(made.status).toBe(1);
   expect(made.run!.flows[0]!.verdict).toBe("proved");
-  expect(made.said).toMatch(/✕ Not safe to send:\n {2}✕ cookie "sid" is in “a page that prints the session”: the page saved at [\d.]+ s\./);
+  expect(made.said).toMatch(/✕ Not safe to send:\n {2}✕ cookie "sid" is in “a page that prints the session”: the page saved at [\d.]+ s, what is on screen at the check “It says hello”, what is on screen at the snapshot “The page”\./);
   expect(readFileSync(join(made.folder!, "index.html"), "utf8")).toContain("Not safe to send");
   const harmless: Proven = await prove("leaks", { baseURL: site.origin, reporter: `harmless: ['cookie "sid"']` });
   expect(harmless.status).toBe(0);

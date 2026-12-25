@@ -6,7 +6,7 @@ export const style: string = `
 @media(prefers-color-scheme:light){:root{--bg:#fff;--panel:#f4f6f7;--row:#e6eaed;--ink:#181c1f;--mute:#56616a;--line:#cfd6db;--edge:#7d8891;--now:#181c1f;--on-now:#fff;--ok:#0b7a43;--bad:#c02a1d;--stage:#e6eaed}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-html{scroll-padding-top:60px}
+html{scroll-padding-top:60px;overflow-anchor:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
 h1,h2,h3{font-size:22px;line-height:1.25;margin:0;overflow-wrap:anywhere;text-wrap:balance}h3{font-size:18px}h4{font-size:13px;font-weight:500;color:var(--mute);margin:0}
 p{margin:0;overflow-wrap:anywhere}
@@ -30,12 +30,13 @@ pre{margin:0;padding:10px 12px;border-radius:8px;background:var(--panel);font:13
 .icon{min-width:36px;padding:0 8px}
 header{padding:18px max(2vw,14px) 6px}
 header .mute{margin-top:4px}
+p.subject{margin:4px 0 0}.where{overflow-wrap:anywhere}.subject b{color:var(--ink)}.subject a{color:inherit}body:not(.focus) .where .subject{display:none}
 .filenote{padding:0 max(2vw,14px)}.filenote p{padding-top:8px}
 .unsafe{font-weight:600}
 footer{padding:12px max(2vw,14px) 28px}
 .carries{font-size:13px;color:var(--mute)}.carries ul{margin:6px 0 0;padding-inline-start:20px;list-style:disc}.carries .bad{color:var(--bad)}.carries .warn{color:var(--ink)}
 #flows{padding:10px max(2vw,14px)}
-#flows{overflow-anchor:none}.shell{padding-bottom:36px}.shell:not(:has(.proof,.claim)){min-height:80vh}
+.shell{padding-bottom:36px}.shell:not(:has(.proof,.claim)){min-height:80vh}
 body.focus header{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}body.focus header>:not(h1),body.focus .shell:not(.current){display:none}
 body.focus .shell{padding-bottom:12px}
 
@@ -153,6 +154,7 @@ ${reelStyle}
 .compare .row{display:grid;grid-template-columns:repeat(var(--columns),minmax(230px,1fr));gap:10px;align-items:start}
 .compare .steps{grid-template-rows:auto auto auto;row-gap:0}.compare .steps .cell{display:grid;grid-row:span 3;grid-template-rows:subgrid;gap:0;row-gap:5px}.st{align-self:stretch}
 .compare .names{position:sticky;top:0}
+.compare .view-at img{display:block;max-width:100%;max-height:min(46vh,380px);width:auto}
 .cell{display:flex;flex-direction:column;gap:5px;align-items:stretch;font-size:14px}
 .cell .open{font-size:15px;font-weight:600;text-align:start;padding:6px 10px}
 .cell img{display:block;width:100%;border-radius:6px;border:1px solid var(--line);cursor:pointer}

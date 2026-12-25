@@ -1,12 +1,21 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import * as paths from "node:path";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import type { Listed, Pattern } from "../lister.js";
 import { Mistake } from "../mistake.js";
 
 /** Where the proofs are: the folder with the config, and the flows in it. */
 
 const configs: string[] = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((kind) => `proof.config.${kind}`);
 const flowFile = /\.proof\.[cm]?[jt]sx?$/;
+/** Where no config is looked for. */
 const notOurs = /^(node_modules|out|dist|build|test-results|playwright-report|videos|.*\.replaced|\..*)$/;
+
+/** Whether the config in this folder is found without being named, from the folder it is in. */
+export function isFound(inside: string): boolean {
+  const folders: string[] = inside.split("/");
+  return folders.length <= 3 && !folders.some((each) => notOurs.test(each));
+}
 
 function configIn(folder: string): string | undefined {
   return configs.map((name) => join(folder, name)).find((path) => existsSync(path));
@@ -14,7 +23,7 @@ function configIn(folder: string): string | undefined {
 
 function foldersIn(folder: string): string[] {
   try {
-    return readdirSync(folder, { withFileTypes: true }).filter((each) => each.isDirectory() && !notOurs.test(each.name)).map((each) => join(folder, each.name));
+    return readdirSync(folder, { withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(folder, each.name));
   } catch {
     return [];
   }
@@ -25,24 +34,37 @@ function playwrightConfig(folder: string): string | undefined {
   return configs.map((name) => join(folder, name.replace("proof", "playwright"))).find((path) => existsSync(path) && /proof-recipe/.test(readFileSync(path, "utf8")));
 }
 
-/** The config to use from `from`: there, in a folder under it, or in one it is in. */
-export function configFrom(from: string): string {
-  const here: string | undefined = configIn(from);
-  if (here) return here;
-  let level: string[] = [from];
+function configUnder(folder: string, from: string, names: string[]): string | undefined {
+  let level: string[] = [folder];
   for (let deep = 0; deep < 4; deep += 1) {
-    level = level.flatMap(foldersIn);
-    const found: string[] = level.flatMap((folder) => configIn(folder) ?? []);
-    if (found.length > 1) throw new Mistake(`There are ${found.length} proof folders here: ${found.map((each) => dirname(relative(from, each))).join(", ")}. Say which with --config, such as --config ${relative(from, found[0]!)}`);
+    level = level.flatMap(foldersIn).filter((each) => !notOurs.test(basename(each)));
+    const found: string[] = level.flatMap((each) => configIn(each) ?? []);
+    // The flow that was named may be in one of them only.
+    const having: string[] = names.length === 0 ? [] : found.filter((each) => {
+      const home: string = dirname(each);
+      return names.every((name) => called(name.replace(/(:\d+){1,2}$/, ""), flowsIn(home), { cwd: from, home, folders: [home] }).length > 0);
+    });
+    if (having.length === 1) return having[0];
+    if (found.length > 1) throw new Mistake(`There are ${found.length} proof folders here: ${found.map((each) => dirname(relative(from, each))).join(", ")}. Say which with --config, such as --config ${relative(from, having[0] ?? found[0]!)}`);
     if (found[0]) return found[0];
   }
-  for (let up = dirname(from), last = from; up !== last; last = up, up = dirname(up)) {
-    const above: string | undefined = configIn(up);
-    if (above) return above;
+  return undefined;
+}
+
+/** The config to use from `from`, for the flows that were named: there or under it, or else in or under a folder it is in, up to the repo's. */
+export function configFrom(from: string, names: string[] = []): string {
+  let looksUnder = true;
+  for (let folder = from, last = "", inRepo = isInRepo(from); folder !== last; last = folder, folder = dirname(folder)) {
+    const found: string | undefined = configIn(folder) ?? (looksUnder ? configUnder(folder, from, names) : undefined) ?? playwrightConfig(folder);
+    if (found) return found;
+    inRepo &&= !existsSync(join(folder, ".git"));
+    looksUnder = inRepo;
   }
-  const own: string | undefined = playwrightConfig(from);
-  if (own) return own;
   throw new Mistake("There is no proof.config.ts here. Make a proof folder first: npx proof-recipe init");
+}
+
+function isInRepo(folder: string): boolean {
+  return existsSync(join(folder, ".git")) || (dirname(folder) !== folder && isInRepo(dirname(folder)));
 }
 
 export function configAt(path: string, from: string): string {
@@ -54,20 +76,46 @@ export function configAt(path: string, from: string): string {
   return inside;
 }
 
-/** Every flow under a folder. */
-function flowsIn(home: string): string[] {
+/** Every flow under a folder, wherever Playwright looks for one. */
+function flowsIn(folder: string): string[] {
   try {
-    return [...readdirSync(home, { withFileTypes: true }).filter((each) => each.isFile() && flowFile.test(each.name)).map((each) => join(home, each.name)), ...foldersIn(home).flatMap(flowsIn)];
+    const here: string[] = readdirSync(folder, { withFileTypes: true }).filter((each) => each.isFile() && flowFile.test(each.name)).map((each) => join(folder, each.name));
+    return [...here, ...foldersIn(folder).filter((each) => basename(each) !== "node_modules").flatMap(flowsIn)];
   } catch {
     return [];
   }
 }
 
-/** The flows a config runs: those in the folders it names, or all beside it when it names none. */
-export function flowsOf(config: string): string[] {
-  const home: string = dirname(config);
-  const named: string[] = [...readFileSync(config, "utf8").matchAll(/testDir:\s*["'`]([^"'`$]+)["'`]/g)].map(([, folder]) => resolve(home, folder!)).filter((folder) => existsSync(folder));
-  return [...new Set((named.length > 0 ? named : [home]).flatMap(flowsIn))].sort();
+function fits(file: string, pattern: Pattern): boolean {
+  if (typeof pattern !== "string") return new RegExp(pattern.source, pattern.flags.replace("g", "")).test(file);
+  // As Playwright does it: a folder may start with a dot, and capitals are as good as small letters.
+  const plain = (text: string): string => text.split(sep).join("/").replace(/(^|\/)\.(?=[^./])/g, "$1_").toLowerCase();
+  const path: string = plain(file);
+  // The first versions of Node 22 don't have it. Playwright decides in the end.
+  const { matchesGlob } = paths as { matchesGlob?: (path: string, pattern: string) => boolean };
+  return matchesGlob === undefined || matchesGlob(path, plain(pattern)) || matchesGlob(path, `**/${plain(pattern)}`);
+}
+
+export interface Flow {
+  /** The file, in full. */
+  file: string;
+  projects: string[];
+}
+
+/** Flows in the projects' folders that the config leaves out. */
+export function leftOut({ projects }: Listed): string[] {
+  return [...new Set(projects.flatMap(({ folder }) => flowsIn(folder)))];
+}
+
+/** The flows a config runs, and in which of its projects. */
+export function flowsOf({ projects }: Listed): Flow[] {
+  const all = new Map<string, string[]>();
+  for (const { name, folder, matches, ignores } of projects) {
+    for (const file of flowsIn(folder)) {
+      if (matches.some((each) => fits(file, each)) && !ignores.some((each) => fits(file, each))) all.set(file, [...(all.get(file) ?? []), name]);
+    }
+  }
+  return [...all].map(([file, names]) => ({ file, projects: names })).sort((a, b) => (a.file < b.file ? -1 : 1));
 }
 
 /** A flow's name is its file's. When two have the same one, as much of the folders as tells them apart comes before it. */
@@ -81,8 +129,23 @@ export function nameOfFlow(file: string, all: string[]): string {
   return basename(file).replace(flowFile, "");
 }
 
-/** Whether what was typed names this file: its name, with folders before it or not, with its ending or not. */
-export function isCalled(file: string, asked: string): boolean {
-  const name: string = asked.replaceAll("\\", "/").replace(/^\.\//, "").replace(flowFile, "");
-  return `/${file.split(sep).join("/").replace(flowFile, "")}`.endsWith(`/${name}`);
+export interface Homes {
+  cwd: string;
+  /** The config's folder. */
+  home: string;
+  /** Those of its projects. */
+  folders: string[];
+}
+
+/** The files that what was typed names: a path from here, a path from the flows' folder, or the end of one. */
+export function called(asked: string, all: string[], { cwd, home, folders }: Homes): string[] {
+  const bare = (path: string): string => path.split(sep).join("/").replace(flowFile, "");
+  const name: string = bare(asked.replaceAll("\\", "/"));
+  // What two projects both have is not chosen for whoever asks.
+  for (const from of [[cwd], [home], folders]) {
+    const exact: string[] = all.filter((file) => from.some((folder) => bare(file) === bare(resolve(folder, name))));
+    if (exact.length > 0) return exact;
+  }
+  const end = `/${name.replace(/^\.\//, "")}`;
+  return all.filter((file) => bare(file).endsWith(end));
 }

@@ -38,7 +38,13 @@ export interface Given {
 const withValue = ["--global-timeout", "--grep", "-g", "--grep-invert", "-G", "--max-failures", "--output", "--repeat-each", "--reporter", "--retries", "--shard", "--test-list", "--test-list-invert", "--timeout", "--trace", "--tsconfig", "--workers", "-j", "--project"];
 const alone = ["--debug", "--fail-on-flaky-tests", "--forbid-only", "--fully-parallel", "--headed", "--ignore-snapshots", "--last-failed", "--list", "--no-deps", "--only-changed", "--pass-with-no-tests", "--quiet", "--ui", "--update-snapshots", "-u", "-x"];
 
-/** Reads what was typed after a command's name. With `playwright`, Playwright's own options may be among it. */
+/** The words after `--`, which go to Playwright as they are, but with `--reporter` and its value in one. */
+function joined(words: string[]): string[] {
+  const at: number = words.indexOf("--reporter");
+  return at < 0 || at === words.length - 1 ? words : [...words.slice(0, at), `--reporter=${words[at + 1]!}`, ...words.slice(at + 2)];
+}
+
+/** Reads what was typed after a command's name. Of an option given twice, the last counts. With `playwright`, Playwright's own options may be among it. */
 export function readArgs(typed: string[], { name: command, flags }: Command, playwright = false): Given {
   const given: Given = { names: [], flags: new Map(), passed: [] };
   // `pnpm run prove -- x` hands the two dashes on.
@@ -46,7 +52,7 @@ export function readArgs(typed: string[], { name: command, flags }: Command, pla
   while (args.length > 0) {
     const arg: string = args.shift()!;
     if (arg === "--") {
-      if (playwright) given.passed.push(...args.splice(0));
+      if (playwright) given.passed.push(...joined(args.splice(0)));
       else given.names.push(...args.splice(0));
       break;
     }
@@ -54,20 +60,22 @@ export function readArgs(typed: string[], { name: command, flags }: Command, pla
       given.names.push(arg);
       continue;
     }
-    const [, option = arg, inside] = /^(--?[^=]+)(?:=([^]*))?$/.exec(arg) ?? [];
+    // -j4 is -j 4.
+    const [, option = arg, inside] = /^(-[a-zA-Z])([^=][^]*)$/.exec(arg) ?? /^(--?[^=]+)(?:=([^]*))?$/.exec(arg) ?? [];
     const flag: Flag | undefined = flags.find((each) => option === `--${each.name}` || (each.short !== undefined && option === `-${each.short}`));
     const valueOf = (takes: string): string => {
       const value: string | undefined = inside ?? args.shift();
-      if (value === undefined || (inside === undefined && value.startsWith("--"))) throw new Mistake(`${option} needs a value: ${option} ${takes}`);
+      if (value === undefined || value.trim() === "" || (inside === undefined && value.startsWith("--"))) throw new Mistake(`${option} needs a value: ${option} ${takes}`);
       return value;
     };
     if (flag) {
       const already: string[] = given.flags.get(flag.name) ?? [];
       if (flag.takes === undefined && inside !== undefined) throw new Mistake(`${option} takes no value.`);
-      if (flag.takes !== undefined && already.length > 0 && !flag.many) throw new Mistake(`${option} is given twice.`);
       given.flags.set(flag.name, [...already, flag.takes === undefined ? "" : valueOf(flag.takes)]);
     } else if (playwright && withValue.includes(option)) given.passed.push(option.startsWith("--") ? `${option}=${valueOf("<value>")}` : option, ...(option.startsWith("--") ? [] : [valueOf("<value>")]));
-    else if (playwright && alone.includes(option)) given.passed.push(arg);
+    // The word after it is what to compare with, as Playwright reads it.
+    else if (playwright && arg === "--only-changed" && args[0] !== undefined && !args[0].startsWith("-")) given.passed.push(`${arg}=${args.shift()!}`);
+    else if (playwright && alone.includes(option)) given.passed.push(/^(-u|--update-snapshots)$/.test(arg) && /^(all|changed|missing|none)$/.test(args[0] ?? "") ? `--update-snapshots=${args.shift()!}` : arg);
     else {
       const known: string[] = [...flags.filter((each) => !each.old).map((each) => `--${each.name}`), ...(playwright ? [...withValue, ...alone] : [])];
       throw new Mistake(`${command} has no option ${option}.${didYouMean(option, known)} See: proof-recipe ${command} --help`);

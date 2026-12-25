@@ -13,7 +13,7 @@ export function runFolderName(startedAt: Date, against: string): string {
 }
 
 export function flowName(specFile: string): string {
-  return basename(specFile).replace(/\.proof\.ts$/, "");
+  return basename(specFile).replace(/\.proof\.[cm]?[jt]sx?$/, "");
 }
 
 export interface Ending extends Omit<Ended, "events"> {
@@ -28,6 +28,8 @@ export interface Ending extends Omit<Ended, "events"> {
   error?: string;
   /** Why it was skipped or never started. */
   reason?: string;
+  /** What it is known to fail for, in the test's own words. */
+  known?: string;
   /** Which try this is, counted from 1. */
   tries?: number;
   /** It was tried again after this. */
@@ -46,6 +48,15 @@ function saysMore(full: string, sentence: string): boolean {
   return !words(sentence).includes(words(full));
 }
 
+/** Whether the app itself went away meanwhile, so that whatever failed failed for that. */
+function isGone({ problems = [], visits = [] }: ProofRecord): boolean {
+  const hosts = new Set(visits.flatMap(({ url }) => (/^https?:/.test(url) && URL.canParse(url) ? [new URL(url).host] : [])));
+  return problems.some(({ kind, text }) => {
+    const [, address] = /^\w+ (\S+): ERR_CONNECTION_(?:REFUSED|RESET|CLOSED)$/.exec(text) ?? [];
+    return kind === "failed request" && address !== undefined && (address.startsWith("/") || hosts.has(address.split("/")[0]!));
+  });
+}
+
 /** One plain sentence about why a proof is not proved, and the whole error behind it. */
 function reasonOf(ending: Ending, verdict: Verdict): Pick<ProvenFlow, "error" | "errorFull"> {
   const failed: ProofEvent | undefined = withoutRetries(ending.record.events).find((event) => event.kind === "fail");
@@ -60,7 +71,10 @@ function reasonOf(ending: Ending, verdict: Verdict): Pick<ProvenFlow, "error" | 
     return { error: why.sentence, ...(saysMore(why.full, why.sentence) && { errorFull: why.full }) };
   }
   const sentence: string = failed.why?.sentence ?? failed.text;
-  const said: string = failed.outside ? sentence : failed.why ? `“${failed.text}” did not hold. ${sentence}` : sentence;
+  const old: string = (ending.record.oldSignIns ?? []).map(({ actor, minutes }) => ` ${actor} came in with a sign-in kept from ${minutes < 1 ? "just before" : `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`}: if the app has forgotten it, running again helps, because the next run makes a new one.`).join("");
+  const gone: string = isGone(ending.record) ? "The app stopped answering while this ran. " : "";
+  const said: string = `${gone}${failed.outside ? sentence : failed.why ? `“${failed.text}” did not hold. ${sentence}` : sentence}${old}`;
+  if (verdict === "known" && ending.known !== undefined) return { error: `${ending.known} ${said}`, ...(failed.why && { errorFull: failed.why.full }) };
   return {
     error: verdict === "failed" && ending.expected === "failed" ? `It is marked as a known failure, but it broke outside a check. ${said}` : said,
     ...(failed.why && saysMore(failed.why.full, said) && { errorFull: failed.why.full }),

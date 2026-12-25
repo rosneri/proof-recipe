@@ -3,6 +3,45 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 3.0.0
+
+Easy to install and use: three commands from nothing to a proof of your own app.
+
+**What can change for you**
+
+- The command says how a run ended: `0` proved, `1` a proof failed, `2` something is typed or set wrong, `3` a secret was
+  found, `4` no browser, `5` the app doesn't answer. Before, everything that was not `0` was `1`.
+- What is misspelt is refused, with what was probably meant: a flow, an option, a setting, a `PROOF_` variable, a field of
+  a variation. Some of these were passed over in silence.
+- Runs and kept sign-ins are in `out/` and `.auth/` beside the config, and not in the folder the command was called from.
+- A trail module that can't be loaded stops the run. It gave a warning, and a lane that was empty.
+- In `variations()`, the fields `skip`, `fail`, `fixme`, `slow`, `only`, `tag`, `annotation` and `use` now act on that
+  variation's test. An entry that had one of these as data of its own needs another name for it.
+- Without `--project`, a flow is recorded in every project it is in, and `prove` alone records every flow.
+- A player that shows one of the run's own secrets on screen at a step or a check is "Not safe to send". Before, only
+  texts and saved pages were searched.
+- Flows are recorded at full speed, but for a tenth of a second at each check. `PROOF_MIN_HOLD=500` brings the old pause after each check back.
+- `summary.md` says what the player carries, and first of all when it is not safe to send.
+- One rule for a deployment's address: `PROOF_<NAME>_URL` is the one of `--against <name>`, and of `PROOF_AGAINST`.
+
+**New**
+
+- `proof-recipe init` sets proofs up in a repo, and `proof-recipe prove`, `update`, `export` and `search` run from it. No
+  clone of this repo is needed. Each has `--help`.
+- `--title` and `--link` say at the top what the proofs are about, such as a pull request.
+- One claim at two screen sizes: `use: { ...devices["iPhone 15"] }` in a variation.
+- `run.json` has a `format` number, and [a page](docs/run-format.md) that describes it.
+- A short README, [one reference page](docs/reference.md), and instructions and a skill for a coding agent. They come with
+  the package.
+
+**Fixed**
+
+- A run without a browser, without the app, or with a flow that doesn't load says what to do, and leaves no half player.
+- The types of flows in a CommonJS repo.
+- A proof that failed on a kept sign-in says how old that was, and the next run signs in anew.
+- A test with a `baseURL` of its own is stamped with that address and its version.
+- A long page of proofs keeps its place while it is still being built.
+
 ## 2.0.0
 
 Clear to watch: someone who has never seen the tool understands a proof in two minutes.

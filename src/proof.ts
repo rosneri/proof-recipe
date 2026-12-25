@@ -7,17 +7,21 @@ import {
   type PlaywrightTestOptions,
   type PlaywrightWorkerArgs,
   type PlaywrightWorkerOptions,
+  type TestDetails,
+  type TestDetailsAnnotation,
   type TestInfo,
 } from "@playwright/test";
 import { dirname, join } from "node:path";
+import { calledAt, callerOf } from "./at-caller.js";
 import { drawing } from "./drawn.js";
 import { hasTrail, narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
 import { namesSecret } from "./address.js";
 import { fromEnvironment } from "./hidden.js";
 import { Masks, type Mask } from "./masking.js";
-import { descriptionOf, paramsOf, secretsOf, titleFieldOf } from "./scenarios.js";
+import { choicesOf, descriptionOf, misspeltField, paramsOf, secretsOf, titleFieldOf, titleOf } from "./scenarios.js";
 import { almost, checkSettings } from "./settings.js";
 import { SignedIn, type SignIn } from "./sign-in.js";
+import { variationMark, variationSays, variationTitle } from "./tests.js";
 import type { Scenario } from "./types.js";
 
 export { expect } from "./expect.js";
@@ -160,9 +164,10 @@ function sessionOf(
     secrets: [...secretsOf(options.scenario?.value), ...fromEnvironment(namesSecret)],
     safeParams: options.safeParams,
     people: Object.keys(options.signedIn),
+    ...(baseURL !== undefined && baseURL !== testInfo.project.use.baseURL && { address: baseURL }),
   });
   const home: string = testInfo.config.configFile ? dirname(testInfo.config.configFile) : process.cwd();
-  const signIns = new SignedIn(browser, { baseURL, folder: join(home, ".auth") }, options.signedIn, told.guard, told.passwordsIn);
+  const signIns = new SignedIn(browser, { baseURL, folder: join(home, ".auth") }, options.signedIn, told.guard, told.passwordsIn, told.signInFailed);
   told.hear(browser);
   let asked = false;
   let shown: string | undefined = options.shown;
@@ -222,6 +227,7 @@ function sessionOf(
       return told.drop();
     }
     const failure: Error | undefined = await told.settle();
+    if ((failure || testInfo.errors.length > 0) && testInfo.expectedStatus === "passed") for (const { name, minutes } of signIns.forget()) told.signInWasOld(name, minutes);
     await told.hold();
     const all: PromiseSettledResult<Opened>[] = await Promise.allSettled(opened.values());
     for (const each of all) if (each.status === "fulfilled") await each.value.context.close().catch(() => undefined);
@@ -257,7 +263,11 @@ function theLongWay(value: unknown): unknown {
 function withLists<T extends { use: (options: never) => void; extend: (...more: never[]) => unknown }>(original: T): T {
   const { use, extend } = original;
   const written = (options: unknown): never => (typeof options !== "object" || options === null ? options : Object.fromEntries(Object.entries(options).map(([name, value]) => [name, name === "mask" || name === "htmlMask" ? theLongWay(value) : value]))) as never;
-  original.use = (options) => use(written(options));
+  original.use = (options) => {
+    // A mask with its name misspelt would hide nothing, and nobody would hear of it.
+    if (typeof options === "object" && options !== null) checkSettings(Object.fromEntries(Object.entries(options).filter(([, value]) => !Array.isArray(value) && typeof value !== "function")), Object.keys(options));
+    use(written(options));
+  };
   original.extend = (...more) => withLists(extend(...more.map(written)) as T);
   return original;
 }
@@ -338,33 +348,65 @@ export type VariationArgs<V> = Omit<
 > &
   ProofOptions & { proof: Proof; actors: Actors; variant: V };
 
-/**
- * One claim, several variations of it: one test per entry of `table`, each with its own video,
- * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
- *
- *     variations("a member pays for the Pro plan", {
- *       card: { description: "The member pays with a Visa test card. The plan turns to Pro.", method: "card" },
- *       paypal: { title: "Pay With PayPal", description: "…", method: "paypal" },
- *     }, async ({ actors, proof, variant }) => { … }, { description: "A member upgrades from Free to Pro." });
- *
- * Each entry's key is shown as a Title Case heading ("paypal" → "Paypal"), or its `title`. Its
- * `description` is plain-language text for the overview card; the options' `description` says what
- * the whole claim is.
- */
-export function variations<V>(
-  claim: string,
-  table: Record<string, V>,
-  body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void,
-  options: { description?: string } = {},
-): void {
+/** The same choices a test of Playwright's takes. In an entry of a table they are for that variation alone. */
+export interface VariationOptions {
+  /** Settings, as `test.use` takes them: `{ viewport: { width: 390, height: 844 } }`, or one of Playwright's `devices`. */
+  use?: Record<string, unknown>;
+  tag?: string | string[];
+  annotation?: TestDetailsAnnotation | TestDetailsAnnotation[];
+  /** Leave it out, and maybe why. */
+  skip?: boolean | string;
+  /** Leave it out because it is broken, and maybe how. */
+  fixme?: boolean | string;
+  /** It is known to fail, and maybe why. */
+  fail?: boolean | string;
+  /** Give it three times as long. */
+  slow?: boolean | string;
+  /** Run nothing else. */
+  only?: boolean;
+}
+
+export interface ClaimOptions extends VariationOptions {
+  /** What the whole claim is, in plain sentences. */
+  description?: string;
+}
+
+function marked({ use, skip, fixme, fail, slow }: VariationOptions): void {
+  if (use) {
+    // A device names the browser it is of, and that can't change within a file. Its screen and touch can.
+    const { defaultBrowserType: _, ...settings } = use as Record<string, unknown> & { viewport?: unknown };
+    checkSettings(settings);
+    // The config's recording has the shape of the config's window.
+    test.use({ ...(settings.viewport && !("recordingSize" in settings) ? { recordingSize: settings.viewport } : {}), ...settings } as never);
+  }
+  for (const [mark, why] of [["skip", skip], ["fixme", fixme], ["fail", fail], ["slow", slow]] as const) {
+    if (why) test[mark](true, typeof why === "string" ? why : undefined as never);
+  }
+}
+
+function claimed<V>(place: ReturnType<typeof callerOf>, only: boolean, claim: string, table: Record<string, V>, body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void, options: ClaimOptions): void {
   const entries: [string, V][] = Object.entries(table);
   if (entries.length === 0) throw new Error(`variations("${claim}") needs at least one entry.`);
-  test.describe(claim, () => {
+  const wrong: [string, string] | undefined = misspeltField(options);
+  if (wrong) throw new Error(`The options of variations("${claim}") have ${wrong[0]}. Did you mean ${wrong[1]}?`);
+  const headings = new Map<string, string>();
+  for (const [name, value] of entries) {
+    const heading: string = titleFieldOf(value) ?? titleOf(name);
+    const twin: string | undefined = headings.get(heading);
+    if (twin !== undefined) throw new Error(`Two entries of variations("${claim}") are both called "${heading}": ${twin} and ${name}. Give one another title.`);
+    headings.set(heading, name);
+    const slip: [string, string] | undefined = misspeltField(value);
+    if (slip) throw new Error(`The entry "${name}" of variations("${claim}") has the field ${slip[0]}. Did you mean ${slip[1]}? Data of your own needs a name that is less like it.`);
+  }
+  calledAt(place, (only || options.only ? test.describe.only : test.describe) as typeof test.describe.only)(claim, { ...(options.tag !== undefined && { tag: options.tag }), ...(options.annotation && { annotation: options.annotation }) } as TestDetails, () => {
+    marked(options);
     for (const [name, value] of entries) {
       test.describe(() => {
         const description: string | undefined = descriptionOf(value);
         const title: string | undefined = titleFieldOf(value);
         const params: Record<string, string> | undefined = paramsOf(value);
+        const own: VariationOptions = choicesOf(value);
+        marked(own);
         test.use({
           scenario: {
             group: claim,
@@ -376,8 +418,46 @@ export function variations<V>(
             value,
           },
         });
-        test(name, body as never);
+        const annotation: TestDetailsAnnotation[] = [
+          { type: variationMark, description: claim },
+          // One that is skipped never says these itself.
+          ...(title ? [{ type: variationTitle, description: title }] : []),
+          ...(description ? [{ type: variationSays, description }] : []),
+          ...[own.annotation ?? []].flat(),
+        ];
+        calledAt(place, (own.only ? test.only : test) as typeof test.only)(name, { ...(own.tag !== undefined && { tag: own.tag }), annotation } as TestDetails, body as never);
       });
     }
   });
 }
+
+/**
+ * One claim, several variations of it: one test per entry of `table`, each with its own video,
+ * grouped under `claim` in the player and summary. The body gets the entry as `variant`.
+ *
+ *     variations("a member pays for the Pro plan", {
+ *       card: { description: "The member pays with a Visa test card. The plan turns to Pro.", method: "card" },
+ *       paypal: { title: "Pay With PayPal", description: "…", method: "paypal" },
+ *       phone: { description: "The same on a phone.", method: "card", use: devices["Pixel 7"] },
+ *     }, async ({ actors, proof, variant }) => { … }, { description: "A member upgrades from Free to Pro." });
+ *
+ * Each entry's key is shown as a Title Case heading ("paypal" → "Paypal"), or its `title`. Its
+ * `description` is plain-language text for the overview card; the options' `description` says what
+ * the whole claim is. An entry, and the options, can also have what a test of Playwright's takes:
+ * see `VariationOptions`. `variations.only` and `variations.skip` work as Playwright's do.
+ */
+export function variations<V>(
+  claim: string,
+  table: Record<string, V>,
+  body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void,
+  options: ClaimOptions = {},
+): void {
+  claimed(callerOf(variations), false, claim, table, body, options);
+}
+
+variations.only = function only<V>(claim: string, table: Record<string, V>, body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void, options: ClaimOptions = {}): void {
+  claimed(callerOf(only), true, claim, table, body, options);
+};
+variations.skip = function skip<V>(claim: string, table: Record<string, V>, body: (args: VariationArgs<V>, testInfo: TestInfo) => Promise<void> | void, options: ClaimOptions = {}): void {
+  claimed(callerOf(skip), false, claim, table, body, { ...options, skip: options.skip || true });
+};

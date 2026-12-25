@@ -7,7 +7,8 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "proof-recipe": ["./src/index.ts"], "proof-recipe/*": ["./src/*.ts"] }
   },
   "include": ["*.ts", "src", "scripts", "flows", "examples", "tests"]
 }
