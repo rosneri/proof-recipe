@@ -1,6 +1,6 @@
 # 7 proved, 1 skipped, 1 failed as expected
 
-Against local (http://127.0.0.1:4178), commit ff4ce33 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T09:00:16.010Z.
+Against local (http://127.0.0.1:4178), commit b576166 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T09:18:03.472Z.
 
 <!-- Notes above this line are kept when the player is updated. -->
 
@@ -261,7 +261,7 @@ sequenceDiagram
   p0->>p1: profile.read
   p0->>p1: opens /account via /welcome
   Note right of p0: ✓ The profile shows
-  Note over p0,p1: 2 · Change the name and tap Save (0:05)
+  Note over p0,p1: 2 · Change the name and tap Save (0:04)
   p0->>p1: profile.update · write
   Note right of p0: ✓ It was saved
 ```

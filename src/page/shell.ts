@@ -187,7 +187,10 @@ function moved() {
   if (presenting()) spotlight();
   const item = items[at];
   if (!item) return;
-  place.textContent = at + 1 + " of " + items.length;
+  // Counted as the headline counts: a claim's variations are proofs of their own.
+  const before = items.slice(0, at).reduce((sum, each) => sum + entriesOf(each).length, 0);
+  const own = entriesOf(item).length;
+  place.textContent = before + 1 + (own > 1 ? "–" + (before + own) : "") + " of " + items.reduce((sum, each) => sum + entriesOf(each).length, 0);
   goBack.disabled = at === 0;
   goOn.disabled = at === items.length - 1;
   if (!focus) return;

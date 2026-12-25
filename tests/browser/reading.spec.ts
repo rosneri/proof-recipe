@@ -90,17 +90,17 @@ test("on one page, the place someone reads keeps still and Next goes on from the
   const count: number = await page.locator(".shell").count();
   // Straight down into proofs that are not built yet.
   await page.evaluate(() => { const shell = document.querySelectorAll(".shell")[9]!; scrollTo(0, shell.getBoundingClientRect().top + scrollY - 80); });
-  await expect(page.locator(".place")).toHaveText(`10 of ${count}`);
+  await expect(page.locator(".place")).toHaveText("12 of 20");
   const top = () => page.evaluate(() => document.querySelectorAll(".shell")[9]!.getBoundingClientRect().top);
   await page.waitForFunction(() => [...document.querySelectorAll(".shell")].every((shell) => shell.querySelector(".player")));
   await page.waitForTimeout(500);
   expect(Math.abs((await top()) - 80)).toBeLessThan(3);
   await page.getByRole("button", { name: "Next proof" }).click();
-  await expect(page.locator(".place")).toHaveText(`11 of ${count}`);
+  await expect(page.locator(".place")).toHaveText("13 of 20");
   await expect(page.locator(".shell").nth(10).locator("h2").first()).toBeInViewport();
   // The last ones can't come to the top, and are gone through all the same.
   for (let at = 12; at <= count; at += 1) await page.getByRole("button", { name: "Next proof" }).click();
-  await expect(page.locator(".place")).toHaveText(`${count} of ${count}`);
+  await expect(page.locator(".place")).toHaveText("20 of 20");
 });
 
 test("the keys work after the mouse did something", async ({ page }) => {
