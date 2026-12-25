@@ -1,8 +1,12 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
-import { existsSync, readFileSync } from "node:fs";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { exportPageOf } from "../../src/export";
+import { cardSeconds, exportFlow, exportPageOf, exportRun, exportWithin, framesOf, recordingsOf, type Shown } from "../../src/export";
+import { runIn } from "../../src/update";
+import { clockOf } from "../../src/clock";
 import type { ProvenFlow } from "../../src/types";
 import { prove, type Proven } from "./prove";
 import { html, startSite, type Site } from "./site";
@@ -131,4 +135,114 @@ test("a check on a page that a hook opened says that it was not filmed", () => {
   const [check] = of("its page is not filmed").events;
   expect(check).toMatchObject({ kind: "check", notFilmed: true });
   expect(check!.valuesOnly).toBeUndefined();
+});
+
+/** How far two pictures are apart, from 0 to 255, in the part of them where it is most. Made small first, so that how an edge is drawn says little. */
+async function apart(page: Page, one: Buffer, other: Buffer): Promise<number> {
+  return page.evaluate(async (pictures) => {
+    const [a, b] = await Promise.all(
+      pictures.map(async (each) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${each}`)).blob());
+        const context = new OffscreenCanvas(160, 90).getContext("2d")!;
+        context.imageSmoothingQuality = "high";
+        context.drawImage(image, 0, 0, 160, 90);
+        return context.getImageData(0, 0, 160, 90).data;
+      }),
+    );
+    return a!.reduce((most, value, index) => Math.max(most, Math.abs(value - b![index]!)), 0);
+  }, [one.toString("base64"), other.toString("base64")]);
+}
+
+test("the video is an MP4 that shows what the export page shows, from the card to the end", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const flow = of("each check shows its own page");
+  const films = recordingsOf(proven.folder!, flow);
+  const size = { width: 1280, height: 720 };
+  const made = await exportFlow(browser, flow, films, { ...size, where: "here" });
+  expect([made.kind, made.why]).toEqual(["mp4", undefined]);
+  expect(Buffer.from(made.video.subarray(4, 8)).toString()).toBe("ftyp");
+
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 720 / 1080 });
+  await context.route("http://localhost/**", (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname);
+    if (path === "/video") return route.fulfill({ body: Buffer.from(made.video), contentType: "video/mp4" });
+    if (path === "/watch") return route.fulfill({ body: "<body style='margin:0;background:#000'><video muted style='display:block;width:100vw;height:100vh'></video>", contentType: "text/html" });
+    if (path.startsWith("/film/")) return route.fulfill({ body: Buffer.from(films.get(path.slice(6))!) });
+    return route.fulfill({ body: exportPageOf(flow, { where: "here" }), contentType: "text/html" });
+  });
+  const shown = await context.newPage();
+  await shown.goto("http://localhost/export");
+  const length = await shown.evaluate(() => window.ready);
+  const watched = await context.newPage();
+  await watched.goto("http://localhost/watch");
+  const about = await watched.evaluate(async () => {
+    const video = document.querySelector("video")!;
+    video.src = URL.createObjectURL(await (await fetch("/video")).blob());
+    await new Promise((done, fail) => ((video.oncanplaythrough = done), (video.onerror = () => fail(new Error(video.error?.message)))));
+    return { width: video.videoWidth, height: video.videoHeight, length: video.duration };
+  });
+  const times: Shown[] = [...Array.from({ length: Math.round(cardSeconds(flow) * 25) }, () => ({ film: 0, seen: 0, card: true as const })), ...framesOf(flow, length, 25)];
+  expect(about).toEqual({ ...size, length: expect.closeTo(times.length / 25, 1) });
+
+  // In the middle of what each check says, and on the card.
+  const looked = [10, ...flow.events.flatMap((event, index) => (event.kind === "check" ? [times.findIndex((time) => !time.card && time.seen >= clockOf(flow).moments[index]! + 0.6)] : []))];
+  for (const index of looked) {
+    const { film, seen, card } = times[index]!;
+    await shown.evaluate((at) => window.show(at.film, at.seen, at.card), { film, seen, card });
+    await watched.evaluate((at) => new Promise((done) => {
+      const video = document.querySelector("video")!;
+      video.onseeked = () => requestAnimationFrame(() => requestAnimationFrame(done));
+      video.currentTime = at;
+    }), (index + 0.5) / 25);
+    expect.soft(await apart(watched, await shown.screenshot(), await watched.screenshot()), `at ${(index / 25).toFixed(1)} s`).toBeLessThan(30);
+  }
+  await context.close();
+});
+
+test("a video can be cut to its checks, and kept under a size", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const flow = of("each check shows its own page");
+  const films = recordingsOf(proven.folder!, flow);
+  const whole = await exportFlow(browser, flow, films, { width: 640, height: 360 });
+  const large = await exportFlow(browser, flow, films);
+  const most = Math.round(large.video.length * 0.6);
+  const fits = await exportWithin(browser, flow, films, most);
+  expect(fits.video.length).toBeLessThan(most);
+  expect(fits.length).toBe(large.length);
+  // The same proof with only its first check: what comes after that goes.
+  const cut = await exportFlow(browser, { ...flow, events: flow.events.slice(0, flow.events.findIndex((event) => event.kind === "check") + 1) }, films, { width: 640, height: 360, cut: true });
+  expect(cut.length).toBeLessThan(whole.length - 2);
+  expect(cut.video.length).toBeLessThan(whole.video.length);
+});
+
+test("a player someone sent, under any name, makes videos beside it", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const folder = mkdtempSync(join(tmpdir(), "proof-sent-"));
+  const sent = join(folder, "From Dana.html");
+  copyFileSync(join(proven.folder!, "index.html"), sent);
+  const said: string[] = [];
+  // As in a browser that can't make H.264, so that the reason is told.
+  const without = { newContext: async (options: object) => {
+    const context = await browser.newContext(options);
+    await context.addInitScript("const can = VideoEncoder.isConfigSupported.bind(VideoEncoder); VideoEncoder.isConfigSupported = async (config) => (config.codec.startsWith('avc') ? { supported: false } : can(config));");
+    return context;
+  } } as unknown as Browser;
+  const name = "each check shows its own page";
+  const [webm] = await exportRun(without, sent, runIn(sent), { only: name, width: 640, height: 360, log: (line) => said.push(line) });
+  expect(webm).toMatch(/^From Dana-videos\/.*\.webm$/);
+  expect(said.join("\n")).toContain("It is a WebM, because the browser that made it can't write MP4. Safari and QuickTime may not play it.");
+  await exportRun(browser, sent, runIn(sent), { only: name, width: 640, height: 360 });
+  expect(readdirSync(join(folder, "From Dana-videos"))).toEqual([webm!.replace("From Dana-videos/", "").replace(".webm", ".mp4")]);
+});
+
+test("one command makes the clip, a picture and the summary for a pull request", () => {
+  test.setTimeout(90_000);
+  const said = execFileSync("npx", ["tsx", "src/cli.ts", "pr", proven.folder!, "--flow", "each check shows its own page"], { encoding: "utf8" });
+  const folder = join(proven.folder!, "pull-request");
+  const [clip, picture, ...others] = readdirSync(folder).filter((name) => /\.(mp4|png)$/.test(name));
+  expect(others).toEqual([]);
+  expect(said).toContain(`Clip: ${clip}, `);
+  expect(readFileSync(join(folder, "comment.md"), "utf8")).toContain(`\n\n![](./${clip})\n\n- ✓ Ada sees it saved\n`);
+  expect(readFileSync(join(folder, picture!)).subarray(1, 4).toString()).toBe("PNG");
+  expect(readFileSync(join(folder, clip!)).length).toBeLessThan(10_000_000);
 });

@@ -10,6 +10,7 @@ Everything `proof-recipe` has, on one page. The [README](../README.md) is the wa
 - [Watching a proof](#watching-a-proof): keys, links, settings
 - [Updating a player](#updating-a-player)
 - [A proof as a video](#a-proof-as-a-video)
+- [On a pull request](#on-a-pull-request)
 - [The page as HTML](#the-page-as-html)
 - [The server lane](#the-server-lane)
 - [Diagrams](#diagrams)
@@ -69,16 +70,37 @@ Puts the proofs of a run into a player you have, or takes proofs out of it. The 
 
 ### `proof-recipe export [<player>] [options]`
 
-Makes a video of each proof of a player, with its story drawn on. Without a player, it takes the newest run.
+Makes a video (MP4) of each proof of a player, with its story drawn on. Without a player, it takes the newest run.
 
 | Option | What it does | Or the variable |
 | --- | --- | --- |
 | `--flow <name>` | Only this proof: its title, its flow, its variation, or a part of one |  |
 | `--failed` | Only the proofs that are not proved |  |
+| `--cut` | Only the seconds around each check, for a place that takes small files |  |
+| `--max <MB>` | The most megabytes a video may take, such as 10 for GitHub: one that takes more is made less sharp |  |
 | `--size <width>x<height>` | The size of the video; 1920x1080 when left out |  |
 | `--fps <number>` | Pictures a second, 1 to 60; 25 when left out |  |
 | `--no-panel` | Leave the steps at the side out |  |
 | `--no-hold` | Don't stand still at checks and clicks |  |
+
+### `proof-recipe pr [<player>] [options]`
+
+Makes what a pull request needs: a clip of the proofs and a short summary. Nothing is sent. Without a player, it takes the newest run.
+
+| Option | What it does | Or the variable |
+| --- | --- | --- |
+| `--flow <name>` | Only this proof: its title, its flow, its variation, or a part of one; can be given again |  |
+| `--player-at <address>` | Where the full player can be opened, when you have put it somewhere |  |
+| `--clips <number>` | How many proofs get a clip, those that failed first; 3 when left out |  |
+| `--although-unsafe <why>` | Go on with a player that is not safe to send, and say in words why that is all right. The comment says it too |  |
+
+It writes comment.md and the clips to pull-request/ in the run's folder. Read it, change it if you like, and post it
+
+with: proof-recipe post <pull request>
+
+### `proof-recipe post [<pull request>] [<player>]`
+
+Posts what `pr` made on a pull request, as a comment with the clips in it. It needs GitHub's own command, gh. Without a pull request, it takes the open one of this branch.
 
 ### `proof-recipe search <player>`
 
@@ -508,25 +530,69 @@ saved pages. The player as it was is kept in `<player>.replaced/` beside it, whi
 
 ## A proof as a video
 
-For a place that takes a video but not a page (Slack, a ticket, a slide), export each flow as one
-`.webm` with its story drawn on: the recording, the latest check (or failure) captioned over it,
+For a place that takes a video but not a page (a pull request, Slack, a ticket, a slide), export each
+proof as one `.mp4` with its story drawn on: the recording, the latest check (or failure) captioned under it,
 a side panel with the steps (done ✓, current, failed ✕), the failure's message and what the
-server did in the current step, and a timeline with every mark and the playhead along the
-bottom. It opens on a card with the claim, the result and the version, for 3 to 8 seconds. After that it runs by
-the player's clock: real speed, standing still at each click, and on each check long enough to read it.
+server did in the current step, and a timeline with every mark along the bottom. It opens on a card
+with the claim, the result and the version, for 3 to 8 seconds. After that it tells what the player
+tells: real speed, standing still at each click, and on each check long enough to read it, following whoever acts.
 
 ```sh
-proof-recipe prove checkout --video                                  # as part of the run
-proof-recipe export                                                  # or afterwards, from the newest run
-proof-recipe export path/to/player --failed --size 1280x720 --no-panel
+proof-recipe prove checkout --video                 # as part of the run
+proof-recipe export                                 # or afterwards, from the newest run
+proof-recipe export path/to/player --failed         # only what is not proved
+proof-recipe export "Downloads/From Dana.html"      # from a player someone sent you, whatever its name
+proof-recipe export --max 10                        # for GitHub, which takes 10 MB on a free plan
+proof-recipe export --cut                           # only the seconds around each check
 ```
 
-It needs no ffmpeg. Chromium opens an export layout of the flow, seeks the recording one frame at
-a time and screenshots it, and WebCodecs in the same browser encodes VP9, which `src/webm.ts`
-writes as a seekable WebM. Pages film separate parts at once (one per core, up to four), so a
-flow takes about its own length to export on four cores. The output is WebM only: it plays in
-Chrome, Firefox, Edge, Slack and GitHub; convert it if you need MP4 for Safari or PowerPoint. The
-video follows whoever acts, as the player does.
+The videos go to `videos/` in the run's folder, or beside a player that came alone, in a folder named after it.
+A quiet minute takes 1 to 3 MB at 1920x1080, and a minute in which the whole page keeps moving about 8 MB. With `--max`, a
+video that takes more is made again at 1280x720 with fewer bits, which stays readable. With `--cut` the video is `<name>.cut.mp4`, and
+its card says that it is cut.
+
+It needs no ffmpeg. Chromium opens a page with the proof's story, decodes the recording and draws each
+frame over it, and encodes H.264, which GitHub, Safari, QuickTime, PowerPoint, Chrome, Firefox and Slack
+play. A two-minute proof takes under a minute. Some builds of Chromium can't make H.264. The video is then a
+`.webm`, and the command says so. Chrome can: `PROOF_CHROMIUM=/path/to/chrome`.
+
+## On a pull request
+
+```sh
+npx proof-recipe pr --flow checkout     # makes the clips and comment.md in the run's folder, and sends nothing
+npx proof-recipe post 812               # posts them on pull request 812; without a number, on the one of this branch
+```
+
+`pr` says what the player carries, then makes a clip under 10 MB of up to three proofs (those that failed first; `--clips`
+changes the number) and `pull-request/comment.md`: the result, each check, what isn't covered, the version, and where the full player
+is. It refuses a player that is not safe to send, and proofs made before 1.0.0, about which nobody knows that. When someone
+has looked and it may be sent, `--although-unsafe "<why>"` goes on, and the comment says why.
+
+`post` needs GitHub's own command, [`gh`](https://cli.github.com), signed in as someone who may push to the repo. From gh 2.99 on, it attaches
+the clips, and GitHub shows each as a player in the comment. Where GitHub takes no clip (an older gh, or a token that
+may not upload, such as the one a workflow gets), it posts a picture or the summary alone, and says which file to drag into the comment.
+
+**The full player from a workflow.** Keep the run's folder, and make the comment in the same job. It then links to the
+workflow run, where the files are:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+steps:
+  # … check out, install, start the app
+  - run: npx proof-recipe prove checkout
+  - uses: actions/upload-artifact@v4
+    if: always()
+    with: { name: proof, path: proof/out/*/index.html }
+  - if: always() && github.event_name == 'pull_request'
+    run: npx proof-recipe pr && npx proof-recipe post ${{ github.event.pull_request.number }}
+    env: { GH_TOKEN: "${{ github.token }}" }
+```
+
+**The full player at a web address.** It is one file that needs no server, so any static host will do: copy
+`index.html` to a folder of a site, such as GitHub Pages, Netlify, or a bucket. Anyone with the address sees everything the player carries, so read
+"What the file carries" first, and prefer a place only your team can open. Then give the address: `npx proof-recipe pr --player-at https://…`.
 
 ## The page as HTML
 

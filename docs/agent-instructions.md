@@ -53,6 +53,9 @@ Never weaken a check to make it pass, and say so when you can't fix it.
 - Read "What the file carries" first. If it says "Not safe to send", don't: hide what was found with `mask` in the
   config's `use`, and record again. Mask what a reader has no business seeing.
 - `--title "Checkout with PayPal" --link <address of the change>` says at the top what the proofs are about.
+- On a pull request: `npx proof-recipe pr --flow <flow>` makes a clip and a summary and sends nothing. Read them, and
+  when you were asked to post, `npx proof-recipe post <number>`. If it says that GitHub took no clip, pass that on, with
+  the file to drag in. Never use `--although-unsafe` unless the person said why it may be sent.
 - When a player exists and one thing changed, record only that and put it in:
   `npm run prove -- <flow> --into <player folder>`. Say what was recorded again and what is from before.
 

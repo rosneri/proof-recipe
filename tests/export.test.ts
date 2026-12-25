@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { clockOf } from "../src/clock";
-import { exportNameOf, exportPageOf, framesOf, layoutSource } from "../src/export";
+import { cutTo, exportNameOf, exportPageOf, framesOf, layoutSource } from "../src/export";
 import { provenFlow } from "../src/folder";
 import type { ProofEvent, ProvenFlow } from "../src/types";
-import { webmOf, type EncodedFrame } from "../src/webm";
+import { mp4Of } from "../src/mp4";
+import { framesIn, webmOf, type EncodedFrame } from "../src/webm";
 
 interface Element {
   id: number;
@@ -71,12 +72,13 @@ describe("framesOf", () => {
   });
 });
 
+const frame = (index: number, key: boolean): EncodedFrame => ({
+  at: index * 40,
+  key,
+  data: Uint8Array.from([index, index, index]),
+});
+
 describe("webmOf", () => {
-  const frame = (index: number, key: boolean): EncodedFrame => ({
-    at: index * 40,
-    key,
-    data: Uint8Array.from([index, index, index]),
-  });
   const frames = Array.from({ length: 120 }, (_, index) => frame(index, index % 50 === 0));
   const bytes = webmOf({ codec: "V_VP9", width: 1920, height: 1080, fps: 25 }, frames);
   const [header, segment] = children(bytes, 0, bytes.length);
@@ -115,6 +117,65 @@ describe("webmOf", () => {
   });
 });
 
+describe("framesIn", () => {
+  const frames = Array.from({ length: 80 }, (_, index) => frame(index, index % 30 === 0));
+  const file = webmOf({ codec: "V_VP9", width: 1280, height: 720, fps: 25 }, frames);
+
+  it("finds every frame of a WebM where it stands", () => {
+    const found = framesIn(file)!;
+    expect(found.codec).toMatch(/^vp09/);
+    expect(found.frames.map(({ at, key }) => [at, key])).toEqual(frames.map(({ at, key }) => [at, key]));
+    expect(found.frames.map(({ from, size }) => [...file.subarray(from, from + size)])).toEqual(frames.map(({ data }) => [...data]));
+  });
+
+  it("reads past an element whose length is written in eight bytes, as Playwright's recorder does", () => {
+    // An empty element of 88 bytes, right behind the head of the segment.
+    const at = children(file, 0, file.length)[1]!.dataStart;
+    const filler = Uint8Array.from([0xec, 1, 0, 0, 0, 0, 0, 0, 88, ...Array<number>(88).fill(0)]);
+    const longer = Buffer.concat([file.subarray(0, at), filler, file.subarray(at)]);
+    expect(framesIn(longer)?.frames).toHaveLength(80);
+  });
+
+  it("takes a file that was cut off, up to its last whole frame", () => {
+    const found = framesIn(file.subarray(0, Math.round(file.length / 2)))!;
+    expect(found.frames.length).toBeGreaterThan(10);
+    expect(found.frames.length).toBeLessThan(60);
+  });
+
+  it("says nothing of what is not a WebM", () => {
+    expect(framesIn(Uint8Array.from([1, 2, 3, 4, 5, 6]))).toBeUndefined();
+  });
+});
+
+describe("mp4Of", () => {
+  it("puts what a player needs first, and says where each frame is", () => {
+    const frames = [frame(0, true), frame(1, false), frame(26, false)];
+    const file = Buffer.from(mp4Of({ width: 640, height: 360, description: Uint8Array.from([1, 100, 0, 30]), lastFor: 500 }, frames));
+    const boxes: string[] = [];
+    for (let at = 0; at < file.length; at += file.readUInt32BE(at)) boxes.push(file.toString("latin1", at + 4, at + 8));
+    expect(boxes).toEqual(["ftyp", "moov", "mdat"]);
+    const inside = (name: string): number => file.indexOf(name) + 4;
+    // Three frames stand for 40 ms, a second and half a second.
+    const stts = inside("stts");
+    expect([4, 8, 12, 16, 20, 24, 28].map((by) => file.readUInt32BE(stts + by))).toEqual([3, 1, 3600, 1, 90_000, 1, 45_000]);
+    const first = file.readUInt32BE(inside("stco") + 8);
+    expect([...file.subarray(first, first + frames[0]!.data.length)]).toEqual([...frames[0]!.data]);
+  });
+});
+
+describe("cutTo", () => {
+  it("keeps the seconds around each check, and all of a proof without one", () => {
+    const told = { events: [{ kind: "step", text: "Wait", at: 0 }, { kind: "check", text: "It is there", at: 20 }] as ProofEvent[] };
+    const frames = framesOf(told, 40, 5);
+    const kept = cutTo(told, frames);
+    expect(kept.length).toBeGreaterThan(10);
+    expect(Math.min(...kept.map((each) => each.film))).toBeCloseTo(18.6, 0);
+    expect(Math.max(...kept.map((each) => each.film))).toBeLessThan(21);
+    const quiet = { events: told.events.slice(0, 1) };
+    expect(cutTo(quiet, frames)).toBe(frames);
+  });
+});
+
 describe("exportPageOf", () => {
   const flow: ProvenFlow = provenFlow({
     flow: "open-it",
@@ -135,7 +196,8 @@ describe("exportPageOf", () => {
   });
 
   it("names the export after the recording, under videos/", () => {
-    expect(exportNameOf(flow)).toBe("videos/open-it-web-1-visitor.webm");
+    expect(exportNameOf(flow)).toBe("videos/open-it-web-1-visitor.mp4");
+    expect(exportNameOf(flow, { kind: "webm", cut: true })).toBe("videos/open-it-web-1-visitor.cut.webm");
   });
 });
 
