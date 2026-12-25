@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { firstLine, judged, UnclearCheck, type Assertion } from "./assertion.js";
+import { behind } from "./clock.js";
 import { tailHold, waitBeforeNext } from "./hold.js";
 import { capturePage } from "./capture.js";
 import { rememberLoaded, type Loaded } from "./loaded.js";
@@ -11,17 +12,20 @@ import { everyText, Hidden, type Secret } from "./hidden.js";
 import { Masks, type Mask } from "./masking.js";
 import { Session } from "./session.js";
 import { isAct, listen, unheard } from "./looks.js";
+import { hearTouches, type Touch as Touched } from "./clicks.js";
 import { Parts } from "./parts.js";
 import { traceMark } from "./place.js";
 import { addressOn, Problems } from "./problems.js";
 import { Reel } from "./reel.js";
-import { htmlName, shotName } from "./shots.js";
+import { htmlName, shotName, stillName } from "./shots.js";
 import { errorAt, placeOf, Spoken } from "./spoken.js";
 import { tagRequests, type Tagging } from "./tag.js";
 import { nothingChecked, withoutRetries } from "./result.js";
 import { emptyClaim, following, StepWatch, type Claim } from "./watch.js";
 import { plain, whyOf } from "./why.js";
+import type { Film, Size } from "./film.js";
 import type {
+  Clip,
   PageVisit,
   ProofEvent,
   ProofEventKind,
@@ -29,6 +33,7 @@ import type {
   Scenario,
   Severity,
   StepTrace,
+  Touch,
   TrailRow,
   Why,
 } from "./types.js";
@@ -173,6 +178,10 @@ export interface WatchOptions {
 
 /** How long a call nobody waited for is given to end before it is reported. */
 const forgottenWait = 10_000;
+/** The pictures the browser drew around a click have arrived by then. */
+const stillWait = 200;
+/** A picture of the page before can still arrive this long after the page went on. */
+const lateFrame = 50;
 
 const howToCheck = `${nothingChecked} Say what should be true at the end:
     await proof.check("The plan is Pro", expect(page.getByText("Pro")).toBeVisible());`;
@@ -276,6 +285,15 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   /** Pages whose filming waits for something to show. */
   const late = new Set<number>();
   const begun: Promise<void>[] = [];
+  const touches: { ms: number; index: number; touch: Touched; shot?: string }[] = [];
+  /** Every one there was, in order. */
+  const pressed: Touched[] = [];
+  /** When each page last went to another address. */
+  const wentAt = new Map<number, number>();
+  /** Per page, what has to be ready before anything is done on it: its recording, and the ear for clicks. */
+  const ready = new Map<Page, Promise<unknown>>();
+  /** Which call the flow made last on each page. */
+  const lastCalls = new Map<Page, string>();
   const stopListening: (() => void)[] = [];
   let taken = 0;
   let shownActor: string | undefined;
@@ -329,6 +347,30 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Notes a click or a typed field. One that nothing shows is not: the page can scroll to a button, or put it
+   * there, and have it pressed before it is drawn. The next picture will do when it stood there still.
+   */
+  async function touched(index: number, touch: Touched | undefined): Promise<void> {
+    if (!touch) return;
+    // A double click, or a second one on the same spot, is pointed at once.
+    const before: Touched | undefined = pressed.at(-1);
+    pressed.push(touch);
+    const isSpot = (one: Touched): boolean => one.page === touch.page && one.kind === touch.kind && Math.hypot(one.x - touch.x, one.y - touch.y) < 5;
+    const moved: boolean = before !== undefined && (touch.since === "unseen" || (touch.since ?? 0) > before.ms);
+    if (before && !moved && isSpot(before) && touch.ms - before.ms < 1_000) return;
+    await sleep(stillWait);
+    const film: Film | undefined = reel.film(index);
+    const seen: Buffer | "unseen" | undefined = film?.still(touch.ms, touch.since);
+    const still: Buffer | undefined = seen !== "unseen" ? seen : touch.stayed === undefined ? undefined : film?.after(touch.stayed);
+    if (seen === "unseen" && !still) return;
+    const shot: string | undefined = still && stillName(touches.length);
+    touches.push({ ms: touch.ms, index, touch, ...(shot !== undefined && { shot }) });
+    if (!still || shot === undefined) return;
+    await writeFile(parts.path(shot), still);
+    await parts.keep(shot, "image/jpeg");
   }
 
   async function startVideo(page?: Page): Promise<void> {
@@ -408,7 +450,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const missing: string[] = [];
     if (screenshots && !taken && about !== undefined) missing.push("a picture of this moment");
     const html: string | undefined = capturesHtml(kind) ? await capture(reel.pageAt(about), htmlName(order), missing, taken?.png) : undefined;
-    spokenOf.push({
+    const spoken: (typeof spokenOf)[number] = {
       ms,
       order,
       event: {
@@ -424,8 +466,17 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
         ...(html !== undefined && { html }),
         ...(missing.length > 0 && { missing }),
       },
-    });
+    };
+    spokenOf.push(spoken);
     spokenOf.sort((a, b) => a.ms - b.ms || a.order - b.order);
+    writeDown();
+    // What was checked has to be on film before the flow changes it.
+    if (kind !== "check" && kind !== "fail") return;
+    await sleep(Math.max(0, ms + behind * 1000 + 20 - Date.now()));
+    const drawn: number | undefined = about === undefined ? undefined : reel.film(about)?.drawnAt;
+    if (shot === undefined || about === undefined || drawn === undefined || drawn >= (wentAt.get(about) ?? Number.NEGATIVE_INFINITY) + lateFrame) return;
+    // The page it looked at has not been drawn for the recording, which still shows the one before.
+    spoken.event.still = true;
     writeDown();
   }
   let said = 0;
@@ -493,6 +544,12 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const index: number = reel.add(actor, page, film && { ...(film.size && { size: film.size }) });
     if (film?.late && index === reel.current(actor)) late.add(index);
     else if (film) begun.push(reel.film(index)!.start().catch(() => undefined));
+    if (film) {
+      const listening: Promise<void> = hearTouches(page, (touch) => void readings.push(Promise.resolve(touch).then((each) => touched(index, each)).catch(() => undefined)), () => lastCalls.get(page));
+      const all = Promise.all([listening, ...(late.has(index) ? [] : [begun.at(-1)])]);
+      ready.set(page, Promise.race([all, sleep(1_000)]).then(() => ready.delete(page)));
+    }
+    page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) wentAt.set(index, Date.now()); });
     // Another window opened by the flow is what its actor sees next.
     if (index !== reel.current(actor)) reel.use(index, true);
     problems.follow(actor, page);
@@ -577,22 +634,27 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   /** Every call of the flow, with the page it is for. */
-  function heard(call: Parameters<Parameters<typeof listen>[1]>[0]): void {
+  function heard(call: Parameters<Parameters<typeof listen>[1]>[0]): Promise<unknown> | undefined {
     if ("route" in call) {
       const from: string | undefined = call.route && addressOn(call.route, call.url, addresses);
       noted({ name: `answered by the flow, not the app: ${from ?? "a request"}`, effect: "stand-in", standIn: true });
-      return;
+      return undefined;
     }
     const index: number | undefined = reel.indexOf(call.page);
-    if (call.method === "close") return;
+    if (call.method === "close") return ready.get(call.page);
     const claim: Claim | undefined = steps.now();
     if (index === undefined) {
       if (claim) claim.strange = true;
-      return;
+      return undefined;
     }
     if (claim && !claim.pages.includes(call.page)) claim.pages.push(call.page);
     reel.use(index, claim !== undefined || call.method === "expect" || isAct(call.method));
+    if (!isAct(call.method)) return undefined;
+    callsMade += 1;
+    lastCalls.set(call.page, /^(selectOption|fill|setInputFiles)$/.test(call.method) ? String(callsMade) : "");
+    return ready.get(call.page);
   }
+  let callsMade = 0;
 
   async function checked(text: string, claim: Claim, place: Error, assertion: Assertion, { severity }: CheckOptions): Promise<void> {
     // What is checked is about to be judged, so it should be on film by then.
@@ -779,6 +841,19 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     });
   }
 
+  /** The touches that are on film, placed on it. */
+  function touchesNow(clips: Clip[]): Touch[] {
+    const from: number = zeroNow() ?? 0;
+    const part = (value: number): number => Math.round(value * 10_000) / 10_000;
+    return touches.flatMap(({ ms, index, touch, shot }) => {
+      const film: Size | undefined = reel.film(index)?.shows(touch.window);
+      const at: number = secondsAt(ms);
+      if (!film || ms <= from || at < clips[index]!.from || touch.x > touch.window.width || touch.y > touch.window.height) return [];
+      const { width, height } = touch;
+      return [{ at, page: index, kind: touch.kind, x: part(touch.x / film.width), y: part(touch.y / film.height), ...(touch.kind === "type" && { width: part(width / film.width), height: part(height / film.height) }), ...(shot !== undefined && { shot }) }];
+    }).sort((a, b) => a.at - b.at);
+  }
+
   let untagged: string[] = [];
   let endedAt: number | undefined;
 
@@ -791,7 +866,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const notKnownNow: string[] = [...keptSignIns].flatMap(([name, isKnown]) => (isKnown(known) ? [] : [name]));
     const withPassword = [...signedIn, ...[...masks.typedIn].flatMap((each) => contexts.get(each) ?? [])];
     const open: string[] = [...session.heldBy].flatMap((each) => contexts.get(each) ?? []).filter((name) => !withPassword.includes(name));
-    const cuts = reel.settled(secondsAt, shown, spokenOf.flatMap(({ ms, event }) => (event.page === undefined ? [] : [{ ms, page: event.page }])));
+    const cuts = reel.settled(secondsAt, shown, [...spokenOf.flatMap(({ ms, event }) => (event.page === undefined ? [] : [{ ms, page: event.page }])), ...touches.map(({ ms, index }) => ({ ms, page: index }))]);
     return {
       shown,
       ...(options.scenario && { scenario: options.scenario }),
@@ -805,6 +880,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       lane: [...lane],
       visits: visits.map((visit) => ({ ...visit, at: secondsAt(Date.parse(visit.takenAt)) })),
       ...(clips.length > 0 && { clips, cuts }),
+      ...(touches.length > 0 && { touches: touchesNow(clips) }),
       carries: {
         signedIn: [...new Set(withPassword)],
         ...(notKnownNow.length > 0 && { keptSignIns: notKnownNow }),

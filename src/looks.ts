@@ -19,7 +19,8 @@ interface Connection {
   sendMessageToServer?: Send;
 }
 
-type Listener = (call: Call | { route: Page | undefined; url: string }) => void;
+/** Given something to wait for, the call goes out once that is done. */
+type Listener = (call: Call | { route: Page | undefined; url: string }) => Promise<unknown> | undefined | void;
 
 const listeners = new WeakMap<Connection, Set<Listener>>();
 const own = new AsyncLocalStorage<true>();
@@ -48,11 +49,16 @@ export function listen(to: object, heard: Listener): () => void {
       if (set.size > 0 && own.getStore() !== true && !method.startsWith("screencast")) {
         const page: Page | undefined = pageOf(object);
         const route = object as { _type?: string; request?: () => { url(): string; frame(): { page(): Page } } };
+        const first: Promise<unknown>[] = [];
         for (const each of set) {
           if (route?._type === "Route") {
             if (method === "fulfill" && route.request) each({ route: pageOfRoute(route.request()), url: route.request().url() });
-          } else if (page) each({ page, method });
+          } else if (page) {
+            const wait = each({ page, method });
+            if (wait) first.push(wait);
+          }
         }
+        if (first.length > 0) return Promise.all(first).then(() => send.call(this, object, method, ...rest));
       }
       return send.call(this, object, method, ...rest);
     };

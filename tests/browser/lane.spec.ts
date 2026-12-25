@@ -63,8 +63,8 @@ export const readTrail = async () => readFileSync(${JSON.stringify(log)}, "utf8"
     expect(saved).toBeLessThan(check!.at + 0.8);
   }
   await page.goto(pathToFileURL(join(folder!, "index.html")).href);
-  await page.locator("#exitfocus").click();
-  const section = page.locator("#flows > section").first();
+  await page.locator("#spread").click();
+  const section = page.locator("#flows .proof").first();
   await section.getByText("may belong to another proof (matched by time only)").first().click();
   await expect(section.locator(".list")).toContainText("nightly job");
 });

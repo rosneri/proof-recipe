@@ -2,10 +2,10 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync,
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { contentsText, isUnsafe } from "./contents.js";
 import { madeWith } from "./made.js";
-import { filmsOf, picturesOf, sizeOf, writeWhole } from "./media.js";
+import { filmsOf, stillsOf, picturesOf, sizeOf, writeWhole } from "./media.js";
 import { broughtUp } from "./older.js";
 import { pageOf, readPlayer, type PlayerData } from "./player.js";
-import type { InlinedPicture } from "./pictures.js";
+import { dataOf, type InlinedPicture } from "./pictures.js";
 import { withForks } from "./scenarios.js";
 import { headlinesOf, stampOf } from "./result.js";
 import { notesEnd, summaryOf } from "./summary.js";
@@ -31,10 +31,9 @@ export interface Merge {
   incoming: ProvenFlow[];
 }
 
-/** One proof with its diagram, and its earlier tries, which go where it goes. */
+/** One proof and its earlier tries, which go where it goes. */
 interface Proof {
   flow: ProvenFlow;
-  diagram: PlayerData["diagrams"][number];
   tries: Proof[];
 }
 
@@ -46,6 +45,7 @@ function nameOf(flow: ProvenFlow): string {
 function filesOf(flow: ProvenFlow): string[] {
   return [
     ...filmsOf([flow]),
+    ...stillsOf(flow),
     ...flow.events.flatMap((event) => [event.shot, event.html, ...(event.also ?? []).map((other) => other.shot)].filter((file): file is string => file !== undefined)),
   ];
 }
@@ -75,8 +75,8 @@ function isNamed(flow: ProvenFlow, asked: string): boolean {
 
 function proofsOf(player: PlayerData): Proof[] {
   const proofs: Proof[] = [];
-  player.run.flows.forEach((flow, index) => {
-    const proof: Proof = { flow, diagram: player.diagrams[index] ?? { sequence: "", pages: "" }, tries: [] };
+  player.run.flows.forEach((flow) => {
+    const proof: Proof = { flow, tries: [] };
     const latest: Proof | undefined = proofs.at(-1);
     if (flow.triedAgain && latest) latest.tries.push(proof);
     else proofs.push(proof);
@@ -87,13 +87,7 @@ function proofsOf(player: PlayerData): Proof[] {
 function renamedProof(proof: Proof, renamed: Map<string, string>, stamp: RunStamp): Proof {
   const to = (file: string): string => renamed.get(file) ?? file;
   const { flow } = proof;
-  let { sequence, pages } = proof.diagram;
-  for (const [from, name] of renamed) {
-    sequence = sequence.replaceAll(from, name);
-    pages = pages.replaceAll(from, name);
-  }
   return {
-    diagram: { sequence, pages },
     tries: proof.tries.map((each) => renamedProof(each, renamed, stamp)),
     flow: {
       ...flow,
@@ -101,6 +95,7 @@ function renamedProof(proof: Proof, renamed: Map<string, string>, stamp: RunStam
       ...(flow.video !== undefined && { video: to(flow.video) }),
       extraVideos: flow.extraVideos.map(to),
       ...(flow.clips && { clips: flow.clips.map((clip) => ({ ...clip, ...(clip.file !== undefined && { file: to(clip.file) }) })) }),
+      ...(flow.touches && { touches: flow.touches.map((touch) => ({ ...touch, ...(touch.shot !== undefined && { shot: to(touch.shot) }) })) }),
       events: flow.events.map((event) => ({
         ...event,
         ...(event.shot !== undefined && { shot: to(event.shot) }),
@@ -251,7 +246,6 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
   return {
     player: {
       run: { ...header, madeWith, ...(base.run.unfinished && { unfinished: base.run.unfinished }), ...(others !== undefined && { otherFailures: others }), flows },
-      diagrams: placed.map((each) => each.diagram),
       pages: pick(base.pages, incoming?.pages ?? []),
       media: pick(base.media, incoming?.media ?? []),
       pictures: pick(base.pictures, incoming?.pictures ?? []),
@@ -391,7 +385,7 @@ function missingPictures(folder: string, flows: ProvenFlow[], inside: InlinedPic
   const known = new Set(inside.map((each) => each.file));
   return picturesOf(flows).flatMap((file) => {
     if (known.has(file) || !existsSync(join(folder, file))) return [];
-    return [{ file, data: `data:image/png;base64,${readFileSync(join(folder, file)).toString("base64")}` }];
+    return [{ file, data: `${dataOf(file)}${readFileSync(join(folder, file)).toString("base64")}` }];
   });
 }
 

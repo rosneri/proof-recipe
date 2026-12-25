@@ -1,8 +1,9 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { clockOf } from "../src/clock.js";
 import { exportPageOf, recordingOf } from "../src/export.js";
-import type { ProofRun, ProvenFlow } from "../src/types.js";
+import type { ProofEvent, ProofRun, ProvenFlow } from "../src/types.js";
 import { planted } from "./faults.js";
 
 /**
@@ -36,7 +37,7 @@ async function player(): Promise<Page> {
   const html: string = planted(readFileSync(`${folder}/index.html`, "utf8"), "player");
   await page.route("http://player.test/**", (route) => (route.request().url() === "http://player.test/" ? route.fulfill({ contentType: "text/html", body: html }) : route.fulfill({ status: 404 })));
   await page.goto("http://player.test/");
-  await page.locator("#exitfocus").click();
+  await page.locator("#spread").click();
   return page;
 }
 
@@ -44,13 +45,28 @@ function sectionOf(page: Page, flow: ProvenFlow): Locator {
   return page.locator("#flows section", { has: page.locator("h2, h3", { hasText: flow.title }) }).first();
 }
 
-async function seek(section: Locator, at: number): Promise<void> {
-  await section.locator(".reel").evaluate(async (reel, to) => {
-    const clip = reel as HTMLVideoElement;
-    clip.pause();
-    clip.currentTime = to;
+type Deck = { time: number; paused: boolean; length: number; holding: unknown; film(time: number): number; seen(film: number): number };
+
+/** Stops the player at a moment of its own clock. */
+async function seek(section: Locator, to: number): Promise<void> {
+  await section.locator(".player").first().evaluate(async (node, time) => {
+    const { deck } = node as unknown as { deck: Deck & { pause(): void } };
+    deck.pause();
+    deck.time = time;
     await new Promise((done) => setTimeout(done, 150));
-  }, at);
+  }, to);
+}
+
+async function deckOf(section: Locator): Promise<{ time: number; paused: boolean; holding: boolean; film: number }> {
+  return section.locator(".player").first().evaluate((node) => {
+    const { deck } = node as unknown as { deck: Deck };
+    return { time: deck.time, paused: deck.paused, holding: Boolean(deck.holding), film: deck.film(deck.time) };
+  });
+}
+
+/** When the player shows something said. */
+function momentOf(flow: ProvenFlow, event: ProofEvent): number {
+  return clockOf(flow).moments[flow.events.indexOf(event)]!;
 }
 
 /** The names of the server's work in each step, as the run says it and as a list on screen says it. */
@@ -65,22 +81,25 @@ async function checkPlayer(): Promise<void> {
   const first: Locator = sectionOf(page, signIn);
   await first.scrollIntoViewIfNeeded();
   const check = signIn.events.filter((event) => event.kind === "check").at(-1)!;
-  await seek(first, check.at - 0.2);
-  await first.locator(".player").focus();
+  await page.waitForFunction(() => [...document.querySelectorAll("video")].some((video) => video.readyState > 1));
+  await seek(first, momentOf(signIn, check) - 0.15);
   await page.keyboard.press("Space");
-  await page.waitForTimeout(200);
-  const playing = await first.locator(".reel").evaluate((reel) => ({ rate: (reel as HTMLVideoElement).playbackRate, paused: (reel as HTMLVideoElement).paused }));
-  expectThat(!playing.paused, "player: Space plays");
-  expectThat(playing.rate < 1, "player: it slows down at a check");
+  await page.waitForTimeout(100);
+  expectThat(!(await deckOf(first)).paused, "player: Space plays");
+  await page.waitForTimeout(700);
+  const held = await deckOf(first);
+  await page.waitForTimeout(300);
+  const still = await deckOf(first);
+  expectThat(held.holding && still.film === held.film && still.time > held.time, "player: it stands still at a check, and its clock goes on");
   await page.keyboard.press("Space");
-  expectThat(await first.locator(".reel").evaluate((reel) => (reel as HTMLVideoElement).paused), "player: Space pauses");
+  expectThat((await deckOf(first)).paused, "player: Space pauses");
 
-  for (const fold of await first.locator(".fold").all()) await fold.click().catch(() => undefined);
+  await first.locator(".fold").evaluateAll((all) => all.forEach((each) => ((each as HTMLDetailsElement).open = true)));
   const steps: string[] = signIn.events.filter((event) => event.kind === "step").map((event) => event.text);
   let right = true;
   for (const [step, text] of steps.entries()) {
     const box: Locator = first.locator(".step", { has: page.locator(".head", { hasText: text }) }).first();
-    const names: string[] = (await box.locator(".r > span:nth-child(2)").allInnerTexts()).map((each) => each.trim()).sort();
+    const names: string[] = (await box.locator(".r .name").allTextContents()).map((each) => each.split(" · ")[0]!.trim()).sort();
     if (JSON.stringify(names) !== JSON.stringify(rowsOf(signIn, step))) right = false;
   }
   expectThat(right, "player: each step lists the server's work of that step");
@@ -89,36 +108,37 @@ async function checkPlayer(): Promise<void> {
   const failing: Locator = sectionOf(page, notYet);
   await failing.scrollIntoViewIfNeeded();
   const failed = notYet.events.find((event) => event.kind === "fail")!;
-  await seek(failing, failed.at + 0.05);
+  await seek(failing, momentOf(notYet, failed) + 0.05);
   expectThat((await failing.locator(".step.fail").count()) === 1, "player: the step that failed is marked");
-  await failing.getByRole("button", { name: "Minor", exact: true }).click();
+  await failing.getByRole("button", { name: "Settings" }).click();
+  await failing.getByRole("switch", { name: "Minor", exact: true }).click();
   expectThat((await failing.locator(".mk.fail").count()) === 1 && (await failing.locator(".ev.fail").count()) === 1, "player: the severity filter never hides a failed check");
 
   const crew: ProvenFlow = flowOf("04-");
   const two: Locator = sectionOf(page, crew);
   await two.scrollIntoViewIfNeeded();
-  const whoAt = async (at: number): Promise<number> => {
-    await seek(two, at);
+  const whoAt = async (event: ProofEvent): Promise<number> => {
+    await seek(two, momentOf(crew, event) + 0.02);
     return two.locator(".reel").evaluate((reel) => [...reel.querySelectorAll("video")].findIndex((video) => !video.hidden));
   };
   const graces: number = crew.clips!.findIndex((clip) => clip.actor === "grace");
   const hers = crew.events.find((event) => event.kind === "check" && event.page === graces)!;
   const theirs = crew.events.find((event) => event.kind === "check" && event.page !== graces)!;
-  expectThat((await whoAt(theirs.at + 0.02)) === theirs.page && (await whoAt(hers.at + 0.02)) === graces, "player: each check is shown over the recording of its own person");
+  expectThat((await whoAt(theirs)) === theirs.page && (await whoAt(hers)) === graces, "player: each check is shown over the recording of its own person");
 
   // Every picture is inside the one file: in the tooltips, the comparison and the page maps.
   expectThat(run.flows.flatMap((flow) => flow.events).every((event) => event.shot !== undefined), "record: every moment has its picture");
   const broken: string[] = await page.evaluate(() => {
     const wanted = new Set([...document.getElementById("run")!.textContent!.matchAll(/"shot":\s*"([^"]+)"/g)].map((each) => each[1]!));
-    const inside = JSON.parse(document.getElementById("pictures")!.textContent!) as Record<string, number>;
+    const inside = (JSON.parse(document.getElementById("about")!.textContent!) as { pictures: Record<string, number> }).pictures;
     return [...wanted].filter((file) => inside[file] === undefined);
   });
   expectThat(broken.length === 0, "player: the file alone has every picture");
-  const group: Locator = page.locator("#flows section.group").first();
+  const group: Locator = page.locator("#flows section.claim").first();
   await group.scrollIntoViewIfNeeded();
   await group.getByRole("tab", { name: "Compare all" }).click();
   await page.waitForTimeout(200);
-  expectThat((await group.locator(".col img").evaluateAll((all) => all.filter((image) => (image as HTMLImageElement).naturalWidth > 0).length)) === 3, "player: the comparison has its pictures without the folder");
+  expectThat((await group.locator(".compare > .steps img").evaluateAll((all) => all.filter((image) => (image as HTMLImageElement).naturalWidth > 0).length)) === 3, "player: the comparison has its pictures without the folder");
   await two.locator(".mk.check").first().hover();
   expectThat(await two.locator(".tip img").evaluate((image) => (image as HTMLImageElement).decode().then(() => true, () => false)), "player: a mark's tooltip has its picture without the folder");
 
@@ -147,10 +167,10 @@ async function checkExport(): Promise<void> {
   let right = true;
   for (const [step, event] of steps.entries()) {
     const names: string[] = await page
-      .evaluate(async (at) => {
-        await window.show(at);
+      .evaluate(async ([film, seen]) => {
+        await window.show(film!, seen!);
         return [...document.querySelectorAll("#rows .r > span:nth-child(2)")].map((each) => each.textContent!.split(" · ")[0]!.trim());
-      }, event.at + 0.02)
+      }, [event.at + 0.02, momentOf(signIn, event) + 0.02])
       .catch(() => ["it broke"]);
     if (JSON.stringify(names.sort()) !== JSON.stringify(rowsOf(signIn, step).slice(0, 8))) right = false;
   }
@@ -160,18 +180,18 @@ async function checkExport(): Promise<void> {
   const notYet: ProvenFlow = flowOf("06-");
   const failing: Page = await open(notYet);
   const failed = notYet.events.find((event) => event.kind === "fail")!;
-  const reason = async (at: number): Promise<string> => {
-    await failing.evaluate((to) => window.show(to), at);
+  const reason = async (after: number): Promise<string> => {
+    await failing.evaluate(([film, seen]) => window.show(film!, seen!), [failed.at + after, momentOf(notYet, failed) + after]);
     return failing.locator("#error").evaluate((box) => ((box as HTMLElement).hidden ? "" : (box.textContent ?? "")));
   };
-  expectThat((await reason(failed.at - 0.1)) === "" && (await reason(failed.at + 0.05)).includes('Saw "Ada".'), "export: it says why, from the moment it failed");
+  expectThat((await reason(-0.1)) === "" && (await reason(0.05)).includes('Saw "Ada".'), "export: it says why, from the moment it failed");
   await failing.close();
 }
 
 try {
   await Promise.all([checkPlayer(), checkExport()]);
 } catch (error) {
-  expectThat(false, `it can be used at all (${String(error).split("\n")[0]})`);
+  expectThat(false, `it can be used at all (${String(error).split("\n").slice(0, 4).join(" ")})`);
 } finally {
   await browser.close();
 }

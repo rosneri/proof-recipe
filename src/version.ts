@@ -1,3 +1,4 @@
+import type { RunStamp } from "./types.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 
@@ -126,7 +127,18 @@ export function versionOf({ baseUrl, commit, appFolder }: Asked): Version {
   return { commit: found.commit, commitNote: `from the folder the app ran in on this computer${changedToo(found.changed)}${older}` };
 }
 
+/** The same without how it is known: "commit a1b2c3d (which had changes not committed yet)". */
+export function shortVersionText({ commit, commitNote }: Version): string {
+  const doubt: string = (commitNote ?? "").replace(/^(as given when it was recorded|from the app's folder|from the folder the app ran in on this computer)[,.]?\s*/, "");
+  return `commit ${commit}${doubt ? ` (${doubt})` : ""}`;
+}
+
 /** "commit a1b2c3d (from the app's folder)" or "commit not known". */
 export function versionText({ commit, commitNote }: Version): string {
   return `commit ${commit}${commitNote ? ` (${commitNote})` : ""}`;
+}
+
+/** "staging · https://… · commit a1b2c3d". */
+export function whereText(at: RunStamp, version: string = versionText(at)): string {
+  return `${at.against} · ${at.baseUrl ? `${at.baseUrl} · ` : ""}${version}`;
 }

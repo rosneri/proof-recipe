@@ -36,6 +36,8 @@ export interface Ending extends Omit<Ended, "events"> {
   video?: string;
   extraVideos: string[];
   searched?: ProvenFlow["searched"];
+  /** The command that records it again. */
+  again?: string;
 }
 
 /** The whole error is worth a click only when it is more than the sentence. */
@@ -85,6 +87,7 @@ export function provenFlow(ending: Ending): ProvenFlow {
     ...(ending.video !== undefined && { video: ending.video }),
     extraVideos: ending.extraVideos,
     ...(record.clips && { clips: record.clips, cuts: record.cuts ?? [] }),
+    ...(record.touches && { touches: record.touches }),
     ...(record.zeroAt !== undefined && { zeroAt: record.zeroAt }),
     events: record.events,
     trail: [...(record.lane ?? [])],
@@ -99,5 +102,6 @@ export function provenFlow(ending: Ending): ProvenFlow {
     ...(record.problems && { problems: record.problems }),
     ...(record.scenario && { scenario: record.scenario }),
     ...(ending.recorded && { recorded: ending.recorded }),
+    ...(ending.again !== undefined && { again: ending.again }),
   };
 }

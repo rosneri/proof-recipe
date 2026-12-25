@@ -28,8 +28,8 @@ test.afterAll(() => site.close());
 
 async function open(page: Page, title: string): Promise<Locator> {
   await page.goto(pathToFileURL(join(proven.folder!, "index.html")).href);
-  await page.locator("#exitfocus").click();
-  return page.locator("#flows > section", { has: page.getByRole("heading", { name: title }) });
+  await page.locator("#spread").click();
+  return page.locator("#flows .proof", { has: page.getByRole("heading", { name: title }) });
 }
 
 test("a check is about the page it looked at, both when it looked at two", () => {
@@ -76,7 +76,7 @@ test("the player and the exported video show that page, and say whose it is", as
   await page.goto("http://localhost/export");
   await page.evaluate(() => window.ready);
   for (const [index, label] of expected.entries()) {
-    await page.evaluate((at) => window.show(at), checks[index]!.at + 0.01);
+    await page.evaluate((at) => window.show(at, at), checks[index]!.at + 0.01);
     await expect.soft(page.locator("#whose")).toHaveText(label);
   }
 });
@@ -84,8 +84,9 @@ test("the player and the exported video show that page, and say whose it is", as
 test("it plays through, page by page, to its end", async ({ page }) => {
   const section = await open(page, "each check shows its own page");
   const seen = await section.locator(".reel").evaluate(async (node) => {
-    const reel = node as HTMLElement & { shown: number; currentTime: number; duration: number; play(): void };
+    const reel = node as HTMLElement & { shown: number; currentTime: number; duration: number; open(): void; play(): void };
     const pages: number[] = [];
+    reel.open();
     reel.addEventListener("switch", () => pages.push(reel.shown));
     reel.play();
     await new Promise((done) => reel.addEventListener("ended", done));

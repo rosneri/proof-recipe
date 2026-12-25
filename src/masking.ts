@@ -38,6 +38,9 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
   if (known && known.on === document) { known.more({ selectors, values }); return; }
   // A frame's first page can hand its window on to the next one.
   const tell = window[teller] || (known && known.tell);
+  // Its first page's masks end with it. They would act on the next one, whose own do that.
+  const home = document;
+  const gone = () => document !== home;
   if (tell) { try { delete window[teller]; } catch {} }
   const said = new Set();
   /** Tells the runner something once. */
@@ -347,7 +350,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
   function used() { return [...values.filter((each) => !each.typed || hideable(each.value)), ...shownByMasked.values()]; }
 
   function look() {
-    if (!active) return;
+    if (!active || gone()) return;
     letGo();
     for (const root of roots) dress(root);
     read();
@@ -358,6 +361,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
   }
   /** A field can be filled by a script without a word, so fields are looked at before every frame. */
   function everyFrame() {
+    if (gone()) return;
     beats += 1;
     for (const el of secretFields) if (el.isConnected && el.type === "password") password(el);
     // A page that writes itself anew goes on in the same document, without what watched it.
@@ -395,6 +399,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
   };
   let top = document.documentElement;
   const begin = () => {
+    if (gone()) return;
     top = document.documentElement;
     if (active) roots.delete(document);
     watcher.observe(document, { childList: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true, subtree: true });
@@ -406,6 +411,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
   };
   watcher.observe(document, { childList: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true, subtree: true });
   const typed = (event) => {
+    if (gone()) return;
     const el = event.composedPath()[0];
     // A text field can be drawn as dots too.
     if (el && el.localName === "input" && (el.type === "password" || secretFields.has(el) || !/^(none)?$/.test(getComputedStyle(el).webkitTextSecurity || ""))) password(el);
@@ -418,6 +424,7 @@ export const inEveryPage = `(({ selectors, values, covered, teller, key }) => {
   listen();
 
   function more(next) {
+    if (gone()) return;
     let fresh = false;
     for (const each of next.selectors) if (!selectors.some((one) => one.selector === each.selector)) { selectors.push(each); fresh = true; }
     for (const each of next.values) if (!values.some((one) => one.value === each.value)) { values.push(each); fresh = true; }

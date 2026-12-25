@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clockOf } from "../src/clock";
 import { exportNameOf, exportPageOf, framesOf, layoutSource } from "../src/export";
 import { provenFlow } from "../src/folder";
 import type { ProofEvent, ProvenFlow } from "../src/types";
@@ -47,18 +48,24 @@ const events: ProofEvent[] = [
 
 describe("framesOf", () => {
   it("advances one recorded frame per exported frame away from checks", () => {
-    const times = framesOf([], 1, 25);
-    expect(times).toHaveLength(25);
-    expect(times[1]).toBeCloseTo(0.04);
+    const frames = framesOf({ events: [] }, 1, 25);
+    expect(frames).toHaveLength(25);
+    expect(frames[1]!.film).toBeCloseTo(0.04);
   });
 
-  it("plays at a quarter speed within half a second of a check, as the player does", () => {
-    const times = framesOf(events, 3, 25);
-    const slowed = times.filter((at) => Math.abs(at - 1) < 0.5).length;
-    expect(slowed).toBeGreaterThanOrEqual(97);
-    expect(slowed).toBeLessThanOrEqual(101);
-    expect(times.length).toBeGreaterThan(3 * 25 + 70);
-    expect(framesOf(events, 3, 25, false)).toHaveLength(75);
+  it("stands still at a check for as long as the player does, and is at real speed otherwise", () => {
+    const [hold] = clockOf({ events }).holds;
+    const frames = framesOf({ events }, 3, 25);
+    expect(frames.filter((each) => each.film === hold!.at).length).toBeCloseTo(hold!.for * 25, 0);
+    expect(frames.length).toBeCloseTo((3 + hold!.for) * 25, 0);
+    frames.slice(1).forEach((each, index) => expect(each.seen - frames[index]!.seen).toBeCloseTo(0.04, 1));
+  });
+
+  it("leaves every moment its time when it doesn't stand still", () => {
+    const [hold] = clockOf({ events }).holds;
+    const frames = framesOf({ events }, 3, 25, false);
+    expect(frames).toHaveLength(75);
+    expect(frames.at(-1)!.seen).toBeCloseTo(2.96 + hold!.for);
   });
 });
 

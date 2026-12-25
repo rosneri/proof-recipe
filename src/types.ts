@@ -33,6 +33,8 @@ export interface ProofEvent {
   takenAt?: string;
   /** The shown page's screenshot at that moment, relative to the run folder (shots/…). */
   shot?: string;
+  /** The recording does not show this moment, because the page had only just come: `shot` does. */
+  still?: true;
   /** The shown page captured as one HTML file at that moment, relative to the run folder (snaps/…). */
   html?: string;
   /** On a check or fail: what was tested, in words. */
@@ -77,6 +79,22 @@ export interface Clip {
 export interface Cut {
   at: number;
   page: number;
+}
+
+/** Where someone acted on a page: a click at a point, or a field typed in. Never what was typed. */
+export interface Touch {
+  /** Seconds from the start of the shown video. */
+  at: number;
+  /** Which of the clips it is on. */
+  page: number;
+  kind: "click" | "type";
+  /** The point, or the field's corner and size, as parts of the recording's width and height (0 to 1). */
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  /** The page at that moment, relative to the run folder (shots/…), when the recording may not have it. */
+  shot?: string;
 }
 
 /** A page an actor landed on: a load, a redirect's end, or an in-app route change. */
@@ -174,6 +192,7 @@ export interface ProofRecord {
   problems?: AppProblem[];
   clips?: Clip[];
   cuts?: Cut[];
+  touches?: Touch[];
   carries?: Carries;
 }
 
@@ -237,6 +256,7 @@ export interface ProvenFlow {
   extraVideos: string[];
   clips?: Clip[];
   cuts?: Cut[];
+  touches?: Touch[];
   /** The runner's clock at second 0, in milliseconds. */
   zeroAt?: number;
   events: ProofEvent[];
@@ -263,6 +283,8 @@ export interface ProvenFlow {
   scenario?: PlacedScenario;
   /** Where, when and against which version this one ran, when that isn't what the run says. */
   recorded?: RunStamp;
+  /** The command that records it again, as it was asked for. */
+  again?: string;
   /** Made before 1.0.0, when a check that was false could still look proved. */
   old?: true;
   /** Said beside a proof an update left in the player, or could not be sure about. */

@@ -24,6 +24,7 @@ import { filmsOf, inlined, filesBeside, inlinedPages, mostInlined, picturesOf, s
 import { inlinedPictures } from "./pictures.js";
 import { newKey, sealingKey, type Known } from "./sealed.js";
 import { searched } from "./search.js";
+import { commandOf } from "./again.js";
 import { pageOf, playerDataOf, playerOf } from "./player.js";
 import { hasTrail } from "./narrator.js";
 import { partsFolder } from "./parts.js";
@@ -125,6 +126,7 @@ export default class ProofReporter implements Reporter {
   private gatheredSoFar = 0;
   private suite: Suite | undefined;
   private maxFailures = 0;
+  private configFile: string | undefined;
   private readonly against: string;
   private readonly root: string;
   private readonly trail: string | ReadTrail | undefined;
@@ -166,6 +168,7 @@ export default class ProofReporter implements Reporter {
   onBegin(config: FullConfig, suite: Suite): void {
     this.suite = suite;
     this.maxFailures = config.maxFailures;
+    this.configFile = config.configFile;
     const like = config.projects[0]?.use;
     this.launch = { ...like?.launchOptions, ...(like?.channel && { channel: like.channel }) };
     if (process.argv.includes("--list")) return;
@@ -347,6 +350,7 @@ export default class ProofReporter implements Reporter {
       ...(one?.video !== undefined && { video: one.video }),
       extraVideos: one?.extraVideos ?? [],
       searched: one?.known ? "known" : "shapes",
+      again: commandOf(test, { file: specFileOf(test), flow: flowName(specFileOf(test)), configFile: this.configFile }),
     });
     // What was seen is gone, so nothing can be said to be proved.
     return { record, flow: one?.broken === undefined ? flow : { ...flow, verdict: "failed", error: one.broken } };

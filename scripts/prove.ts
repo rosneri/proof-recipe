@@ -33,6 +33,14 @@ function folderOf(flow: string): string | undefined {
   return projects().find((folder) => existsSync(`${flows}/${folder}/${file(flow)}`));
 }
 
+/** Whether a flow of this project has a namesake in another, so its name alone may mean that one. */
+function hasNamesake(project: string): boolean {
+  const folder: string = existsSync(`${flows}/${project}`) ? project : "web";
+  const others: string[] = projects().filter((each) => each !== folder);
+  const own = existsSync(`${flows}/${folder}`) ? readdirSync(`${flows}/${folder}`, { recursive: true, encoding: "utf8" }) : [];
+  return own.some((name) => name.endsWith(".proof.ts") && others.some((each) => existsSync(`${flows}/${each}/${name}`)));
+}
+
 /** How many letters differ, so a mistyped name still finds its flow. */
 function apart(a: string, b: string): number {
   let row: number[] = [...Array(b.length + 1).keys()];
@@ -70,7 +78,12 @@ function freePort(wanted: number): Promise<number> {
 
 async function answers(url: string): Promise<boolean> {
   try {
-    return (await fetch(url, { redirect: "manual" })).status < 500;
+    const plain = new URL(url);
+    const { username, password } = plain;
+    plain.username = plain.password = "";
+    // A name and password in the address are sent the way a browser does.
+    const headers: Record<string, string> = username === "" ? {} : { authorization: `Basic ${Buffer.from(`${decodeURIComponent(username)}:${decodeURIComponent(password)}`).toString("base64")}` };
+    return (await fetch(plain, { redirect: "manual", headers })).status < 500;
   } catch {
     return false;
   }
@@ -128,6 +141,12 @@ async function main(): Promise<number> {
         // An address of your own says where it ran better than the word that goes with the default one.
         PROOF_AGAINST: values["base-url"] !== undefined && values.against === "local" ? new URL(values["base-url"]).host : against,
         PROOF_BASE_URL: baseUrl,
+        PROOF_COMMAND: [
+          "npm run prove --",
+          ...(values.project === undefined && !hasNamesake(project) ? [] : ["--project", project]),
+          ...(against === "local" ? [] : ["--against", against]),
+          ...(values["base-url"] === undefined ? [] : ["--base-url", values["base-url"]]),
+        ].join("\n"),
         ...(into !== undefined && { PROOF_INTO: into }),
         ...(values.harmless && { PROOF_HARMLESS: values.harmless.join("\n") }),
         ...(values.commit !== undefined && { PROOF_COMMIT: values.commit }),

@@ -44,9 +44,14 @@ export function inlined(folder: string, flows: ProvenFlow[]): InlinedVideo[] {
   });
 }
 
+/** The pictures that are shown over a proof's recording, where it doesn't show the moment itself. */
+export function stillsOf({ events, touches = [] }: ProvenFlow): string[] {
+  return [...touches.map((touch) => touch.shot), ...events.map((event) => event.still && event.shot)].filter((file): file is string => typeof file === "string");
+}
+
 /** Every picture of these proofs, relative to the run folder. */
 export function picturesOf(flows: ProvenFlow[]): string[] {
-  return [...new Set(flows.flatMap((flow) => flow.events.flatMap((event) => [event.shot, ...(event.also ?? []).map((other) => other.shot)].filter((file): file is string => file !== undefined))))];
+  return [...new Set(flows.flatMap((flow) => [...flow.events.flatMap((event) => [event.shot, ...(event.also ?? []).map((other) => other.shot)].filter((file): file is string => file !== undefined)), ...stillsOf(flow)]))];
 }
 
 /** The pictures and saved pages, for a player whose parts are all beside it. */

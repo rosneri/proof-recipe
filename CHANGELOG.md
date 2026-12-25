@@ -3,6 +3,47 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 2.0.0
+
+Clear to watch: someone who has never seen the tool understands a proof in two minutes.
+
+**What can change for you**
+
+- The player is a new page. Everything the old one had is there, but not where it was: the switches are in one
+  settings menu (⚙), and "Show all" is "All on one page". A failed proof opens on its reason and a picture;
+  the moment is one click away.
+- Times count the holds. 1× is real speed, the video stands still on each check long enough to read it, and
+  that counts: a check at 12.3 s of the recording can be "0:21" in the player, the video and `summary.md`.
+  `at` in `run.json` is still the recording's own second. Playing slowly around checks is gone.
+- An exported video begins with a card: the claim, the result and the version, for 3 to 8 seconds.
+- `npm run export -- --no-slow` is now `--no-hold`. The old name works. The same goes for `slow` and `hold` in code.
+- `playerOf` and `readPlayer` have no `diagrams`: they are drawn from the run.
+
+**New**
+
+- Each click and each field that is typed in is pointed at, in the player and the exported video. The player
+  draws it, so your page and the evidence are not touched and nothing gets slower.
+- The first screen says the result and why, the claim, the version, where and when, over a real picture.
+- "Run this yourself": the exact command that records a proof again.
+- A link opens a proof at a check, a step or a second. In a file, the same key copies where it is in words.
+- Every proof with its result is one click (or L) away, and the browser's tab says the result.
+- Full screen keeps the caption, the timeline and the keys, and shows a phone's recording whole.
+- The page works on a phone, by keyboard and with a screen reader, in light and dark.
+- Compare lines the variations up by step, with pictures.
+- A large player opens at once: recordings and saved pages are read when they are needed.
+- Without scripts the file still shows the results, the steps, the checks and a picture.
+
+**Fixed**
+
+- The recording stands on what a check saw. It could stand up to a tenth of a second before it.
+- A window opened after a password was typed could see an error from the masks.
+- The recording could still show the page before when a slow page came at last. The check's own picture is shown there.
+- A window smaller than `recordingSize` is filmed at its own size, without a grey border.
+- Some browsers kept an old picture on screen when a check was picked right after the player opened.
+- A check that was tried again and then held is one check, not a failure beside it.
+- Diagrams: arrowheads that were missing in all but the first drawing, cropped pictures, failed checks that were left
+  out of a full card, and failed reads that were folded away as "1 read".
+
 ## 1.0.0
 
 Honest and safe: green can be believed, and you know what a player carries before you send it.
@@ -82,7 +123,7 @@ Some proofs that passed will fail now. Each message says what to write.
 - `proof.notCovered("…")` lists what a proof does not show, next to its result.
 - A failure is marked where it happened, also outside a check, with one plain sentence about what was
   expected and what was seen, the last picture before it, and what the app itself did wrong meanwhile.
-- A run with a failure opens on the proof that failed, at that moment.
+- A run with a failure opens on the proof that failed.
 - With retries, the last try counts and earlier ones are one click away.
 - Checks show the page they looked at, a second page beside it when they looked at two, and what they tested.
 - Playwright's own `page` is filmed like any actor's, and an actor's browser gets everything your config's

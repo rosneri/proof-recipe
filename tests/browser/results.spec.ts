@@ -117,17 +117,19 @@ test.describe("a run that ends in every way", () => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(pathToFileURL(join(ended.folder!, "index.html")).href);
-    await expect(page).toHaveTitle(/^2 proved, 9 failed/);
-    const current = page.locator("section.current");
+    await expect(page).toHaveTitle(/^✕ failed: known, but it broke outside a check · 11 of 16 not proved/);
+    const current = page.locator(".shell.current");
     await expect(current.locator("h2")).toHaveText("failed: known, but it broke outside a check");
     await expect(current.locator(".came")).toContainText("✕ Failed at");
-    await expect(page.locator(".focusbar")).toContainText("2 proved, 9 failed");
+    await expect(page.locator("#topbar")).toContainText("2 proved, 9 failed");
+    // The card is over the page as it broke, and the moment is a click away.
+    await expect(current.locator(".lead .still")).toBeVisible();
+    await current.locator(".came .jump").click();
     await expect(current.locator(".mk.picked")).toHaveClass(/fail/);
     // Next, the one that was tried twice: its first try is one click away.
-    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-    await page.locator("#exitfocus").click();
-    const second = page.locator("section", { has: page.locator("h2", { hasText: "proved on the 2nd try" }) });
-    await expect(second.locator(".came")).toHaveText("✓ Proved on the 2nd try");
+    await page.locator("#spread").click();
+    const second = page.locator("#flows .proof", { has: page.locator("h2", { hasText: "proved on the 2nd try" }) });
+    await expect(second.locator(".came").first()).toHaveText("✓ Proved on the 2nd try");
     await second.getByRole("button", { name: "Try 1: Failed" }).click();
     await expect(second.locator(".earlier .came")).toContainText("✕ Failed");
     expect(errors).toEqual([]);

@@ -98,10 +98,10 @@ describe("the sequence diagram", () => {
   it("writes Mermaid that names the step and escapes what Mermaid reads as syntax", () => {
     const text = sequenceMermaid({
       lifelines: ["member", "app"],
-      bands: [{ number: 0, title: "Pay; then #check", at: 1, actor: "member", items: [] }],
+      bands: [{ number: 0, title: "Pay; then #check", at: 1, time: "0:01", actor: "member", items: [] }],
     });
     expect(text).toContain("participant p0 as member");
-    expect(text).toContain("Note over p0,p1: 1 · Pay#59; then #35;check (1.0 s)");
+    expect(text).toContain("Note over p0,p1: 1 · Pay#59; then #35;check (0:01)");
   });
 
   it("draws SVG whose parts seek the video", () => {
@@ -147,8 +147,9 @@ describe("the diagrams in the run's files", () => {
     expect(summaryOf(run)).toContain("## Diagrams");
     expect(mermaidOf(bought).match(/```mermaid/g)).toHaveLength(2);
     const html = playerOf(run);
-    expect(html).toContain('id="diagrams"');
-    expect(html).not.toMatch(/id="diagrams">[^<]*<svg/);
+    const about = JSON.parse(/id="about">([^<]*)</.exec(html)![1]!) as { diagrams: Array<{ svg: string }> };
+    expect(about.diagrams.length).toBeGreaterThan(0);
+    expect(html).not.toMatch(/id="about">[^<]*<svg/);
   });
 });
 

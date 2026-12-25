@@ -33,11 +33,6 @@ export function stillPage(html: string): string {
   return /<head[^>]*>/i.test(clean) ? clean.replace(/<head[^>]*>/i, (head) => `${head}${still}`) : `${still}${clean}`;
 }
 
-/** Changes what is written in a drawing and leaves the pictures in it. */
-function outsidePictures(svg: string, change: (text: string) => string): string {
-  return svg.split(/(data:[\w/+.-]+;base64,[A-Za-z0-9+/=]*)/).map((part, at) => (at % 2 === 1 ? part : change(part))).join("");
-}
-
 export const madeBefore = "Made before honest results: run it again to know. Its recording and pictures could not be cleaned, nor values that should have been masked.";
 
 /** The same player with its proofs marked, its addresses cleaned and its saved pages made still. */
@@ -50,7 +45,6 @@ export function broughtUp(player: PlayerData): PlayerData {
   return {
     ...player,
     pages,
-    diagrams: player.diagrams.map(({ sequence, pages: map }) => ({ sequence: outsidePictures(sequence, rule), pages: outsidePictures(map, rule) })),
     run: {
       ...everyText(rest, rule),
       flows: flows.map((flow) => {
