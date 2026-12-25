@@ -87,13 +87,14 @@ Everything the product repo would otherwise have to change goes here, in the pro
 1. Ask for, or choose, one happy-path user goal. One claim per file in
    `flows/web/<name>.proof.ts`, based on `flows/web/member-updates-their-name.proof.ts`.
 2. A step is what a person does; a check is what they see; put exact accounts, ids and settings
-   in a `hint`. Prefer role and label locators. Give checks a `severity` where it matters.
+   in a `hint`. A check needs an `expect`, a wait for something named, or `true` from a helper;
+   list what is stubbed or left out with `proof.notCovered("…")`. Prefer role and label locators. Give checks a `severity` where it matters.
 3. Several versions of the same goal go in `variations()`: a plain-language `description` on each
    entry (setup, action, expected outcome, in short sentences), a `description` option for the
    claim, and a `title` on an entry only when its key (shown in Title Case) reads badly.
 4. Start the app (or use staging), then run
    `npm run prove -- <name> --against local|staging` (clone) or Playwright with your config
-   (package). It exits non-zero when a flow fails, after writing the player.
+   (package). It exits non-zero when a flow fails, never runs or checks nothing, after writing the player.
 5. Open `out/<run>/index.html` and confirm the opening card says what the proof shows (give the
    test a `description` annotation), the video starts on a drawn page and plays, the steps line up, and a deliberately
    wrong check shows as failed. Fix the flow, not the tool, if it flakes.
@@ -126,6 +127,8 @@ To change a player that already exists, record only what changed with
 - *Signed-in actors land on the sign-in page*: the saved state is stale or the role isn't in
   `signedIn`; delete `.auth/<role>.json` and re-run setup.
 - *Playwright's own `page` isn't recorded*: use `actors.open("role")`.
+- *"This check tests nothing"*: the check was given a click, a pause or a bare element. The message
+  shows the forms that work.
 - *Server rows land under the wrong step*: prefer trace ids over time placement.
 
 Changing proof-recipe itself is a different job: every feature also extends `flows/selftest/`.

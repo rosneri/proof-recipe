@@ -1,544 +1,634 @@
-[
-  {
-    "flow": "01-sign-in",
-    "title": "ada signs in and lands on her account",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "ada",
-    "actors": [
-      "ada"
-    ],
-    "trailRead": true,
-    "events": [
-      {
-        "kind": "step",
-        "text": "Open her account while signed out",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "She is sent to the sign-in page"
-      },
-      {
-        "kind": "hint",
-        "text": "A wrong password must not sign her in, and must say so"
-      },
-      {
-        "kind": "step",
-        "text": "Try a wrong password",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "Harbor says the details do not match"
-      },
-      {
-        "kind": "step",
-        "text": "Sign in with the right password",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "She lands on her profile"
-      },
-      {
-        "kind": "check",
-        "text": "The header greets her by name"
-      },
-      {
-        "kind": "step",
-        "text": "Read her profile back",
-        "actor": "ada"
-      },
-      {
-        "kind": "snapshot",
-        "text": "The account page after signing in, as HTML (the avatar canvas comes back as a photo)"
-      },
-      {
-        "kind": "check",
-        "text": "Saving the page did not open its Sign out link"
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      },
-      {
-        "name": "action_of_step_3",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 2
-      },
-      {
-        "name": "sign_in",
-        "outcome": "done",
-        "actor": "test",
-        "effect": "write",
-        "step": 2
-      },
-      {
-        "name": "action_of_step_4",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 3
-      },
-      {
-        "name": "new_sign_in_email_sent",
-        "actor": "test",
-        "effect": "write",
-        "step": 2
-      },
-      {
-        "name": "read_profile",
-        "outcome": "done",
-        "actor": "test",
-        "effect": "read",
-        "step": 3
-      }
-    ]
-  },
-  {
-    "flow": "02-name-update",
-    "title": "a member changes their display name › short",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "ada",
-    "actors": [
-      "ada"
-    ],
-    "trailRead": true,
-    "scenario": {
-      "group": "a member changes their display name",
-      "name": "short",
-      "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
-      "description": "Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.",
-      "params": {
-        "typed": "Ada L.",
-        "saved": "Ada L.",
-        "accepted": "true"
-      },
-      "forksAt": 1
+{
+  "player": "3367a031fd1942ca683a8c1611921c55097ab5eb1b610808aa49af64e879bdcc",
+  "proofs": [
+    {
+      "flow": "01-sign-in",
+      "title": "ada signs in and lands on her account",
+      "project": "selftest",
+      "verdict": "proved",
+      "problems": [
+        {
+          "kind": "failed request",
+          "text": "POST /api/session: 401"
+        }
+      ],
+      "shown": "ada",
+      "actors": [
+        "ada"
+      ],
+      "trailRead": true,
+      "events": [
+        {
+          "kind": "step",
+          "text": "Open her account while signed out",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "She is sent to the sign-in page"
+        },
+        {
+          "kind": "hint",
+          "text": "A wrong password must not sign her in, and must say so"
+        },
+        {
+          "kind": "step",
+          "text": "Try a wrong password",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "Harbor says the details do not match"
+        },
+        {
+          "kind": "step",
+          "text": "Sign in with the right password",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "She lands on her profile"
+        },
+        {
+          "kind": "check",
+          "text": "The header greets her by name"
+        },
+        {
+          "kind": "step",
+          "text": "Read her profile back",
+          "actor": "ada"
+        },
+        {
+          "kind": "snapshot",
+          "text": "The account page after signing in, as HTML (the avatar canvas comes back as a photo)"
+        },
+        {
+          "kind": "check",
+          "text": "Saving the page did not open its Sign out link"
+        }
+      ],
+      "trail": [
+        {
+          "name": "action_of_step_1",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "action_of_step_2",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "action_of_step_3",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 2
+        },
+        {
+          "name": "sign_in",
+          "outcome": "done",
+          "actor": "test",
+          "effect": "write",
+          "step": 2
+        },
+        {
+          "name": "action_of_step_4",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 3
+        },
+        {
+          "name": "new_sign_in_email_sent",
+          "actor": "test",
+          "effect": "write",
+          "step": 2
+        },
+        {
+          "name": "read_profile",
+          "outcome": "done",
+          "actor": "test",
+          "effect": "read",
+          "step": 3
+        }
+      ]
     },
-    "events": [
-      {
-        "kind": "step",
-        "text": "Sign in and open the profile",
-        "actor": "ada"
+    {
+      "flow": "02-name-update",
+      "title": "a member changes their display name › short",
+      "project": "selftest",
+      "verdict": "proved",
+      "problems": [],
+      "shown": "ada",
+      "actors": [
+        "ada"
+      ],
+      "trailRead": true,
+      "scenario": {
+        "group": "a member changes their display name",
+        "name": "short",
+        "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
+        "description": "Ada is signed in and changes her display name to the short name Ada L. Harbor saves it exactly as typed, and the header shows Ada L.",
+        "params": {
+          "typed": "Ada L.",
+          "saved": "Ada L.",
+          "accepted": "true"
+        },
+        "forksAt": 1
       },
-      {
-        "kind": "check",
-        "text": "The profile form shows"
-      },
-      {
-        "kind": "check",
-        "text": "The name starts as Ada"
-      },
-      {
-        "kind": "step",
-        "text": "Type the name \"Ada L.\" and save",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "Harbor says it is saved"
-      },
-      {
-        "kind": "check",
-        "text": "The header shows Ada L."
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      },
-      {
-        "name": "save_profile",
-        "outcome": "done",
-        "actor": "test",
-        "effect": "write",
-        "step": 1
-      }
-    ]
-  },
-  {
-    "flow": "02-name-update",
-    "title": "a member changes their display name › padded",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "ada",
-    "actors": [
-      "ada"
-    ],
-    "trailRead": true,
-    "recordedLater": true,
-    "scenario": {
-      "group": "a member changes their display name",
-      "name": "padded",
-      "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
-      "description": "Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.",
-      "params": {
-        "typed": "  Ada Lovelace  ",
-        "saved": "Ada Lovelace",
-        "accepted": "true"
-      },
-      "forksAt": 1
+      "events": [
+        {
+          "kind": "step",
+          "text": "Sign in and open the profile",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "The profile form shows"
+        },
+        {
+          "kind": "check",
+          "text": "The name starts as Ada"
+        },
+        {
+          "kind": "step",
+          "text": "Type the name \"Ada L.\" and save",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "Harbor says it is saved"
+        },
+        {
+          "kind": "check",
+          "text": "The header shows Ada L."
+        }
+      ],
+      "trail": [
+        {
+          "name": "action_of_step_1",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "action_of_step_2",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "save_profile",
+          "outcome": "done",
+          "actor": "test",
+          "effect": "write",
+          "step": 1
+        }
+      ]
     },
-    "events": [
-      {
-        "kind": "step",
-        "text": "Sign in and open the profile",
-        "actor": "ada"
+    {
+      "flow": "02-name-update",
+      "title": "a member changes their display name › padded",
+      "project": "selftest",
+      "verdict": "proved",
+      "problems": [],
+      "shown": "ada",
+      "actors": [
+        "ada"
+      ],
+      "trailRead": true,
+      "recordedLater": true,
+      "scenario": {
+        "group": "a member changes their display name",
+        "name": "padded",
+        "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
+        "description": "Ada types her full name with extra spaces before and after it. Harbor trims the spaces, saves Ada Lovelace, and the header shows the trimmed name.",
+        "params": {
+          "typed": "  Ada Lovelace  ",
+          "saved": "Ada Lovelace",
+          "accepted": "true"
+        },
+        "forksAt": 1
       },
-      {
-        "kind": "check",
-        "text": "The profile form shows"
-      },
-      {
-        "kind": "check",
-        "text": "The name starts as Ada"
-      },
-      {
-        "kind": "step",
-        "text": "Type the name \"Ada Lovelace\" and save",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "Harbor says it is saved"
-      },
-      {
-        "kind": "check",
-        "text": "The header shows Ada Lovelace"
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      },
-      {
-        "name": "save_profile",
-        "outcome": "done",
-        "actor": "test",
-        "effect": "write",
-        "step": 1
-      }
-    ]
-  },
-  {
-    "flow": "02-name-update",
-    "title": "a member changes their display name › too-long",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "ada",
-    "actors": [
-      "ada"
-    ],
-    "trailRead": true,
-    "scenario": {
-      "group": "a member changes their display name",
-      "name": "too-long",
-      "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
-      "title": "Names Over 24 Characters Are Refused",
-      "description": "Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.",
-      "params": {
-        "typed": "Augusta Ada King, Countess of Lovelace",
-        "saved": "Ada",
-        "accepted": "false"
-      },
-      "forksAt": 1
+      "events": [
+        {
+          "kind": "step",
+          "text": "Sign in and open the profile",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "The profile form shows"
+        },
+        {
+          "kind": "check",
+          "text": "The name starts as Ada"
+        },
+        {
+          "kind": "step",
+          "text": "Type the name \"Ada Lovelace\" and save",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "Harbor says it is saved"
+        },
+        {
+          "kind": "check",
+          "text": "The header shows Ada Lovelace"
+        }
+      ],
+      "trail": [
+        {
+          "name": "action_of_step_1",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "action_of_step_2",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "save_profile",
+          "outcome": "done",
+          "actor": "test",
+          "effect": "write",
+          "step": 1
+        }
+      ]
     },
-    "events": [
-      {
-        "kind": "step",
-        "text": "Sign in and open the profile",
-        "actor": "ada"
+    {
+      "flow": "02-name-update",
+      "title": "a member changes their display name › too-long",
+      "project": "selftest",
+      "verdict": "proved",
+      "problems": [
+        {
+          "kind": "failed request",
+          "text": "PUT /api/profile: 422"
+        }
+      ],
+      "shown": "ada",
+      "actors": [
+        "ada"
+      ],
+      "trailRead": true,
+      "scenario": {
+        "group": "a member changes their display name",
+        "name": "too-long",
+        "groupDescription": "A crew member renames themselves on the profile page. Harbor accepts names of 1 to 24 characters, trims stray spaces, and refuses anything longer.",
+        "title": "Names Over 24 Characters Are Refused",
+        "description": "Ada types a name longer than 24 characters. Harbor refuses it with a message about the limit, and her name stays Ada in the header.",
+        "params": {
+          "typed": "Augusta Ada King, Countess of Lovelace",
+          "saved": "Ada",
+          "accepted": "false"
+        },
+        "forksAt": 1
       },
-      {
-        "kind": "check",
-        "text": "The profile form shows"
-      },
-      {
-        "kind": "check",
-        "text": "The name starts as Ada"
-      },
-      {
-        "kind": "step",
-        "text": "Type the name \"Augusta Ada King, Countess of Lovelace\" and save",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "Harbor explains the limit"
-      },
-      {
-        "kind": "check",
-        "text": "The header shows Ada"
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      },
-      {
-        "name": "save_profile",
-        "outcome": "done",
-        "actor": "test",
-        "effect": "write",
-        "step": 1
-      }
-    ]
-  },
-  {
-    "flow": "03-profile-page-kept",
-    "title": "the profile page is kept as HTML, fields and all, without its secrets",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "ada",
-    "actors": [
-      "ada"
-    ],
-    "trailRead": true,
-    "events": [
-      {
-        "kind": "step",
-        "text": "Sign in and open the profile",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "The profile form shows"
-      },
-      {
-        "kind": "step",
-        "text": "Fill in the form",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "The name is typed"
-      },
-      {
-        "kind": "check",
-        "text": "The advanced details are open"
-      },
-      {
-        "kind": "hint",
-        "text": "The recovery code and the password are blanked in the capture, not stored"
-      },
-      {
-        "kind": "snapshot",
-        "text": "The filled profile, as HTML"
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      }
-    ]
-  },
-  {
-    "flow": "04-crew-sees-the-new-name",
-    "title": "grace sees the name ada saved",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "ada",
-    "actors": [
-      "ada",
-      "grace"
-    ],
-    "trailRead": true,
-    "events": [
-      {
-        "kind": "step",
-        "text": "Ada signs in",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "Ada's profile shows"
-      },
-      {
-        "kind": "step",
-        "text": "Ada renames herself",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "Harbor says it is saved"
-      },
-      {
-        "kind": "step",
-        "text": "Grace signs in as an admin",
-        "actor": "grace"
-      },
-      {
-        "kind": "check",
-        "text": "Grace lands on the crew list"
-      },
-      {
-        "kind": "check",
-        "text": "The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name"
-      },
-      {
-        "kind": "step",
-        "text": "Grace opens billing and looks for Ada's invoice",
-        "actor": "grace"
-      },
-      {
-        "kind": "check",
-        "text": "The billing tab shows without a reload"
-      },
-      {
-        "kind": "check",
-        "text": "Grace is still on the billing tab"
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      },
-      {
-        "name": "profile_changed_audit",
-        "actor": "test",
-        "effect": "write",
-        "step": 1
-      },
-      {
-        "name": "action_of_step_3",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 2
-      },
-      {
-        "name": "action_of_step_4",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 3
-      },
-      {
-        "name": "look_up_invoice",
-        "outcome": "failed",
-        "actor": "test",
-        "effect": "read",
-        "step": 3
-      }
-    ]
-  },
-  {
-    "flow": "05-on-a-phone",
-    "title": "ada renames herself on her phone",
-    "project": "selftest",
-    "verdict": "proved",
-    "shown": "ada",
-    "actors": [
-      "ada"
-    ],
-    "trailRead": true,
-    "events": [
-      {
-        "kind": "step",
-        "text": "Sign in on the phone",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "The profile shows"
-      },
-      {
-        "kind": "step",
-        "text": "Change the name and tap Save",
-        "actor": "ada"
-      },
-      {
-        "kind": "check",
-        "text": "It was saved"
-      }
-    ],
-    "trail": [
-      {
-        "name": "action_of_step_1",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "read",
-        "step": 0
-      },
-      {
-        "name": "action_of_step_2",
-        "outcome": "done",
-        "actor": "example-user",
-        "effect": "write",
-        "step": 1
-      }
-    ]
-  }
-]
+      "events": [
+        {
+          "kind": "step",
+          "text": "Sign in and open the profile",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "The profile form shows"
+        },
+        {
+          "kind": "check",
+          "text": "The name starts as Ada"
+        },
+        {
+          "kind": "step",
+          "text": "Type the name \"Augusta Ada King, Countess of Lovelace\" and save",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "Harbor explains the limit"
+        },
+        {
+          "kind": "check",
+          "text": "The header shows Ada"
+        }
+      ],
+      "trail": [
+        {
+          "name": "action_of_step_1",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "action_of_step_2",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "save_profile",
+          "outcome": "done",
+          "actor": "test",
+          "effect": "write",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "flow": "03-profile-page-kept",
+      "title": "the profile page is kept as HTML, fields and all, without its secrets",
+      "project": "selftest",
+      "verdict": "proved",
+      "problems": [],
+      "shown": "ada",
+      "actors": [
+        "ada"
+      ],
+      "trailRead": true,
+      "events": [
+        {
+          "kind": "step",
+          "text": "Sign in and open the profile",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "The profile form shows"
+        },
+        {
+          "kind": "step",
+          "text": "Fill in the form",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "The name is typed"
+        },
+        {
+          "kind": "check",
+          "text": "The advanced details are open"
+        },
+        {
+          "kind": "hint",
+          "text": "The recovery code and the password are blanked in the capture, not stored"
+        },
+        {
+          "kind": "snapshot",
+          "text": "The filled profile, as HTML"
+        }
+      ],
+      "trail": [
+        {
+          "name": "action_of_step_1",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "action_of_step_2",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "flow": "04-crew-sees-the-new-name",
+      "title": "grace sees the name ada saved",
+      "project": "selftest",
+      "verdict": "proved",
+      "problems": [
+        {
+          "kind": "failed request",
+          "text": "GET /api/invoices/ada: 404"
+        }
+      ],
+      "shown": "ada",
+      "actors": [
+        "ada",
+        "grace"
+      ],
+      "trailRead": true,
+      "events": [
+        {
+          "kind": "step",
+          "text": "Ada signs in",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "Ada's profile shows"
+        },
+        {
+          "kind": "step",
+          "text": "Ada renames herself",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "Harbor says it is saved"
+        },
+        {
+          "kind": "step",
+          "text": "Grace signs in as an admin",
+          "actor": "grace"
+        },
+        {
+          "kind": "check",
+          "text": "Grace lands on the crew list"
+        },
+        {
+          "kind": "check",
+          "text": "The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name"
+        },
+        {
+          "kind": "step",
+          "text": "Grace opens billing and looks for Ada's invoice",
+          "actor": "grace"
+        },
+        {
+          "kind": "check",
+          "text": "The billing tab shows without a reload"
+        },
+        {
+          "kind": "check",
+          "text": "Grace is still on the billing tab"
+        }
+      ],
+      "trail": [
+        {
+          "name": "action_of_step_1",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "action_of_step_2",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "profile_changed_audit",
+          "actor": "test",
+          "effect": "write",
+          "step": 1
+        },
+        {
+          "name": "action_of_step_3",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 2
+        },
+        {
+          "name": "action_of_step_4",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 3
+        },
+        {
+          "name": "look_up_invoice",
+          "outcome": "failed",
+          "actor": "test",
+          "effect": "read",
+          "step": 3
+        }
+      ]
+    },
+    {
+      "flow": "05-on-a-phone",
+      "title": "ada renames herself on her phone",
+      "project": "selftest",
+      "verdict": "proved",
+      "problems": [],
+      "shown": "ada",
+      "actors": [
+        "ada"
+      ],
+      "trailRead": true,
+      "events": [
+        {
+          "kind": "step",
+          "text": "Sign in on the phone",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "The profile shows"
+        },
+        {
+          "kind": "step",
+          "text": "Change the name and tap Save",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "It was saved"
+        }
+      ],
+      "trail": [
+        {
+          "name": "action_of_step_1",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "action_of_step_2",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "flow": "06-not-yet",
+      "title": "a half-typed name survives a reload",
+      "project": "selftest",
+      "verdict": "known",
+      "error": "“The half-typed name is still there” did not hold. Expected the field “Display name” to hold \"Ada Lov\". Saw \"Ada\".",
+      "notCovered": [
+        "Drafts kept between two devices"
+      ],
+      "problems": [],
+      "shown": "ada",
+      "actors": [
+        "ada"
+      ],
+      "trailRead": true,
+      "events": [
+        {
+          "kind": "step",
+          "text": "Sign in and type half a name",
+          "actor": "ada"
+        },
+        {
+          "kind": "check",
+          "text": "The form is ready, with the name typed"
+        },
+        {
+          "kind": "step",
+          "text": "Reload the page",
+          "actor": "ada"
+        },
+        {
+          "kind": "fail",
+          "text": "The half-typed name is still there"
+        }
+      ],
+      "trail": [
+        {
+          "name": "action_of_step_1",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "read",
+          "step": 0
+        },
+        {
+          "name": "action_of_step_2",
+          "outcome": "done",
+          "actor": "example-user",
+          "effect": "write",
+          "step": 1
+        }
+      ]
+    },
+    {
+      "flow": "06-not-yet",
+      "title": "a member pays the yearly dues",
+      "project": "selftest",
+      "verdict": "skipped",
+      "error": "Harbor has no payments yet.",
+      "problems": [],
+      "shown": "none",
+      "actors": [],
+      "trailRead": false,
+      "events": [],
+      "trail": []
+    }
+  ]
+}

@@ -34,10 +34,18 @@ try {
   const updated = JSON.parse(readFileSync(`${out}${run}/run.json`, "utf8")) as ProofRun;
   const later = updated.flows.filter((flow) => flow.recorded);
   expectThat(later.length === 1 && later[0]?.scenario?.name === "padded", "update: only the variation recorded again is replaced");
-  expectThat(updated.flows.length === 7, "update: every other proof is still there");
+  expectThat(updated.flows.length === 9, "update: every other proof is still there");
   expectThat((await page.locator("#where").innerText()).includes("1 proof recorded later"), "update: the header says one proof was recorded later");
   expectThat((await page.locator("#flows section p.mute", { hasText: "recorded later:" }).count()) === 1, "update: that proof says when it was recorded");
   expectThat(existsSync(`${out}${run}/replaced`), "update: the previous player is kept in replaced/");
+
+  // The result is the first thing read, and what is not proved says why without counting as failed.
+  expectThat((await page.locator("h1").innerText()) === "7 proved, 1 skipped, 1 failed as expected", "result: the headline counts each kind of ending");
+  const came = async (title: string): Promise<string> => page.locator("#flows > section", { has: page.locator("h2", { hasText: title }) }).locator(".came").innerText();
+  expectThat((await came("a member pays the yearly dues")) === "– Skipped. Harbor has no payments yet.", "result: a skipped proof gives its reason");
+  const known: string = await came("a half-typed name survives a reload");
+  expectThat(known.startsWith("– Known failure") && known.includes('Expected the field “Display name” to hold "Ada Lov". Saw "Ada".'), "result: a known failure says what was expected and seen");
+  expectThat((await page.locator("#flows > section", { hasText: "a half-typed name" }).locator(".lead").textContent())?.includes("Drafts kept between two devices") === true, "result: the card lists what the proof does not cover");
 
   const section: Locator = page.locator("#flows section", { hasText: "the profile page is kept as HTML" }).first();
   await section.scrollIntoViewIfNeeded();

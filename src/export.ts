@@ -2,6 +2,7 @@ import type { Browser, Page } from "@playwright/test";
 import { availableParallelism } from "node:os";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { saidOf, verdicts } from "./result.js";
 import type { ProofEvent, ProofRun, ProvenFlow } from "./types.js";
 import { webmOf, type EncodedFrame } from "./webm.js";
 
@@ -75,7 +76,7 @@ video{position:absolute;display:block;background:#000}
 .panel{display:flex;flex-direction:column;gap:14px;background:var(--panel);border-radius:12px;padding:20px;overflow:hidden}
 h1{margin:0;font-size:28px;line-height:1.2}
 .meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--mute);font-size:18px}
-.verdict{padding:2px 10px;border-radius:6px;font-weight:600;color:#16191c;background:var(--ok)}.verdict.failed{background:var(--bad)}
+.verdict{padding:2px 10px;border-radius:6px;font-weight:600;color:#16191c;background:var(--ok)}.verdict.bad{background:var(--bad)}.verdict.none{background:var(--mute)}
 .steps{flex:1;overflow:hidden;display:flex;flex-direction:column;gap:6px;position:relative}
 .step{border-radius:10px;padding:8px 12px;background:var(--row);color:var(--mute)}
 .step .t{display:flex;gap:10px}.step .n{flex:none;width:1.6em;color:var(--mute)}
@@ -134,7 +135,7 @@ const video = $("video");
 const stage = $("stage");
 if (!settings.panel) document.body.classList.add("nopanel");
 $("title").textContent = flow.title;
-const verdict = el("span", "verdict" + (flow.verdict === "failed" ? " failed" : ""), flow.verdict);
+const verdict = el("span", "verdict " + settings.said.tone, settings.said.sign + " " + settings.said.label);
 $("meta").append(verdict, el("span", "", flow.project));
 if (flow.scenario && flow.scenario.params) $("meta").append(el("span", "", Object.entries(flow.scenario.params).map(([key, value]) => key + ": " + value).join(" · ")));
 $("error").textContent = flow.error || "";
@@ -317,7 +318,7 @@ window.finish = async () => { await encoder.flush(); encoder.close(); if (window
 
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
 export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?: number } = {}): string {
-  const settings = { panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
+  const settings = { said: saidOf(flow), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${flow.flow}</title>
 <style>${style}</style></head><body>
@@ -472,7 +473,8 @@ export async function exportRun(
   const written: string[] = [];
   const chosen: ProvenFlow[] = run.flows.filter(
     (flow) =>
-      (!options.failed || flow.verdict === "failed") &&
+      flow.triedAgain !== true &&
+      (!options.failed || (verdicts[flow.verdict] ?? verdicts.failed).fails) &&
       (!options.only || flow.flow.includes(options.only) || flow.title.includes(options.only)),
   );
   for (const flow of chosen) {

@@ -19,8 +19,10 @@ import { inlined, inlinedPages, inlinedShots } from "./media.js";
 import { playerOf } from "./player.js";
 import { hasTrail, recordName } from "./narrator.js";
 import { placedShots } from "./shots.js";
+import { counted, headlineOf, runFails, saidOf } from "./result.js";
 import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
+import { isProof, reasonOf, specFileOf, type Around } from "./tests.js";
 import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail } from "./types.js";
 
 type Attachment = TestResult["attachments"][number];
@@ -40,10 +42,20 @@ export interface ProofReporterOptions {
   into?: string;
 }
 
-interface Ended {
+interface Told {
   flow: ProvenFlow;
   record: ProofRecord;
 }
+
+/** One try of a test, with its files already in the run folder. */
+interface Try {
+  result: TestResult;
+  record: ProofRecord;
+  video?: string;
+  extraVideos: string[];
+}
+
+const nothing: ProofRecord = { shown: "none", events: [], actors: [], traces: [] };
 
 const margin = 5_000;
 const longest = 60 * 60 * 1000;
@@ -61,15 +73,8 @@ function commitOf(): string {
 
 function recordOf(result: TestResult): ProofRecord {
   const attached: Attachment | undefined = result.attachments.find((a) => a.name === recordName);
-  if (attached?.body === undefined) return { shown: "none", events: [], actors: [], traces: [] };
+  if (attached?.body === undefined) return nothing;
   return JSON.parse(attached.body.toString("utf8")) as ProofRecord;
-}
-
-/** The spec file a test is written in (a test made by `variations()` is located in this package). */
-function specFileOf(test: TestCase): string {
-  let suite: Suite | undefined = test.parent;
-  while (suite && suite.type !== "file") suite = suite.parent;
-  return suite?.location?.file ?? test.location.file;
 }
 
 async function trailReader(path: string | ReadTrail | undefined): Promise<ReadTrail | undefined> {
@@ -80,9 +85,36 @@ async function trailReader(path: string | ReadTrail | undefined): Promise<ReadTr
   return loaded.readTrail;
 }
 
+function describedBy(test: TestCase): { description?: string } {
+  const description: string | undefined = test.annotations.find((each) => each.type === "description")?.description;
+  return description === undefined ? {} : { description };
+}
+
+function expectedOf(test: TestCase): "passed" | "failed" | "skipped" {
+  return test.expectedStatus === "failed" || test.expectedStatus === "skipped" ? test.expectedStatus : "passed";
+}
+
+/** What the terminal says: the count, then a line for each proof that is not proved. */
+function endingOf(run: ProofRun): string {
+  const flows: ProvenFlow[] = counted(run.flows);
+  return [
+    `${headlineOf(run.flows)}.`,
+    ...flows
+      .filter((flow) => flow.verdict !== "proved" || (flow.tries ?? 1) > 1)
+      .map((flow) => {
+        const { sign, label } = saidOf(flow);
+        return `  ${sign} ${flow.title} (${flow.project}): ${label}.${flow.error ? ` ${flow.error}` : ""}`;
+      }),
+    ...(run.otherFailures ? [`${run.otherFailures} other ${run.otherFailures === 1 ? "test" : "tests"} failed. ${run.otherFailures === 1 ? "It doesn't" : "They don't"} use proof, so ${run.otherFailures === 1 ? "it isn't" : "they aren't"} in the player.`] : []),
+  ].join("\n");
+}
+
 export default class ProofReporter implements Reporter {
   private readonly startedAt = new Date();
-  private readonly ended: Ended[] = [];
+  private readonly tries = new Map<TestCase, Try[]>();
+  private copied = 0;
+  private suite: Suite | undefined;
+  private maxFailures = 0;
   private readonly against: string;
   private readonly root: string;
   private readonly trail: string | ReadTrail | undefined;
@@ -103,7 +135,9 @@ export default class ProofReporter implements Reporter {
     this.into = options.into ?? process.env.PROOF_INTO;
   }
 
-  onBegin(config: FullConfig): void {
+  onBegin(config: FullConfig, suite: Suite): void {
+    this.suite = suite;
+    this.maxFailures = config.maxFailures;
     const withUrl = config.projects.find((project) => project.use.baseURL);
     this.baseUrl = String(withUrl?.use.baseURL ?? "");
     // Folder names are to the minute: never write over an earlier run (it may be the player being updated).
@@ -113,11 +147,17 @@ export default class ProofReporter implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
-    const project: string = test.parent.project()?.name ?? "unknown";
-    if (project === "setup") return;
-
     const recorded: ProofRecord = recordOf(result);
-    const prefix = `${flowName(specFileOf(test))}-${project}-${this.ended.length + 1}`;
+    const tries: Try[] = this.tries.get(test) ?? [];
+    this.tries.set(test, tries);
+    if (recorded === nothing) {
+      tries.push({ result, record: nothing, extraVideos: [] });
+      return;
+    }
+
+    const project: string = test.parent.project()?.name || "default";
+    this.copied += 1;
+    const prefix = `${flowName(specFileOf(test))}-${project}-${this.copied}`;
     mkdirSync(this.folder, { recursive: true });
 
     const attached = new Map<string, string>();
@@ -138,32 +178,64 @@ export default class ProofReporter implements Reporter {
       if (each.name === `${record.shown}.webm` && video === undefined) video = file;
       else extraVideos.push(file);
     }
-
-    this.ended.push({
-      record,
-      flow: provenFlow({
-        flow: flowName(specFileOf(test)),
-        title: record.scenario ? `${record.scenario.group} › ${record.scenario.name}` : test.title,
-        description: test.annotations.find((each) => each.type === "description")?.description,
-        project,
-        passed: result.status === "passed",
-        error: result.error?.message?.split("\n").find((line) => line.trim() !== "")?.trim(),
-        record,
-        video,
-        extraVideos,
-      }),
-    });
+    tries.push({ result, record, ...(video !== undefined && { video }), extraVideos });
   }
 
-  async onEnd(result?: FullResult): Promise<void> {
-    if (this.ended.length === 0) return;
+  /** Every proof the run chose, in order, each followed by its earlier tries. */
+  private told(ended: string): { told: Told[]; otherFailures: number } {
+    const all: TestCase[] = this.suite?.allTests() ?? [...this.tries.keys()];
+    const around: Around = { all, ended, maxFailures: this.maxFailures };
+    const told: Told[] = [];
+    let otherFailures = 0;
+    for (const test of all) {
+      if (!isProof(test, all)) {
+        if (test.outcome() === "unexpected" && test.results.some((result) => result.status !== "skipped")) otherFailures += 1;
+        continue;
+      }
+      const tries: Try[] = this.tries.get(test) ?? [];
+      const reason: string | undefined = reasonOf(test, around);
+      const last: Try | undefined = tries.at(-1);
+      const latest: Told = this.flowOf(test, last, { tries: tries.length, ...(reason !== undefined && { reason }) });
+      told.push(latest, ...tries.slice(0, -1).map((each, index) => this.flowOf(test, each, { tries: index + 1, triedAgain: true })));
+    }
+    return { told, otherFailures };
+  }
+
+  private flowOf(test: TestCase, one: Try | undefined, about: { tries: number; triedAgain?: true; reason?: string }): Told {
+    const record: ProofRecord = one?.record ?? nothing;
+    const result: TestResult | undefined = one?.result;
+    const error: string | undefined = result?.errors.map((each) => each.message ?? each.value).find((each) => each !== undefined);
+    const claim: string | undefined = test.location.file === specFileOf(test) ? undefined : test.parent.parent?.title;
+    const flow: ProvenFlow = provenFlow({
+      flow: flowName(specFileOf(test)),
+      title: record.scenario ? `${record.scenario.group} › ${record.scenario.name}` : claim ? `${claim} › ${test.title}` : test.title,
+      ...describedBy(test),
+      project: test.parent.project()?.name || "default",
+      status: result?.status ?? "unrun",
+      // Read at the end: a test can mark itself while it runs.
+      expected: expectedOf(test),
+      ...(error !== undefined && { error }),
+      ...about,
+      // `variations()` tells the group through the recording. One that never ran is placed by its title.
+      record: record.scenario || !claim ? record : { ...record, scenario: { group: claim, name: test.title } },
+      ...(one?.video !== undefined && { video: one.video }),
+      extraVideos: one?.extraVideos ?? [],
+    });
+    return { record, flow };
+  }
+
+  async onEnd(result?: FullResult): Promise<{ status: FullResult["status"] } | undefined> {
+    const { told, otherFailures } = this.told(result?.status ?? "passed");
+    if (told.length === 0) return undefined;
+    mkdirSync(this.folder, { recursive: true });
 
     const run: ProofRun = {
       against: this.against,
       baseUrl: this.baseUrl,
       commit: commitOf(),
       startedAt: this.startedAt.toISOString(),
-      flows: withForks(await this.withLanes()),
+      flows: withForks(await this.withLanes(told)),
+      ...(otherFailures > 0 && { otherFailures }),
     };
 
     // Before inlining, which removes the recordings from the folder.
@@ -177,8 +249,10 @@ export default class ProofReporter implements Reporter {
     writeFileSync(join(this.folder, "index.html"), playerOf(run, videos, pages, shots));
     writeFileSync(join(this.folder, "summary.md"), summaryOf(run));
     writeFileSync(join(this.folder, "run.json"), JSON.stringify(run, null, 2));
-    process.stdout.write(`\nProof player: ${join(this.folder, "index.html")}\n`);
+    process.stdout.write(`\n${endingOf(run)}\nProof player: ${join(this.folder, "index.html")}\n`);
     if (this.into) this.updateInto(this.into, result?.status === "interrupted");
+    // Playwright calls a run passed when nothing ran, or when a flow caught its own failed check.
+    return result?.status === "passed" && runFails(run.flows) ? { status: "failed" } : undefined;
   }
 
   private updateInto(into: string, interrupted: boolean): void {
@@ -216,8 +290,8 @@ export default class ProofReporter implements Reporter {
     }
   }
 
-  private async withLanes(): Promise<ProvenFlow[]> {
-    const flows: ProvenFlow[] = this.ended.map((each) => each.flow);
+  private async withLanes(told: Told[]): Promise<ProvenFlow[]> {
+    const flows: ProvenFlow[] = told.map((each) => each.flow);
     let read: ReadTrail | undefined;
     try {
       read = await trailReader(this.trail);
@@ -230,7 +304,7 @@ export default class ProofReporter implements Reporter {
     const reader: ReadTrail = read;
 
     return Promise.all(
-      this.ended.map(async ({ flow, record }) => {
+      told.map(async ({ flow, record }) => {
         if (record.zeroAt === undefined || record.endedAt === undefined) return flow;
         const from: number = (record.openedAt ?? record.zeroAt) + offset - margin;
         const until: number = Math.min(record.endedAt + offset + margin, from + longest);

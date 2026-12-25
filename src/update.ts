@@ -2,7 +2,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync
 import { basename, dirname, join, resolve } from "node:path";
 import { pageOf, readPlayer, type PlayerData } from "./player.js";
 import { withForks } from "./scenarios.js";
-import { summaryOf } from "./summary.js";
+import { counted, headlineOf } from "./result.js";
+import { notesEnd, summaryOf } from "./summary.js";
 import type { ProofRun, ProvenFlow, RunStamp } from "./types.js";
 
 /** Changes chosen proofs of a built player and leaves every other one as it was. */
@@ -85,7 +86,9 @@ function stampOf({ against, baseUrl, commit, startedAt }: ProofRun): RunStamp {
 }
 
 function proofsOf(player: PlayerData): Proof[] {
-  return player.run.flows.map((flow, index) => ({ flow, diagram: player.diagrams[index] ?? { sequence: "", pages: "" } }));
+  const all: Proof[] = player.run.flows.map((flow, index) => ({ flow, diagram: player.diagrams[index] ?? { sequence: "", pages: "" } }));
+  const kept: ProvenFlow[] = counted(player.run.flows);
+  return all.filter((each) => kept.includes(each.flow));
 }
 
 function renamedFlow(flow: ProvenFlow, renamed: Map<string, string>): ProvenFlow {
@@ -228,8 +231,8 @@ export interface UpdateOptions {
 
 export interface Update extends Pick<Merge, "replaced" | "added" | "removed" | "ignored"> {
   index: string;
-  proved: number;
-  total: number;
+  /** What the updated player comes to: "4 proved, 1 failed". */
+  headline: string;
   /** Where the previous player and the files it alone used were moved. */
   backup: string;
   /** Proofs with no exported video in videos/, though the player's folder keeps them. */
@@ -258,8 +261,13 @@ function copy(from: string, to: string): void {
 /** Paragraphs someone added to summary.md above its list of proofs. */
 function notesOf(summary: string): string {
   const lines: string[] = summary.split("\n");
+  const marked: number = lines.indexOf(notesEnd);
+  if (marked !== -1) {
+    const about: number = lines.findIndex((line) => line.startsWith("Against "));
+    return lines.slice(about + 1, marked).join("\n").trim();
+  }
   const start: number = lines.findIndex((line) => line.startsWith("Proved "));
-  const end: number = lines.findIndex((line, at) => at > start && line.startsWith("- "));
+  const end: number = lines.findIndex((line, at) => at > start && /^- \*\*.*(proved|failed)/.test(line));
   return start === -1 || end === -1 ? "" : lines.slice(start + 1, end).join("\n").trim();
 }
 
@@ -283,10 +291,10 @@ export function updateProofs(target: string, options: UpdateOptions): Update {
   const unchanged = { replaced: [], added: [], removed: [] };
   const summaryPath: string = join(folder, "summary.md");
   const notes: string = existsSync(summaryPath) ? notesOf(readFileSync(summaryPath, "utf8")) : "";
-  const proved: number = run.flows.filter((flow) => flow.verdict === "proved").length;
+  const headline: string = headlineOf(run.flows);
   const index: string = join(folder, "index.html");
   if (!merge.replaced.length && !merge.added.length && !merge.removed.length) {
-    return { ...unchanged, ignored: merge.ignored, index, proved, total: run.flows.length, backup: "", unexported: [] };
+    return { ...unchanged, ignored: merge.ignored, index, headline, backup: "", unexported: [] };
   }
 
   const stamp: string = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").replace(".", "-").replace("Z", "");
@@ -315,20 +323,20 @@ export function updateProofs(target: string, options: UpdateOptions): Update {
 
   writeFileSync(index, pageOf(merge.player));
   const summary: string = summaryOf(run);
-  writeFileSync(summaryPath, notes ? summary.replace(/^(Proved .*)$/m, (line) => `${line}\n\n${notes}`) : summary);
+  writeFileSync(summaryPath, notes ? summary.replace(notesEnd, () => `${notes}\n\n${notesEnd}`) : summary);
   writeFileSync(join(folder, "run.json"), JSON.stringify(run, null, 2));
 
   const unexported: string[] = existsSync(join(folder, "videos"))
     ? run.flows.filter((flow) => flow.video && !existsSync(join(folder, exportedName(flow.video)))).map(nameOf)
     : [];
   const { replaced, added, removed, ignored } = merge;
-  return { replaced, added, removed, ignored, index, proved, total: run.flows.length, backup, unexported };
+  return { replaced, added, removed, ignored, index, headline, backup, unexported };
 }
 
 export function describeUpdate(update: Update): string {
   const list = (label: string, names: string[]): string[] => names.map((name) => `  ${label}: ${name}`);
   return [
-    update.backup ? `\nUpdated ${update.index}: proved ${update.proved} of ${update.total}.` : `\n${update.index} is unchanged.`,
+    update.backup ? `\nUpdated ${update.index}: ${update.headline}.` : `\n${update.index} is unchanged.`,
     ...list("recorded again", update.replaced),
     ...list("added", update.added),
     ...list("removed", update.removed),

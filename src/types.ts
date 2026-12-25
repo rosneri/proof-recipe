@@ -3,6 +3,27 @@ export type ProofEventKind = "step" | "hint" | "check" | "fail" | "snapshot";
 /** How much a check matters: shown on its mark, and the player can filter and slow down by it. */
 export type Severity = "critical" | "major" | "minor";
 
+/** Why something failed, in words a reader who doesn't know the test can follow. */
+export interface Why {
+  /** One plain sentence: what was expected and what was seen. */
+  sentence: string;
+  expected?: string;
+  seen?: string;
+  /** The whole error, without the terminal's colour codes. */
+  full: string;
+}
+
+/** Something the app itself did wrong while the proof ran. It fails nothing: a proof can be about it. */
+export interface AppProblem {
+  at: number;
+  step: number;
+  actor: string;
+  kind: "page error" | "console error" | "failed request";
+  text: string;
+  /** How many times it happened, when more than once. */
+  times?: number;
+}
+
 /** One thing the test said, stamped in seconds from the start of the shown video. */
 export interface ProofEvent {
   at: number;
@@ -14,6 +35,10 @@ export interface ProofEvent {
   shot?: string;
   /** The shown page captured as one HTML file at that moment, relative to the run folder (snaps/…). */
   html?: string;
+  /** On a fail: why. */
+  why?: Why;
+  /** On a fail: the flow broke here, outside any check. */
+  outside?: true;
   /** What was on the page and could not be kept in `html`, in words. */
   missing?: string[];
   /** On a check or fail: how much it matters, when the test said (none counts as "major"). */
@@ -85,6 +110,9 @@ export interface ProofRecord {
   visits?: PageVisit[];
   /** Addresses whose requests could not be tagged for the server lane, and why. */
   untagged?: string[];
+  /** What the flow says it does not show. */
+  notCovered?: string[];
+  problems?: AppProblem[];
 }
 
 /** One thing the server did, as your trail source answers it. Only `at` and `name` are required. */
@@ -107,7 +135,12 @@ export interface TrailRow extends ServerRow {
   step: number;
 }
 
-export type Verdict = "proved" | "failed";
+/**
+ * proved: every check held. failed: a check didn't, or the flow broke. unchecked: nothing was
+ * tested. unrun: chosen but never started. stopped: cut off before the end. skipped: left out on
+ * purpose. known: marked as expected to fail, and a check did.
+ */
+export type Verdict = "proved" | "failed" | "unchecked" | "unrun" | "stopped" | "skipped" | "known";
 
 export interface ProvenFlow {
   flow: string;
@@ -117,8 +150,19 @@ export interface ProvenFlow {
   loadSeconds?: number;
   project: string;
   verdict: Verdict;
+  /** Which try this is, when the test was tried more than once (2 is the second). */
+  tries?: number;
+  /** An earlier try of a proof that was tried again: shown beside it, never counted. */
+  triedAgain?: true;
   failedAt?: number;
+  /** Why it is not proved, in one plain sentence. */
   error?: string;
+  /** The whole error behind it. */
+  errorFull?: string;
+  /** What the flow says it does not show. */
+  notCovered?: string[];
+  /** What the app itself did wrong meanwhile. */
+  problems?: AppProblem[];
   video?: string;
   extraVideos: string[];
   events: ProofEvent[];
@@ -146,6 +190,8 @@ export interface ProofRun {
   commit: string;
   startedAt: string;
   flows: ProvenFlow[];
+  /** Tests of the same run that don't use this tool and failed. */
+  otherFailures?: number;
 }
 
 export interface TrailAsk {

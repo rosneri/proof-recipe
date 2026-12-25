@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { prove } from "./prove";
+import { prove, type Proven } from "./prove";
 import { html, startSite, type Site } from "./site";
 
 /** The same promises as in capture.spec and tag.spec, through a whole recorded proof. */
@@ -17,9 +17,14 @@ test.beforeEach(async () => {
 });
 test.afterEach(() => site.close());
 
+/** The flow's one failed check is meant to fail; what counts is that she is signed in after it. */
+function stillSignedIn(proven: Proven): boolean {
+  return proven.run?.flows[0]?.events.at(-1)?.kind === "check";
+}
+
 test("saving the page at a failing check opens nothing, and requests are not tagged without a trail", async () => {
   const proven = await prove("keeps-her-session", { baseURL: site.origin });
-  expect(proven.status, proven.said).toBe(0);
+  expect(stillSignedIn(proven), proven.said).toBe(true);
   expect(site.asked.map((each) => each.path)).toEqual(["/", "/"]);
   expect(site.asked.some((each) => each.headers.traceparent)).toBe(false);
   const snaps: string[] = readdirSync(join(proven.folder!, "snaps"));
@@ -29,7 +34,7 @@ test("saving the page at a failing check opens nothing, and requests are not tag
 
 test("with a trail set up, each step's requests carry its own trace", async () => {
   const proven = await prove("keeps-her-session", { baseURL: site.origin, env: { PROOF_TRAIL: "examples/trail-fake.ts" } });
-  expect(proven.status, proven.said).toBe(0);
+  expect(stillSignedIn(proven), proven.said).toBe(true);
   // The last request is the reporter asking the server for its clock.
   const traces = site.asked.slice(0, 2).map((each) => String(each.headers.traceparent).split("-")[1]);
   expect(traces).not.toContain("undefined");

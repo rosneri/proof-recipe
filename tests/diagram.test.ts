@@ -23,8 +23,8 @@ const bought: ProvenFlow = {
     flow: "member-buys-a-plan",
     title: "a member buys a plan and the admin sees the order",
     project: "web",
-    passed: true,
-    error: undefined,
+    status: "passed",
+    expected: "passed",
     record: {
       shown: "member",
       actors: ["member", "admin"],
@@ -51,7 +51,6 @@ const bought: ProvenFlow = {
         { at: 7.2, takenAt: at(7.2), actor: "admin", url: `${app}/admin/orders`, step: 2 },
       ],
     },
-    video: undefined,
     extraVideos: [],
   }),
   trail: [

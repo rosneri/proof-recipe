@@ -112,10 +112,19 @@ interface Session {
   finish(): Promise<void>;
 }
 
+/** How long an action may take when the config sets no `actionTimeout` of its own. */
+const actionLimit = 10_000;
+
+interface Limits {
+  actionTimeout: number | undefined;
+  navigationTimeout: number | undefined;
+}
+
 function sessionOf(
   browser: Browser,
   contextOptions: BrowserContextOptions,
   options: ProofOptions,
+  limits: Limits,
   testInfo: TestInfo,
 ): Session {
   const opened: Opened[] = [];
@@ -161,6 +170,12 @@ function sessionOf(
       }),
     });
 
+    // A button that never comes should not use up the whole test. Loading a page may take longer.
+    if (!limits.actionTimeout) {
+      context.setDefaultTimeout(actionLimit);
+      context.setDefaultNavigationTimeout(limits.navigationTimeout ?? 0);
+    }
+
     const actor: Partial<Opened> = { name, context };
     const start = async (): Promise<void> => {
       const path: string = testInfo.outputPath(`${name}-shown.webm`);
@@ -179,16 +194,20 @@ function sessionOf(
   }
 
   async function finish(): Promise<void> {
+    const failure: Error | undefined = await told.settle();
     await told.hold();
     for (const each of opened) {
-      if (each.filmed) await each.page.screencast.stop();
-      await each.context.close();
-      const video: string | undefined = each.filmed ?? (await each.page.video()?.path());
-      if (video) {
+      // A page that crashed or was closed has already ended its recording.
+      if (each.filmed) await each.page.screencast.stop().catch(() => undefined);
+      await each.context.close().catch(() => undefined);
+      const video: string | undefined = each.filmed ?? (await each.page.video()?.path().catch(() => undefined));
+      // A recorder that broke leaves no file. The proof stands without it.
+      if (video && existsSync(video)) {
         await testInfo.attach(`${each.name}.webm`, { path: video, contentType: "video/webm" });
       }
     }
     await told.finish(shown ?? "none");
+    if (failure) throw failure;
   }
 
   return { proof: told.proof, actors: { open }, finish };
@@ -225,6 +244,8 @@ export const test = base.extend<ProofOptions & Fixtures>({
       hasTouch,
       userAgent,
       deviceScaleFactor,
+      actionTimeout,
+      navigationTimeout,
       shown,
       recordingSize,
       signedIn,
@@ -253,6 +274,7 @@ export const test = base.extend<ProofOptions & Fixtures>({
       browser,
       contextOptions,
       { shown, recordingSize, signedIn, stampTraces, stampAlso, videoFrom, htmlMoments, htmlMask, scenario },
+      { actionTimeout, navigationTimeout },
       testInfo,
     );
     await use(session);

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
+import { playerOf } from "./player.js";
 
 /** The parts of a run that say what it proved, without when, how long, or which ids. */
 export function fingerprintOf(run: { flows: Array<Record<string, unknown>> }): unknown {
@@ -11,6 +12,9 @@ export function fingerprintOf(run: { flows: Array<Record<string, unknown>> }): u
       title: flow.title,
       project: flow.project,
       verdict: flow.verdict,
+      error: flow.error,
+      notCovered: flow.notCovered,
+      problems: ((flow.problems as Array<Record<string, unknown>>) ?? []).map((each) => ({ kind: each.kind, text: each.text })),
       shown: flow.shown,
       actors: flow.actors,
       trailRead: flow.trailRead,
@@ -20,6 +24,11 @@ export function fingerprintOf(run: { flows: Array<Record<string, unknown>> }): u
       trail: trail.map((t) => ({ name: t.name, outcome: t.outcome, actor: t.actor, effect: t.effect, step: t.step })),
     };
   });
+}
+
+/** A hash of the player around the proofs, so a changed player is shown too. */
+export function playerHash(): string {
+  return createHash("sha256").update(playerOf({ against: "", baseUrl: "", commit: "", startedAt: "", flows: [] })).digest("hex");
 }
 
 function filesUnder(path: string): string[] {

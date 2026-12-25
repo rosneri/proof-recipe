@@ -1,0 +1,84 @@
+import type { ProofEvent, ProvenFlow, Verdict } from "./types.js";
+
+/** What a proof came to, in the same words and colours everywhere it is shown. */
+
+export interface Said {
+  /** As it is written: "Proved", "Did not run". */
+  label: string;
+  sign: string;
+  tone: "good" | "bad" | "none";
+  /** Whether a run with it ends as failed. */
+  fails: boolean;
+  /** As it is counted: "2 did not run". */
+  counted: string;
+}
+
+export const verdicts: Record<Verdict, Said> = {
+  proved: { label: "Proved", sign: "✓", tone: "good", fails: false, counted: "proved" },
+  failed: { label: "Failed", sign: "✕", tone: "bad", fails: true, counted: "failed" },
+  stopped: { label: "Stopped", sign: "✕", tone: "bad", fails: true, counted: "stopped before the end" },
+  unchecked: { label: "Nothing checked", sign: "○", tone: "none", fails: true, counted: "checked nothing" },
+  unrun: { label: "Did not run", sign: "○", tone: "none", fails: true, counted: "did not run" },
+  skipped: { label: "Skipped", sign: "–", tone: "none", fails: false, counted: "skipped" },
+  known: { label: "Known failure", sign: "–", tone: "none", fails: false, counted: "failed as expected" },
+};
+
+const order: Verdict[] = ["proved", "failed", "stopped", "unchecked", "unrun", "skipped", "known"];
+
+export function saidOf(flow: Pick<ProvenFlow, "verdict" | "tries">): Said {
+  const said: Said = verdicts[flow.verdict] ?? verdicts.failed;
+  if (flow.verdict !== "proved" || (flow.tries ?? 1) < 2) return said;
+  return { ...said, label: `Proved on ${flow.tries === 2 ? "the 2nd" : flow.tries === 3 ? "the 3rd" : `the ${flow.tries}th`} try` };
+}
+
+/** The proofs a run is counted by: an earlier try of the same proof is not one of them. */
+export function counted(flows: ProvenFlow[]): ProvenFlow[] {
+  return flows.filter((flow) => flow.triedAgain !== true);
+}
+
+/** "4 proved, 1 did not run". */
+export function headlineOf(flows: ProvenFlow[]): string {
+  const of: ProvenFlow[] = counted(flows);
+  const parts: string[] = order.flatMap((verdict) => {
+    const many: number = of.filter((flow) => flow.verdict === verdict).length;
+    return many === 0 ? [] : [`${many} ${verdicts[verdict].counted}`];
+  });
+  if (parts.length === 0) return "No proofs";
+  if (of.every((flow) => flow.verdict === "skipped")) return `Nothing was proved, ${parts.join(", ")}`;
+  return parts.join(", ");
+}
+
+export function runFails(flows: ProvenFlow[]): boolean {
+  return counted(flows).some((flow) => (verdicts[flow.verdict] ?? verdicts.failed).fails);
+}
+
+/** A check that failed and then held under the same name was being retried: the last answer is the one. */
+export function withoutRetries(events: ProofEvent[]): ProofEvent[] {
+  return events.filter(
+    (event, index) => event.kind !== "fail" || !events.slice(index + 1).some((later) => later.kind === "check" && later.text === event.text),
+  );
+}
+
+export interface Ended {
+  /** Playwright's own word for it, or "unrun" when the test never started. */
+  status: "passed" | "failed" | "timedOut" | "skipped" | "interrupted" | "unrun";
+  /** What the test was marked to do. */
+  expected: "passed" | "failed" | "skipped";
+  events: ProofEvent[];
+  /** What Playwright says went wrong. */
+  error?: string;
+}
+
+/** What a proof without a single check fails with. */
+export const nothingChecked = "This proof checks nothing, so nothing is proved.";
+
+export function verdictOf({ status, expected, events, error }: Ended): Verdict {
+  const checkFailed: boolean = events.some((event) => event.kind === "fail" && event.outside !== true);
+  if (status === "unrun") return "unrun";
+  if (status === "skipped") return expected === "skipped" ? "skipped" : "unrun";
+  if (status === "interrupted") return "stopped";
+  if (expected === "failed") return status === "failed" && checkFailed ? "known" : "failed";
+  if (status === "failed" && error?.includes(nothingChecked) && !events.some((event) => event.kind === "fail")) return "unchecked";
+  if (status !== "passed" || events.some((event) => event.kind === "fail")) return "failed";
+  return events.some((event) => event.kind === "check") ? "proved" : "unchecked";
+}
