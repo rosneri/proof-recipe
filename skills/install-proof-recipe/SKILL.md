@@ -58,10 +58,12 @@ Then, in the proof folder:
 Adapt the clone's files, or write the equivalents for the package:
 
 - `proof.config.ts`: `baseURL` from `PROOF_BASE_URL`; projects per client (`web`, `web-phone`);
-  `signedIn` maps each role name to `.auth/<role>.json`; keep `video: "off"`, one worker, and the
+  `signedIn: people`; keep `video: "off"`, one worker, and the
   `./src/reporter.ts` (clone) or `proof-recipe/reporter` (package) reporter.
-- `flows/setup/sign-in.setup.ts`: the app's sign-in page, with each role's credentials read from
-  `PROOF_<ROLE>_EMAIL` and `PROOF_<ROLE>_PASSWORD`. Use role and label locators.
+- `flows/people.ts`: how each role signs in on the app's sign-in page, with its credentials read from
+  `PROOF_<ROLE>_EMAIL` and `PROOF_<ROLE>_PASSWORD`. Use role and label locators, and end when the app
+  shows that it worked. The tool keeps the sign-in per address and account, and signs in again when it runs out.
+- `mask` in the config's `use`: what no reader may see (keys, balances, other people's details).
 - `scripts/prove.ts` `deployments`: `local` (reads `PROOF_BASE_URL` or `PORT`) and `staging`
   (reads `PROOF_STAGING_URL`). No secrets, no production.
 - `.gitignore` in the proof folder: `node_modules/`, `out/`, `.auth/`, `test-results/`.
@@ -98,7 +100,9 @@ Everything the product repo would otherwise have to change goes here, in the pro
 5. Open `out/<run>/index.html` and confirm the opening card says what the proof shows (give the
    test a `description` annotation), the video starts on a drawn page and plays, the steps line up, and a deliberately
    wrong check shows as failed. Fix the flow, not the tool, if it flakes.
-6. Report from `out/<run>/summary.md`, never from memory of the run. Attach `index.html`.
+6. Read what the file carries (printed at the end, and in the player). If it says "Not safe to send", mask what
+   was found and record again. Then report from `out/<run>/summary.md`, never from memory of the run, and
+   attach `index.html`.
 
 To change a player that already exists, record only what changed with
 `npm run prove -- <name> --into <player folder>` (package: set `PROOF_INTO`); the other proofs stay.
@@ -124,9 +128,9 @@ To change a player that already exists, record only what changed with
 - *Recording fails or videos are empty*: Playwright and ffmpeg versions don't match, or the
   browser is a different build. Set `PROOF_CHROMIUM`, or install the matching browser.
 - *"does not answer"*: the app isn't up at the deployment's address.
-- *Signed-in actors land on the sign-in page*: the saved state is stale or the role isn't in
-  `signedIn`; delete `.auth/<role>.json` and re-run setup.
-- *Playwright's own `page` isn't recorded*: use `actors.open("role")`.
+- *Signed-in actors land on the sign-in page*: the role isn't in `signedIn`, or its `signIn` ends before the
+  app has signed the person in: end it with a wait for the page they land on. Deleting `.auth/` starts afresh.
+- *Playwright's own `page` isn't signed in*: use `actors.open("role")`.
 - *"This check tests nothing"*: the check was given a click, a pause or a bare element. The message
   shows the forms that work.
 - *Server rows land under the wrong step*: prefer trace ids over time placement.

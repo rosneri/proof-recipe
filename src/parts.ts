@@ -1,6 +1,7 @@
 import type { TestInfo } from "@playwright/test";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { seal, sealedName, sealingKey, type Known } from "./sealed.js";
 import type { ProofRecord } from "./types.js";
 
 /**
@@ -44,6 +45,12 @@ export class Parts {
     const path: string = join(this.folder, recordName);
     writeFileSync(`${path}.new`, JSON.stringify(record));
     renameSync(`${path}.new`, path);
+  }
+
+  /** Tells the reporter which values must not be in the player. Without its key they are told to nobody. */
+  known(all: Known[]): void {
+    const key: string | undefined = process.env[sealingKey];
+    if (this.folder && key) writeFileSync(join(this.folder, sealedName), seal(all, key));
   }
 
   async done(record: ProofRecord): Promise<void> {

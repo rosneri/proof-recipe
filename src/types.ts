@@ -122,6 +122,27 @@ export interface PlacedScenario extends Scenario {
   forksAt?: number;
 }
 
+/** What a proof's files hold that matters when they are sent to someone. Names only, never values. */
+export interface Carries {
+  /** Who was signed in, by the name the flow gives them. */
+  signedIn: string[];
+  /** The masks that were set, and the ones that hid something. */
+  masks: string[];
+  matched: string[];
+  /** What holds a value too short or too common to take out of texts. */
+  notHidden?: string[];
+  /** Parameters whose values are shown in addresses. */
+  safeParams?: string[];
+  /** Cookies that don't look like a sign-in, so nobody looked for them in the files. */
+  notSearched?: string[];
+}
+
+/** A secret, or what looks like one, by its name and where it stands. Never the secret itself. */
+export interface Found {
+  name: string;
+  where: string[];
+}
+
 /** What the proof fixture writes about one test (attached as proof.json, read by the reporter). */
 export interface ProofRecord {
   shown: string;
@@ -145,6 +166,7 @@ export interface ProofRecord {
   problems?: AppProblem[];
   clips?: Clip[];
   cuts?: Cut[];
+  carries?: Carries;
 }
 
 /** One thing the server did, as your trail source answers it. Only `at` and `name` are required. */
@@ -222,10 +244,19 @@ export interface ProvenFlow {
   visits?: PageVisit[];
   /** Addresses whose requests could not be tagged for the server lane, and why. */
   untagged?: string[];
+  carries?: Carries;
+  /** Secrets of its own run that are in its texts or saved pages. */
+  found?: Found[];
+  /** What is only shaped like a token. */
+  lookLike?: Found[];
+  /** Whether it was searched for its run's own secrets, or only for the shapes of tokens. */
+  searched?: "known" | "shapes";
   /** Set when the flow is one variation of a claim. */
   scenario?: PlacedScenario;
   /** Where, when and against which version this one ran, when that isn't what the run says. */
   recorded?: RunStamp;
+  /** Made before 1.0.0, when a check that was false could still look proved. */
+  old?: true;
   /** Said beside a proof an update left in the player, or could not be sure about. */
   note?: string;
 }
@@ -247,6 +278,12 @@ export interface ProofRun {
   flows: ProvenFlow[];
   /** Tests of the same run that don't use this tool and failed. */
   otherFailures?: number;
+  /** The version of this tool that made it. Left out before 1.0.0. */
+  madeWith?: string;
+  /** How big the player is. */
+  bytes?: number;
+  /** Names of secrets that whoever ran it says are harmless. */
+  harmless?: string[];
 }
 
 export interface TrailAsk {

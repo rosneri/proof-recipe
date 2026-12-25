@@ -23,9 +23,13 @@ export const verdicts: Record<Verdict, Said> = {
   known: { label: "Known failure", sign: "–", tone: "none", fails: false, counted: "failed as expected" },
 };
 
+/** A proof from before 1.0.0 may say "proved" about a check that was false, so it says neither. */
+const fromBefore: Said = { label: "Made before honest results", sign: "–", tone: "none", fails: false, counted: "made before honest results" };
+
 const order: Verdict[] = ["proved", "failed", "stopped", "unchecked", "unrun", "skipped", "known"];
 
-export function saidOf(flow: Pick<ProvenFlow, "verdict" | "tries">): Said {
+export function saidOf(flow: Pick<ProvenFlow, "verdict" | "tries" | "old">): Said {
+  if (flow.old) return fromBefore;
   const said: Said = verdicts[flow.verdict] ?? verdicts.failed;
   if (flow.verdict !== "proved" || (flow.tries ?? 1) < 2) return said;
   return { ...said, label: `Proved on ${flow.tries === 2 ? "the 2nd" : flow.tries === 3 ? "the 3rd" : `the ${flow.tries}th`} try` };
@@ -40,11 +44,13 @@ export function counted(flows: ProvenFlow[]): ProvenFlow[] {
 export function headlineOf(flows: ProvenFlow[]): string {
   const of: ProvenFlow[] = counted(flows);
   const parts: string[] = order.flatMap((verdict) => {
-    const many: number = of.filter((flow) => flow.verdict === verdict).length;
+    const many: number = of.filter((flow) => !flow.old && flow.verdict === verdict).length;
     return many === 0 ? [] : [`${many} ${verdicts[verdict].counted}`];
   });
+  const before: number = of.filter((flow) => flow.old).length;
+  if (before > 0) parts.push(`${before} ${fromBefore.counted}`);
   if (parts.length === 0) return "No proofs";
-  if (of.every((flow) => flow.verdict === "skipped")) return `Nothing was proved, ${parts.join(", ")}`;
+  if (of.every((flow) => !flow.old && flow.verdict === "skipped")) return `Nothing was proved, ${parts.join(", ")}`;
   return parts.join(", ");
 }
 
@@ -65,7 +71,7 @@ export function headlinesOf(run: Pick<ProofRun, "flows" | "startedAt">): { now: 
 }
 
 export function runFails(flows: ProvenFlow[]): boolean {
-  return counted(flows).some((flow) => (verdicts[flow.verdict] ?? verdicts.failed).fails);
+  return counted(flows).some((flow) => !flow.old && (verdicts[flow.verdict] ?? verdicts.failed).fails);
 }
 
 /** A check that failed and then held under the same name was being retried: the last answer is the one. */

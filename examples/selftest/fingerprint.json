@@ -1,5 +1,5 @@
 {
-  "player": "d62d96d47ab0602eb4163c0f363e78f6011ebf9f170a990db2078dd03a368cf4",
+  "player": "de1e3ecf7c07e03d02e136604b52ac8a86443487a868cb7a73d94b2b7238a899",
   "proofs": [
     {
       "flow": "01-sign-in",
@@ -429,7 +429,7 @@
         },
         {
           "kind": "hint",
-          "text": "The recovery code and the password are blanked in the capture, not stored"
+          "text": "The recovery code is masked: it is not in the recording, the pictures or the saved page"
         },
         {
           "kind": "snapshot",

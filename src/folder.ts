@@ -35,6 +35,7 @@ export interface Ending extends Omit<Ended, "events"> {
   record: ProofRecord;
   video?: string;
   extraVideos: string[];
+  searched?: ProvenFlow["searched"];
 }
 
 /** The whole error is worth a click only when it is more than the sentence. */
@@ -91,6 +92,8 @@ export function provenFlow(ending: Ending): ProvenFlow {
     actors: record.actors,
     shown: record.shown,
     visits: record.visits ?? [],
+    ...(record.carries && { carries: record.carries }),
+    ...(ending.searched && { searched: ending.searched }),
     ...(record.untagged && { untagged: record.untagged }),
     ...(record.notCovered && { notCovered: record.notCovered }),
     ...(record.problems && { problems: record.problems }),

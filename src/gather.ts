@@ -2,6 +2,7 @@ import type { TestResult } from "@playwright/test/reporter";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { partsOf, recordName } from "./parts.js";
+import { sealedName, unseal, type Known } from "./sealed.js";
 import { snapsFolder, shotsFolder } from "./shots.js";
 import type { Clip, ProofEvent, ProofRecord } from "./types.js";
 
@@ -11,6 +12,8 @@ export interface Gathered {
   record: ProofRecord;
   video?: string;
   extraVideos: string[];
+  /** The values that must not be in the player, when the test could tell them. */
+  known?: Known[];
 }
 
 /** `text` as part of a file name, on any system. */
@@ -43,7 +46,7 @@ function sourceOf(parts: string, testId: string, result: TestResult): Source | u
   return { record: JSON.parse(body.toString("utf8")) as ProofRecord, find: (name) => attached.get(name), others };
 }
 
-export function gathered(run: string, parts: string, testId: string, result: TestResult, prefix: string): Gathered | undefined {
+export function gathered(run: string, parts: string, testId: string, result: TestResult, prefix: string, key?: string): Gathered | undefined {
   const source: Source | undefined = sourceOf(parts, testId, result);
   if (!source) return undefined;
   const { record, find, others } = source;
@@ -95,11 +98,14 @@ export function gathered(run: string, parts: string, testId: string, result: Tes
       else films.push(to);
     }
   }
+  const sealed: string = join(partsOf(parts, testId, result.retry), sealedName);
+  const known: Known[] | undefined = key !== undefined && existsSync(sealed) ? unseal(readFileSync(sealed), key) : undefined;
   rmSync(partsOf(parts, testId, result.retry), { recursive: true, force: true });
   const opening: string | undefined = clips?.[record.cuts?.[0]?.page ?? 0]?.file;
   const video: string | undefined = opening ?? films[0];
   return {
     record: { ...record, events, ...(clips && { clips }) },
+    ...(known && { known }),
     ...(video !== undefined && { video }),
     extraVideos: films.filter((each) => each !== video),
   };

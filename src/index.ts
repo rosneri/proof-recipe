@@ -3,6 +3,8 @@ export {
   expect,
   variations,
   type Actors,
+  type Mask,
+  type SignIn,
   type ProofOptions,
   type RecordingSize,
   type ScenarioOption,
@@ -23,7 +25,9 @@ export { clockOffset, placed } from "./place.js";
 export { descriptionOf, forkOf, paramsOf, titleFieldOf, titleOf, shownOf, withForks, type Shown } from "./scenarios.js";
 export { minimumHold, tailHold, waitBeforeNext } from "./hold.js";
 export type * from "./types.js";
-export { describeUpdate, mergeProofs, updateProofs, type Update, type UpdateOptions } from "./update.js";
+export { contentsOf, contentsText, isUnsafe, type Contents } from "./contents.js";
+export { Masks } from "./masking.js";
+export { describeUpdate, lookedOver, mergeProofs, updateProofs, type Update, type UpdateOptions } from "./update.js";
 export {
   mermaidOf,
   pagesMermaid,

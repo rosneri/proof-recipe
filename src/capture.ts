@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { ElementHandle, Frame, JSHandle, Page } from "@playwright/test";
 import { cropped, pngSize } from "./crop.js";
 import type { Loaded, LoadedFile } from "./loaded.js";
+import { covered, Masks, masksOnPage, type Mask } from "./masking.js";
 
 /**
  * Captures the shown page as one HTML file that opens without the app: styles inlined, typed
@@ -15,8 +16,8 @@ import type { Loaded, LoadedFile } from "./loaded.js";
  */
 
 export interface CaptureOptions {
-  /** Selectors whose content is blanked before it is stored. */
-  mask?: string[];
+  /** What must not be stored. Leave it out when the page's context has its masks on already. */
+  mask?: Mask[];
   /** What the page's context has loaded (see `rememberLoaded`). Without it, pictures are left out. */
   loaded?: Loaded;
   /** A PNG of the window at this moment, when there is one already. */
@@ -38,14 +39,22 @@ const policy =
   "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
 
 /** Runs inside each frame. Kept as a string so it needs no bundling and runs on any page. */
-const inPage = `({ mask, token, policy }) => {
+const inPage = `({ token, policy, masks }) => {
   let n = 0;
   const photos = [];
   const frames = [];
   const assets = [];
   const elements = {};
-  const masked = new Set();
-  for (const selector of mask) { try { document.querySelectorAll(selector).forEach((el) => masked.add(el)); } catch {} }
+  const hidden = window[Symbol.for(masks)] || { hides: () => false, places: () => new Map(), values: () => [], sheets: new Set() };
+  hidden.look?.();
+  /** Which parts of the texts are hidden, per root. */
+  const places = new Map();
+  const placesOf = (x) => {
+    const root = x.getRootNode();
+    if (!places.has(root)) places.set(root, hidden.places(root));
+    return places.get(root).get(x);
+  };
+  const clean = (text) => hidden.values().reduce((left, value) => left.split(value).join(""), text);
   const escape = (value) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const asset = (url, kind) => { assets.push({ url, kind }); return token + (assets.length - 1) + "@"; };
   const resolved = (url, base) => { try { return new URL(url, base || document.baseURI).href; } catch { return ""; } };
@@ -75,13 +84,13 @@ const inPage = `({ mask, token, policy }) => {
   function sheets(root) {
     let out = "";
     for (const sheet of [...root.styleSheets, ...(root.adoptedStyleSheets || [])]) {
-      if (sheet.disabled) continue;
+      if (sheet.disabled || hidden.sheets.has(sheet)) continue;
       let css = "";
       try { css = rules(sheet.cssRules, sheet.href || document.baseURI); }
       catch { if (sheet.href) css = asset(sheet.href, "import"); }
       out += within(sheet.media.mediaText, css);
     }
-    return out.replace(/<\\//g, "<\\\\/");
+    return clean(out).replace(/<\\//g, "<\\\\/");
   }
   const documentCss = sheets(document);
   // An attribute that only the app's scripts or a screen reader would read is not on screen.
@@ -98,7 +107,7 @@ const inPage = `({ mask, token, policy }) => {
       all[name] = name === "style" || /url\\(/.test(value) ? urls(value) : value;
     }
     Object.assign(all, extra);
-    return Object.entries(all).filter(([, value]) => value !== undefined).map(([key, value]) => value === "" ? " " + key : " " + key + '="' + escape(value) + '"').join("");
+    return Object.entries(all).filter(([, value]) => value !== undefined).map(([key, value]) => value === "" ? " " + key : " " + key + '="' + escape(key === "src" || key === "srcdoc" || key === "href" ? value : clean(String(value))) + '"').join("");
   }
   function photo(el, why) {
     const id = ++n;
@@ -140,15 +149,22 @@ const inPage = `({ mask, token, policy }) => {
   /** \`unseen\` is true inside something that takes up room but shows nothing. */
   function node(x, unseen) {
     if (x.nodeType === 3) {
-      if (x.parentNode && masked.has(x.parentNode)) return "";
-      return escape(unseen ? blanked(x.data) : x.data).replace(/&quot;/g, '"');
+      const written = (text) => escape(unseen ? blanked(text) : text).replace(/&quot;/g, '"');
+      let out = "";
+      let from = 0;
+      for (const [start, end] of (placesOf(x) || []).sort((a, b) => a[0] - b[0])) {
+        if (end <= from) continue;
+        out += written(x.data.slice(from, Math.max(from, start))) + '<span style="color:transparent;background:${covered}">' + "\u2007".repeat(end - Math.max(from, start)) + "</span>";
+        from = end;
+      }
+      return out + written(x.data.slice(from));
     }
     if (x.nodeType !== 1) return "";
     const el = x;
     const tag = el.localName;
     if (/^(script|noscript|template|style|base|link|source|track|param)$/.test(tag)) return "";
     if (tag === "meta") return /^(viewport|color-scheme)$/i.test(el.name || "") ? '<meta name="' + escape(el.name) + '" content="' + escape(el.content) + '">' : "";
-    if (tag === "title") return "<title>" + escape(document.title) + "</title>";
+    if (tag === "title") return "<title>" + escape(clean(document.title)) + "</title>";
     if (tag === "input" && el.type === "hidden") return "";
     const root = tag === "html" || tag === "head" || tag === "body";
     const style = getComputedStyle(el);
@@ -158,6 +174,14 @@ const inPage = `({ mask, token, policy }) => {
     const clipped = !root && box.width <= 1 && box.height <= 1 && style.overflow !== "visible" && style.display !== "contents";
     unseen = unseen || Number(style.opacity) === 0 || clipped;
     const blind = unseen || style.visibility !== "visible";
+
+    if (!root && hidden.hides(el)) {
+      // An empty box of the same size, in the same place, and nothing else of it.
+      const boxed = "box-sizing:border-box;width:" + box.width + "px;height:" + box.height + "px;background:${covered};" + (style.display === "inline" ? "display:inline-block;vertical-align:bottom" : "display:" + style.display);
+      const shell = /^(td|th|tr|tbody|thead|tfoot|table|li|dt|dd|p|div|h[1-6]|section|article|label|button|form|ul|ol)$/.test(tag) ? tag : "span";
+      const name = el.getAttribute("class");
+      return "<" + shell + (name ? ' class="' + escape(clean(name)) + '"' : "") + (shell === "button" ? ' form="proof-still"' : "") + ' style="' + escape(boxed + (shell === "span" && style.display !== "inline" ? ";position:" + style.position + ";margin:" + style.margin + ";float:" + style.float + ";top:" + style.top + ";left:" + style.left + ";right:" + style.right + ";bottom:" + style.bottom : "")) + '" data-proof-masked=""></' + shell + ">";
+    }
 
     if (!blind) {
       if (tag === "canvas") {
@@ -194,7 +218,7 @@ const inPage = `({ mask, token, policy }) => {
       if (el.type === "radio" && el.name) extra.name = el.name;
       if (el.type === "password") extra.value = el.value ? "\\u2022".repeat(8) : undefined;
       if (el.type === "image" && el.src) extra.src = place(el.src, document.baseURI, "image");
-      if (!typed.test(el.type)) extra.value = masked.has(el) ? "" : el.value;
+      if (!typed.test(el.type)) extra.value = el.value;
     }
     if ((tag === "input" || tag === "textarea") && !blind && !el.value && el.placeholder) extra.placeholder = el.placeholder;
     if (tag === "li" && el.hasAttribute("value")) extra.value = el.getAttribute("value");
@@ -213,8 +237,8 @@ const inPage = `({ mask, token, policy }) => {
     // Only the chosen option of a closed list is on screen, and only the summary of a closed details.
     if (tag === "select" && !el.multiple && el.size <= 1) children = [...el.selectedOptions];
     if (tag === "details" && !el.open) children = children.filter((child) => child === el.querySelector(":scope > summary"));
-    if (tag === "textarea") inner += masked.has(el) || blind ? "" : escape(el.value);
-    else if (!masked.has(el)) inner += children.map((child) => node(child, unseen || blind)).join("");
+    if (tag === "textarea") inner += blind ? "" : escape(clean(el.value));
+    else inner += children.map((child) => node(child, unseen || blind)).join("");
     if (tag === "head") inner = '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '"><style>' + documentCss + "</style>" + inner;
     if (tag === "html") extra["data-proof-viewport"] = innerWidth + "x" + innerHeight;
     if (tag === "html" && (scrollX > 0 || scrollY > 0)) extra["data-proof-scroll"] = scrollX + "," + scrollY;
@@ -325,10 +349,10 @@ async function replaced(text: string, pattern: RegExp, by: (match: RegExpMatchAr
   return out + text.slice(from);
 }
 
-async function captured(page: Page, frame: Frame, mask: string[], keeper: Keeper, missing: Set<string>, depth: number, picture: Picture): Promise<string> {
+async function captured(page: Page, frame: Frame, keeper: Keeper, missing: Set<string>, depth: number, picture: Picture): Promise<string> {
   // Unguessable, so no text on the page can pass for one of the places to fill in.
   const token = `@${randomBytes(9).toString("hex")}-`;
-  const answered: JSHandle = await frame.evaluateHandle(`(${inPage})(${JSON.stringify({ mask, token, policy })})`);
+  const answered: JSHandle = await frame.evaluateHandle(`(${inPage})(${JSON.stringify({ token, policy, masks: masksOnPage })})`);
   try {
     const { html, photos, frames, assets } = (await answered.evaluate((all) => (all as { answer: unknown }).answer)) as Serialized;
     const elementOf = async (id: number): Promise<ElementHandle | null> =>
@@ -348,7 +372,7 @@ async function captured(page: Page, frame: Frame, mask: string[], keeper: Keeper
       try {
         const child: Frame | null = element ? await element.contentFrame() : null;
         if (!child || depth > 4) throw new Error("no frame");
-        inner = await captured(page, child, mask, keeper, missing, depth + 1, picture);
+        inner = await captured(page, child, keeper, missing, depth + 1, picture);
       } catch {
         const photo: Photo | undefined = await shot(page, picture, element);
         if (!photo) missing.add("a frame inside the page");
@@ -372,7 +396,8 @@ export async function capturePage(page: Page, options: CaptureOptions = {}): Pro
   const missing = new Set<string>();
   let taken: Promise<Buffer> | undefined = options.picture && Promise.resolve(options.picture);
   const picture = (): Promise<Buffer> => (taken ??= page.screenshot({ timeout: 2_000, caret: "initial" }));
-  const html: string = await captured(page, page.mainFrame(), options.mask ?? [], new Keeper(options.loaded, missing), missing, 0, picture);
+  if (options.mask?.length) await new Masks(options.mask).now(page);
+  const html: string = await captured(page, page.mainFrame(), new Keeper(options.loaded, missing), missing, 0, picture);
   options.missing?.push(...missing);
   return html;
 }

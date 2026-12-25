@@ -28,7 +28,8 @@ const inputs = { sha256: inputsHash(root, exampleInputs), covers: exampleInputs 
 if (!same(fingerprint, readJson(`${target}/fingerprint.json`))) {
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
-  for (const name of ["index.html", "summary.md", "shots", "snaps"]) {
+  // The pictures and pages are inside the player.
+  for (const name of ["index.html", "summary.md"]) {
     if (existsSync(`${run}/${name}`)) cpSync(`${run}/${name}`, `${target}/${name}`, { recursive: true });
   }
   writeFileSync(`${target}/fingerprint.json`, `${JSON.stringify(fingerprint, null, 2)}\n`);

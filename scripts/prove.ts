@@ -77,6 +77,7 @@ async function main(): Promise<number> {
       into: { type: "string" },
       commit: { type: "string" },
       app: { type: "string" },
+      harmless: { type: "string", multiple: true },
     },
   });
 
@@ -118,6 +119,7 @@ async function main(): Promise<number> {
         PROOF_AGAINST: values["base-url"] !== undefined && values.against === "local" ? new URL(values["base-url"]).host : against,
         PROOF_BASE_URL: baseUrl,
         ...(into !== undefined && { PROOF_INTO: into }),
+        ...(values.harmless && { PROOF_HARMLESS: values.harmless.join("\n") }),
         ...(values.commit !== undefined && { PROOF_COMMIT: values.commit }),
         ...(values.app !== undefined && { PROOF_APP: resolve(values.app) }),
         PROOF_RUN: process.env.PROOF_RUN ?? String(process.pid),

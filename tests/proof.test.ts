@@ -84,14 +84,14 @@ describe("the player and summary", () => {
     expect(html).not.toContain("</script><b>");
   });
   it("carries its videos inside, so the file alone plays them", () => {
-    expect(playerOf(run, [{ file: "a.webm", base64: "GkXfow==" }])).toContain('"base64":"GkXfow=="');
+    expect(playerOf(run, { media: [{ file: "a.webm", base64: "GkXfow==" }] })).toContain('"base64":"GkXfow=="');
   });
   it("leads with how many flows were proved", () => {
     expect(playerOf(run)).toContain("<h1>1 proved, 1 failed</h1>");
     expect(summaryOf(run)).toContain("✕ **a step breaks** (selftest): failed at 1.2 s. The count is two: expected 2");
   });
   it("carries its HTML captures inside, without closing its script early", () => {
-    const html = playerOf(run, [], [{ file: "snaps/a-001.html", html: "<p>x</p></script><b>" }]);
+    const html = playerOf(run, { pages: [{ file: "snaps/a-001.html", html: "<p>x</p></script><b>" }] });
     expect(html).not.toContain("</script><b>");
     expect(html).toContain('"file":"snaps/a-001.html"');
   });
@@ -161,6 +161,15 @@ describe("placing server rows", () => {
   it("falls back to time, after the server clock's offset", () => {
     const rows = placed([{ at: "2026-01-01T10:00:02.000Z", name: "open" }], events, zeroAt, 1_000);
     expect(rows[0]).toMatchObject({ step: 0, matched: "time", at: "2026-01-01T10:00:01.000Z" });
+  });
+
+  it("keeps a traced row inside its step when the server's clock is only known to about half a second", () => {
+    const at = (time: string, step: number, offset: number): string =>
+      placed([{ at: time, name: "save", traceId: "a" }], events, zeroAt, offset, [{ step, traceId: "a" }])[0]!.at.slice(17, 23);
+    expect(at("2026-01-01T10:01:01.900Z", 0, 60_000)).toBe("01.499");
+    expect(at("2026-01-01T10:01:01.200Z", 1, 60_000)).toBe("01.500");
+    expect(at("2026-01-01T10:01:05.000Z", 0, 60_000)).toBe("05.000");
+    expect(at("2026-01-01T10:00:01.900Z", 0, 0)).toBe("01.900");
   });
 
   it("keeps what came before the first step out of the first step", () => {

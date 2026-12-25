@@ -1,3 +1,5 @@
+import { namesSecret } from "./address.js";
+import type { Secret } from "./hidden.js";
 import type { ProvenFlow } from "./types.js";
 
 function shownAsText(value: unknown): value is string | number | boolean | bigint {
@@ -31,15 +33,23 @@ export function titleOf(name: string): string {
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
-/** What a variation sets, as text: a plain object's simple fields, or the value itself. */
+/** What a variation sets, as text: a plain object's simple fields. One named like a secret is not shown. */
 export function paramsOf(value: unknown): Record<string, string> | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const params: Record<string, string> = {};
   for (const [key, field] of Object.entries(value)) {
     if (key === "description" || key === "title") continue;
-    if (shownAsText(field)) params[key] = String(field);
+    if (shownAsText(field)) params[key] = namesSecret(key) ? "[hidden]" : String(field);
   }
   return Object.keys(params).length > 0 ? params : undefined;
+}
+
+/** The values of a variation's fields that are named like a secret, however deep they are. */
+export function secretsOf(value: unknown): Secret[] {
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, field]) =>
+    shownAsText(field) ? (namesSecret(key) && !["boolean"].includes(typeof field) ? [{ value: String(field), name: `"${key}" of a variation` }] : []) : secretsOf(field),
+  );
 }
 
 /** The flows of a run in order, with the variations of one claim (same file and project) together. */

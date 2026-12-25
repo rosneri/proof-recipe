@@ -14,16 +14,24 @@ import { flowName, provenFlow, runFolderName } from "./folder.js";
 import { gathered, safeName, type Gathered } from "./gather.js";
 import { clockOffset, placed } from "./place.js";
 import { describeUpdate, playerFolder, updateProofs } from "./update.js";
-import { pagesOf } from "./diagram.js";
 import { exportRun } from "./export.js";
-import { filmsOf, inlined, inlinedPages, inlinedShots, mostInlined, sizeOf, writeWhole } from "./media.js";
-import { playerOf } from "./player.js";
+import { addressRule } from "./address.js";
+import { openBrowser } from "./browser.js";
+import { contentsText, isUnsafe } from "./contents.js";
+import { everyText, Hidden } from "./hidden.js";
+import { madeWith } from "./made.js";
+import { filmsOf, inlined, filesBeside, inlinedPages, mostInlined, picturesOf, sizeOf, writeWhole } from "./media.js";
+import { inlinedPictures } from "./pictures.js";
+import { newKey, sealingKey, type Known } from "./sealed.js";
+import { searched } from "./search.js";
+import { pageOf, playerDataOf, playerOf } from "./player.js";
 import { hasTrail } from "./narrator.js";
 import { partsFolder } from "./parts.js";
 import { counted, headlineOf, runFails, saidOf } from "./result.js";
 import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
 import { isProof, reasonOf, specFileOf, type Around } from "./tests.js";
+import type { Browser, LaunchOptions } from "@playwright/test";
 import type { ProofRecord, ProofRun, ProvenFlow, ReadTrail, RunStamp } from "./types.js";
 import { notKnown, versionOf, type Version } from "./version.js";
 
@@ -42,6 +50,11 @@ export interface ProofReporterOptions {
   commit?: string;
   /** The app's own folder on this machine, to read its commit from. Default: PROOF_APP. */
   app?: string;
+  /**
+   * Secrets found in the player that are harmless, by the name the search gives them, such as
+   * `cookie "sid"`. The player says that you said so. Default: PROOF_HARMLESS, one per line.
+   */
+  harmless?: string[];
   /** An existing player (its folder or index.html) to put this run's proofs into. Default: PROOF_INTO. */
   into?: string;
 }
@@ -124,6 +137,10 @@ export default class ProofReporter implements Reporter {
   private readonly versions = new Map<string, Version>();
   /** Undefined when Playwright only lists the tests. */
   private folder: string | undefined;
+  private readonly harmless: string[];
+  /** Only this run's own processes have it. */
+  private readonly key: string = newKey();
+  private launch: LaunchOptions = {};
   private lookedAt = 0;
   private drafted = { at: 0, took: 0 };
 
@@ -133,6 +150,8 @@ export default class ProofReporter implements Reporter {
     this.trail = options.trail ?? process.env.PROOF_TRAIL;
     // The workers inherit this. Tagging has no use without a lane to fill.
     process.env[hasTrail] = this.trail ? "1" : "0";
+    process.env[sealingKey] = this.key;
+    this.harmless = options.harmless ?? (process.env.PROOF_HARMLESS ?? "").split("\n").map((each) => each.trim()).filter((each) => each !== "");
     this.inline = options.inline ?? process.env.PROOF_INLINE !== "0";
     this.video = options.video ?? process.env.PROOF_VIDEO === "1";
     this.commit = options.commit ?? (process.env.PROOF_COMMIT || undefined);
@@ -145,6 +164,8 @@ export default class ProofReporter implements Reporter {
   onBegin(config: FullConfig, suite: Suite): void {
     this.suite = suite;
     this.maxFailures = config.maxFailures;
+    const like = config.projects[0]?.use;
+    this.launch = { ...like?.launchOptions, ...(like?.channel && { channel: like.channel }) };
     if (process.argv.includes("--list")) return;
     this.folder = this.claimed();
     // The workers write straight into this run's own folder.
@@ -201,7 +222,7 @@ export default class ProofReporter implements Reporter {
     this.gatheredSoFar += 1;
     const prefix = `${safeName(flowName(specFileOf(test)))}-${project}-${this.gatheredSoFar}`;
     try {
-      const found: Gathered | undefined = gathered(this.folder, this.parts, test.id, result, prefix);
+      const found: Gathered | undefined = gathered(this.folder, this.parts, test.id, result, prefix, this.key);
       if (found) this.versionAt(this.baseUrlOf(test));
       tries.push({ result, ...(found ?? { record: nothing, extraVideos: [] }) });
     } catch (error) {
@@ -218,7 +239,7 @@ export default class ProofReporter implements Reporter {
       const { told } = this.told("passed", true);
       if (told.length === 0) return;
       const run: ProofRun = {
-        ...this.runOf(told.map((each) => each.flow)),
+        ...this.clean(this.runOf(told.map((each) => each.flow))),
         unfinished: { done: this.tries.size, of: this.suite?.allTests().length ?? this.tries.size },
       };
       writeWhole(join(this.folder, "index.html"), playerOf(run));
@@ -229,6 +250,28 @@ export default class ProofReporter implements Reporter {
     this.drafted = { at: Date.now(), took: Date.now() - started };
   }
 
+  /** Every value this run must not show, and every one that lets someone in. */
+  private get known(): Known[] {
+    return [...this.tries.values()].flatMap((tries) => tries.flatMap((each) => each.known ?? []));
+  }
+
+  /**
+   * The run as it may be read. Each proof cleaned its own texts already. This also covers what was
+   * learned later, by another proof, and what only the reporter hears: errors and server rows.
+   */
+  private clean(run: ProofRun): ProofRun {
+    const hidden = new Hidden(this.known.filter((each) => each.kind === "hidden"));
+    const { flows, ...rest } = run;
+    const plain = addressRule();
+    return {
+      ...everyText(rest, (text) => plain(hidden.text(text))),
+      flows: flows.map(({ carries, ...flow }) => {
+        const rule = carries?.safeParams ? addressRule(carries.safeParams) : plain;
+        return { ...everyText(flow, (text) => rule(hidden.text(text))), ...(carries && { carries }) };
+      }),
+    };
+  }
+
   /** The run around these proofs. A proof against another address than the first one says so itself. */
   private runOf(flows: ProvenFlow[]): ProofRun {
     const [baseUrl, version] = [...this.versions][0] ?? ["", undefined];
@@ -237,6 +280,7 @@ export default class ProofReporter implements Reporter {
       baseUrl,
       ...(version ?? this.versionAt("")),
       startedAt: this.startedAt.toISOString(),
+      madeWith,
       flows: withForks(flows),
     };
   }
@@ -293,6 +337,7 @@ export default class ProofReporter implements Reporter {
       record: record.scenario || !claim ? record : { ...record, scenario: { group: claim, name: test.title } },
       ...(one?.video !== undefined && { video: one.video }),
       extraVideos: one?.extraVideos ?? [],
+      searched: one?.known ? "known" : "shapes",
     });
     // What was seen is gone, so nothing can be said to be proved.
     return { record, flow: one?.broken === undefined ? flow : { ...flow, verdict: "failed", error: one.broken } };
@@ -307,34 +352,60 @@ export default class ProofReporter implements Reporter {
       return undefined;
     }
 
-    const run: ProofRun = {
-      ...this.runOf(await this.withLanes(told)),
-      ...(otherFailures > 0 && { otherFailures }),
-    };
-
-    if (this.video) await this.exportVideos(folder, run);
-    const films: string[] = filmsOf(run.flows);
-    const fits: boolean = sizeOf(folder, films) <= mostInlined;
-    const inline: boolean = this.inline && fits;
-    const pictured: string[] = run.flows.flatMap((flow) =>
-      pagesOf(flow).flatMap((lane) => lane.nodes.flatMap((node) => (node.shot ? [node.shot] : []))),
+    const run: ProofRun = searched(
+      folder,
+      {
+        ...this.clean(this.runOf(await this.withLanes(told))),
+        ...(otherFailures > 0 && { otherFailures }),
+        ...(this.harmless.length > 0 && { harmless: this.harmless }),
+      },
+      this.known,
     );
-    const videos = inline ? inlined(folder, run.flows) : [];
-    writeWhole(
-      join(folder, "index.html"),
-      playerOf(run, videos, this.inline ? inlinedPages(folder, run.flows) : [], this.inline ? inlinedShots(folder, pictured) : {}),
-    );
-    writeWhole(join(folder, "summary.md"), summaryOf(run));
-    writeWhole(join(folder, "run.json"), JSON.stringify(run, null, 2));
-    // Only now that the player holds them.
-    for (const { file } of videos) rmSync(join(folder, file), { force: true });
+    const browser: Browser | undefined = this.video || this.inline ? await this.ownBrowser() : undefined;
+    let written: ProofRun;
+    try {
+      if (this.video && browser) await this.exportVideos(browser, folder, run);
+      written = await this.write(folder, run, browser);
+    } finally {
+      await browser?.close();
+    }
     rmSync(this.parts, { recursive: true, force: true });
 
-    process.stdout.write(`\n${endingOf(run)}\nProof player: ${join(folder, "index.html")}\n`);
-    if (this.inline && !fits) process.stdout.write("The recordings are too large for one page, so they are beside it: share the whole folder.\n");
+    process.stdout.write(`\n${endingOf(written)}\n${contentsText(written)}\nProof player: ${join(folder, "index.html")}\n`);
     const updated: boolean = this.into === undefined || this.updateInto(this.into, folder, result?.status === "interrupted");
     // Playwright calls a run passed when nothing ran, or when a flow caught its own failed check.
-    return result?.status === "passed" && (runFails(run.flows) || !updated) ? { status: "failed" } : undefined;
+    return result?.status === "passed" && (runFails(run.flows) || isUnsafe(run) || !updated) ? { status: "failed" } : undefined;
+  }
+
+  /** Writes the run's files, with as much as fits inside index.html. */
+  private async write(folder: string, run: ProofRun, browser: Browser | undefined): Promise<ProofRun> {
+    const films: string[] = filmsOf(run.flows);
+    const filmed: number = sizeOf(folder, films);
+    const fits: boolean = filmed <= mostInlined;
+    const media = this.inline && fits ? inlined(folder, run.flows) : [];
+    const pages = this.inline ? inlinedPages(folder, run.flows) : [];
+    const pictures = this.inline ? await inlinedPictures(folder, picturesOf(run.flows), browser) : [];
+    const player = playerDataOf(run, { media, pages, pictures });
+    const beside: number = this.inline ? (fits ? 0 : filmed) : sizeOf(folder, [...films, ...filesBeside(run.flows)]);
+    const bytes: number = pageOf({ ...player, media: [] }).length + media.reduce((total, each) => total + each.base64.length, 0) + beside;
+    const sized: ProofRun = { ...run, bytes };
+    writeWhole(join(folder, "index.html"), pageOf({ ...player, run: sized }));
+    writeWhole(join(folder, "summary.md"), summaryOf(sized));
+    writeWhole(join(folder, "run.json"), JSON.stringify(sized, null, 2));
+    // Only now that the player holds them.
+    for (const { file } of media) rmSync(join(folder, file), { force: true });
+    if (this.inline && !fits) process.stdout.write("The recordings are too large for one page, so they are beside it: share the whole folder.\n");
+    return sized;
+  }
+
+  /** For the pictures and the videos. Without it the pictures go in at their full size. */
+  private async ownBrowser(): Promise<Browser | undefined> {
+    try {
+      return await openBrowser(this.launch);
+    } catch (error) {
+      process.stderr.write(`No browser for the pictures${this.video ? " and videos" : ""}: ${lineOf(error)}\n`);
+      return undefined;
+    }
   }
 
   /** Whether the player was updated, or didn't have to be. */
@@ -356,19 +427,12 @@ export default class ProofReporter implements Reporter {
     return false;
   }
 
-  private async exportVideos(folder: string, run: ProofRun): Promise<void> {
-    const { chromium } = await import("@playwright/test");
-    const executablePath: string | undefined = process.env.PROOF_CHROMIUM;
+  private async exportVideos(browser: Browser, folder: string, run: ProofRun): Promise<void> {
     try {
-      const browser = await chromium.launch(executablePath ? { executablePath } : {});
-      try {
-        const written = await exportRun(browser, folder, run, {
-          log: (line) => process.stdout.write(`Video export · ${line}\n`),
-        });
-        if (written.length) process.stdout.write(`Exported ${written.length} video${written.length === 1 ? "" : "s"} to ${join(folder, "videos")}\n`);
-      } finally {
-        await browser.close();
-      }
+      const written = await exportRun(browser, folder, run, {
+        log: (line) => process.stdout.write(`Video export · ${line}\n`),
+      });
+      if (written.length) process.stdout.write(`Exported ${written.length} video${written.length === 1 ? "" : "s"} to ${join(folder, "videos")}\n`);
     } catch (error) {
       process.stderr.write(`The video export failed: ${String(error)}\n`);
     }

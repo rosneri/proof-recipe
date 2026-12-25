@@ -23,7 +23,7 @@ function flow(name: string, variation: string | undefined, file: string, text = 
 
 /** Runs named later in the alphabet ran later. */
 function run(flows: ProvenFlow[], commit: string): ProofRun {
-  return { against: "local", baseUrl: "http://localhost:3000", commit, startedAt: `2026-01-0${commit.charCodeAt(0) - 96}T09:05:00.000Z`, flows };
+  return { against: "local", baseUrl: "http://localhost:3000", commit, startedAt: `2026-01-0${commit.charCodeAt(0) - 96}T09:05:00.000Z`, madeWith: "1.0.0", flows };
 }
 
 /** A run folder as the reporter leaves it: videos inside index.html, screenshots beside it. */
@@ -32,7 +32,7 @@ function folder(proven: ProofRun, content: string, summaryNote = ""): string {
   mkdirSync(join(path, "shots"));
   for (const each of proven.flows) writeFileSync(join(path, each.events[0]?.shot ?? ""), content);
   const media = proven.flows.map((each) => ({ file: each.video ?? "", base64: Buffer.from(content).toString("base64") }));
-  writeFileSync(join(path, "index.html"), playerOf(proven, media));
+  writeFileSync(join(path, "index.html"), playerOf(proven, { media }));
   writeFileSync(join(path, "summary.md"), `# Proof run\n\nProved 1 of 1 flows.\n\n${summaryNote}\n\n- **x**: proved.\n`);
   writeFileSync(join(path, "run.json"), JSON.stringify(proven));
   return path;
@@ -157,5 +157,44 @@ describe("updating chosen proofs of a player", () => {
     writeFileSync(join(target, ".updating"), "999999999");
     expect(updateProofs(target, { from: source }).replaced).toHaveLength(1);
     expect(existsSync(join(target, ".updating"))).toBe(false);
+  });
+});
+
+describe("a player made before 1.0.0", () => {
+  const before = (): ProofRun => {
+    const { madeWith: _, ...rest } = old();
+    const [first, ...others] = rest.flows;
+    return {
+      ...rest,
+      baseUrl: "https://staging:pw@app.test",
+      flows: [
+        {
+          ...first!,
+          visits: [{ at: 0, takenAt: "2026-01-01T00:00:00.000Z", actor: "user", url: "https://app.test/cb?code=OAUTHCODE", step: 0 }],
+          events: [{ ...first!.events[0]!, html: "snaps/a.html" }],
+        },
+        ...others,
+      ],
+    };
+  };
+  const page = `<html><head><title>x</title></head><body><!-- note --><script>steal()</script><a href="data:application/pdf;base64,AAAA" onclick="x()">Invoice</a><input type="hidden" value="CSRF"><form action="/pay"></form><iframe srcdoc="&lt;script>y()&lt;/script>&lt;a href=&quot;/logout&quot;>Out&lt;/a>"></iframe><p>eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.abcDEF123456</p></body></html>`;
+
+  it("is marked, counted apart and cleaned as far as it can be when it is updated", () => {
+    const target = folder(before(), "old");
+    writeFileSync(join(target, "index.html"), playerOf(before(), { pages: [{ file: "snaps/a.html", html: page }] }));
+    const update = updateProofs(target, { from: folder(run([flow("pay", "paypal", "x")], "bbb"), "new") });
+    const after = readPlayer(readFileSync(update.index, "utf8"));
+    expect(update.headline).toBe("1 proved (kept from earlier runs: 2 made before honest results)");
+    expect(after.run.flows.map((each) => each.old ?? false)).toEqual([true, false, true]);
+    expect(after.run.flows[0]!.note).toMatch(/^Made before honest results: run it again to know/);
+    expect(after.run.flows[0]!.visits![0]!.url).toBe("https://app.test/cb?code=…");
+    expect(after.run.flows[0]!.recorded!.baseUrl).toBe("https://app.test");
+    const kept = after.pages[0]!.html;
+    for (const gone of ["steal", "note", "pdf", "onclick", "CSRF", "/pay", "logout", "y()"]) expect(kept, gone).not.toContain(gone);
+    expect(kept).toContain("Content-Security-Policy");
+    expect(kept).toContain("Invoice");
+    expect(update.contents).toContain("Something shaped like a token: a JSON web token is in “pay claim › card”: the page saved at 1.0 s.");
+    // Once it is updated it stays marked.
+    expect(updateProofs(target, { remove: ["refund"] }).headline).toBe("1 proved (kept from earlier runs: 1 made before honest results)");
   });
 });

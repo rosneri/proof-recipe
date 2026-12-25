@@ -93,7 +93,7 @@ test.describe("a run that ends in every way", () => {
   test("lists what the app did wrong, without the values in its addresses", () => {
     const problems = of("failed: a button that never comes").problems ?? [];
     expect(problems.map((each) => each.kind).sort()).toEqual(["console error", "failed request", "page error"]);
-    expect(problems.find((each) => each.kind === "failed request")?.text).toBe("GET /api/plan: 500");
+    expect(problems.find((each) => each.kind === "failed request")?.text).toBe("GET /api/plan?token=…: 500");
     expect(of("proved").problems).toBeUndefined();
   });
 

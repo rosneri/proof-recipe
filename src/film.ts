@@ -51,7 +51,10 @@ export class Film {
   start(): Promise<void> {
     this.starting ??= this.begin().catch((error: unknown) => {
       this.startedAt = undefined;
-      this.missing = `The recorder did not start: ${lineOf(error)}`;
+      const reason: string = lineOf(error);
+      this.missing = /ffmpeg/.test(reason) && /Executable doesn't exist/.test(reason)
+        ? "Playwright's recorder is not installed here. Run: npx playwright install ffmpeg"
+        : `The recorder did not start: ${reason}`;
     });
     return this.starting;
   }

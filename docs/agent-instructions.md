@@ -9,7 +9,9 @@
   `{ annotation: { type: "description", description } }`: the player opens on a card with the title,
   that sentence and the checks. The video starts on the first drawn page; for a proof about the
   load itself, set `test.use({ videoFrom: "opened" })`. Publish or attach the player it prints
-  (`out/<run>/index.html`, one portable file with the videos inside),
+  (`out/<run>/index.html`, one portable file with everything inside), after reading what it carries: the run
+  prints it. When it says "Not safe to send", don't send it: mask what was found
+  (`test.use({ mask: [...] })`) and record again. Mask what a reader has no business seeing,
   and reply from its `summary.md`, never from memory of the run. Say which version was proved, as it
   is written there; when that is "not known", pass `--commit` or `--app` next time. Happy path only unless asked.
   Never run it as part of a check or a commit hook. When asked for several versions of one flow

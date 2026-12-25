@@ -6,41 +6,57 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  # Everything that runs someone else's code does it here, without the right to push.
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+        with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npx tsx scripts/stage.ts stage
+      - name: Make one proof from the packed file
+        run: npx tsx scripts/try-package.ts stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage
+          path: stage
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage
+          path: ${{ runner.temp }}/stage
       - name: Publish the built package to the release branch, when its version is new
+        env:
+          STAGE: ${{ runner.temp }}/stage
         run: |
           set -euo pipefail
           source_sha="$(git rev-parse --short HEAD)"
-          stage="$(mktemp -d)"
-          cp -r dist README.md CHANGELOG.md LICENSE "$stage/"
-          node -e '
-            const pkg = require("./package.json");
-            delete pkg.scripts; delete pkg.devDependencies; delete pkg.private;
-            require("fs").writeFileSync(process.argv[1] + "/package.json", JSON.stringify(pkg, null, 2) + "\n");
-          ' "$stage"
           git config user.name "proof-recipe"
           git config user.email "proof-recipe@users.noreply.github.com"
-          version="$(node -p 'require("./package.json").version')"
+          version="$(jq -r .version "$STAGE/package.json")"
           if git fetch --depth 1 origin release; then
-            published="$(git show FETCH_HEAD:package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+            published="$(git show FETCH_HEAD:package.json | jq -r .version)"
             if [ "$published" = "$version" ]; then
               echo "Version ${version} is already published. Give package.json a new version to publish this build."
               exit 0
@@ -50,13 +66,13 @@ jobs:
             git checkout --orphan release
           fi
           git rm -rq --ignore-unmatch . || true
-          git clean -fdxq -e node_modules
-          rm -rf node_modules
-          cp -r "$stage"/. .
+          git clean -fdxq
+          cp -r "$STAGE"/. .
           git add -A
           if git diff --cached --quiet; then
             echo "The release branch already has this build."
             exit 0
           fi
           git commit -qm "Release ${version} (${source_sha})"
-          git push origin release
+          git tag "v${version}"
+          git push origin release "v${version}"

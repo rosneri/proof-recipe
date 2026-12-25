@@ -52,7 +52,7 @@ function variationTitle(flow: ProvenFlow): string {
 
 function linesOf(shown: Shown): string[] {
   if ("flow" in shown) return [lineOf(shown.flow), ...detailsOf(shown.flow, "  ")];
-  const proved: number = shown.flows.filter((flow) => flow.verdict === "proved").length;
+  const proved: number = shown.flows.filter((flow) => !flow.old && flow.verdict === "proved").length;
   const first: ProvenFlow | undefined = shown.flows[0];
   const forksAt: number | undefined = first?.scenario?.forksAt;
   const fork: string = forksAt === undefined ? "" : `, forking at step ${forksAt + 1}`;

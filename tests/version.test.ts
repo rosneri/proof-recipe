@@ -3,6 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { madeWith } from "../src/made";
+import pkg from "../package.json";
 import { localPort, versionOf, versionText } from "../src/version";
 
 describe("which version was proved", () => {
@@ -25,6 +27,8 @@ const server = createServer((_, response) => response.end("ok")).listen(0, "127.
     port = await new Promise((resolve) => app.stdout!.once("data", (text: Buffer) => resolve(text.toString().trim())));
   });
   afterAll(() => app.kill());
+
+  it("of the tool is the one in package.json", () => expect(madeWith).toBe(pkg.version));
 
   it("is what it was told, and says so", () => {
     expect(versionText(versionOf({ baseUrl: "https://shop.test", commit: "v2.1" }))).toBe("commit v2.1 (as given when it was recorded)");
