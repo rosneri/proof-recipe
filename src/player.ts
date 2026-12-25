@@ -1,5 +1,6 @@
 import { linkOf, type Link } from "./about.js";
 import { Mistake } from "./mistake.js";
+import { beforeOf, changesOf, type Changes } from "./changes.js";
 import { clockOf, failedAt, type Clock } from "./clock.js";
 import { contentsOf, isUnsafe } from "./contents.js";
 import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
@@ -157,6 +158,8 @@ interface About {
   /** From an earlier run of this folder. */
   kept?: true;
   again?: { command: string; version: string };
+  /** What is different from its recording of the version before, when that is here too. */
+  changes?: Omit<Changes, "lines">;
 }
 
 const signs: Record<Said["tone"], string> = { good: "✓", bad: "✕", none: "–" };
@@ -195,7 +198,7 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
   const slim: InlinedPage[] = pages.map(({ file, html }) => ({ file, html: html.replace(heavy, (data) => `proof-stored:${once.place(data)};`) }));
   const { now, kept } = headlinesOf(run);
   const others: number = run.otherFailures ?? 0;
-  const versions: string[] = [...new Set(run.flows.map((flow) => (flow.recorded ?? run).commit))].map((commit) => (commit === notKnown ? "one not known" : commit));
+  const versions: string[] = [...new Set(counted(run.flows).map((flow) => (flow.recorded ?? run).commit))].map((commit) => (commit === notKnown ? "one not known" : commit));
   const short = shortly(counted(run.flows).filter((flow) => kept === undefined || !isKept(flow, run)));
   // Good news about the newest run is not all of it when a proof kept beside it failed.
   const keptFailing: number = kept === undefined ? 0 : counted(run.flows).filter((flow) => isKept(flow, run) && saidOf(flow).fails).length;
@@ -209,14 +212,17 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
     const at: RunStamp = flow.recorded ?? run;
     const failed: string | undefined = failedAt(flow);
     const counting = new Set(withoutRetries(flow.events));
+    const before: ProvenFlow | undefined = flow.triedAgain ? undefined : beforeOf(run.flows, flow);
+    const { lines: _, ...changes } = before === undefined ? { lines: [] } : changesOf(before, flow);
     return {
       said: saidOf(flow),
       clock: clockOf(flow),
       retried: flow.events.flatMap((event, index) => (counting.has(event) ? [] : [index])),
       ...(failed !== undefined && { failedAt: failed }),
+      ...("said" in changes && { changes }),
       where: wheres.place(whereText(at, shortVersionText(at))),
       at: at.startedAt,
-      ...(isKept(flow, run) && kept !== undefined && { kept: true as const }),
+      ...(!flow.before && isKept(flow, run) && kept !== undefined && { kept: true as const }),
       ...(flow.again !== undefined && { again: { command: flow.again, version: `It ran against ${whereText(at)}${run.madeWith ? `, with proof-recipe ${run.madeWith}` : ""}.` } }),
     };
   });

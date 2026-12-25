@@ -9,6 +9,7 @@ Everything `proof-recipe` has, on one page. The [README](../README.md) is the wa
 - [Before you send a player](#before-you-send-a-player): masks and the search for secrets
 - [Watching a proof](#watching-a-proof): keys, links, settings
 - [Updating a player](#updating-a-player)
+- [Before and after](#before-and-after)
 - [A proof as a video](#a-proof-as-a-video)
 - [On a pull request](#on-a-pull-request)
 - [The page as HTML](#the-page-as-html)
@@ -45,6 +46,7 @@ Records flows and writes the player. Without a flow, it records them all.
 | `--base-url <address>` | Prove the app at this address | `PROOF_BASE_URL` |
 | `-g`, `--grep <pattern>` | Only the proofs whose title matches |  |
 | `--project <name>` | Only this project of the config; can be given again |  |
+| `--before <run>` | Show each proof beside its recording in this earlier run or player, to see what changed; last takes the newest run | `PROOF_BEFORE` |
 | `--into <player>` | Also put the new proofs into this player | `PROOF_INTO` |
 | `--title <text>` | What the run is about, shown first in the player | `PROOF_TITLE` |
 | `--link <address>` | The change or ticket it belongs to | `PROOF_LINK` |
@@ -60,12 +62,13 @@ Playwright's own options work too: --headed, --debug, --ui, --list, --retries 2,
 
 A flow is named by its file: checkout, checkout.proof.ts, flows/web/checkout, or checkout.proof.ts:12 for the proof at a line.
 
-### `proof-recipe update <player> [<run>] [--remove <proof>]…`
+### `proof-recipe update <player> [<run>] [options]`
 
 Puts the proofs of a run into a player you have, or takes proofs out of it. The rest stays as it is.
 
 | Option | What it does | Or the variable |
 | --- | --- | --- |
+| `--keep-before` | Keep the recordings that are replaced beside the new ones as before, to compare with |  |
 | `--remove <proof>` | Take this proof out: its title, flow, variation or flow/variation; can be given again |  |
 
 ### `proof-recipe export [<player>] [options]`
@@ -80,6 +83,7 @@ Makes a video (MP4) of each proof of a player, with its story drawn on. Without 
 | `--max <MB>` | The most megabytes a video may take, such as 10 for GitHub: one that takes more is made less sharp |  |
 | `--size <width>x<height>` | The size of the video; 1920x1080 when left out |  |
 | `--fps <number>` | Pictures a second, 1 to 60; 25 when left out |  |
+| `-c`, `--config <file>` | The config whose runs are meant, when there are several |  |
 | `--no-panel` | Leave the steps at the side out |  |
 | `--no-hold` | Don't stand still at checks and clicks |  |
 
@@ -92,6 +96,7 @@ Makes what a pull request needs: a clip of the proofs and a short summary. Nothi
 | `--flow <name>` | Only this proof: its title, its flow, its variation, or a part of one; can be given again |  |
 | `--player-at <address>` | Where the full player can be opened, when you have put it somewhere |  |
 | `--clips <number>` | How many proofs get a clip, those that failed first; 3 when left out |  |
+| `-c`, `--config <file>` | The config whose runs are meant, when there are several |  |
 | `--although-unsafe <why>` | Go on with a player that is not safe to send, and say in words why that is all right. The comment says it too |  |
 
 It writes comment.md and the clips to pull-request/ in the run's folder. Read it, change it if you like, and post it
@@ -102,9 +107,32 @@ with: proof-recipe post <pull request>
 
 Posts what `pr` made on a pull request, as a comment with the clips in it. It needs GitHub's own command, gh. Without a pull request, it takes the open one of this branch.
 
+| Option | What it does | Or the variable |
+| --- | --- | --- |
+| `-c`, `--config <file>` | The config whose runs are meant, when there are several |  |
+
 ### `proof-recipe search <player>`
 
 Says what a player carries: who was signed in, what was masked, and whether something looks like a secret.
+
+### `proof-recipe runs`
+
+Lists the runs on this machine, the newest first, with what each came to.
+
+| Option | What it does | Or the variable |
+| --- | --- | --- |
+| `-c`, `--config <file>` | The config whose runs are meant, when there are several |  |
+
+### `proof-recipe clean [<run>…] [options]`
+
+Removes old runs, or those you name. It first shows what would go, and removes it only with --yes. Without a choice it keeps the newest 10. What updates of a run put aside goes with it.
+
+| Option | What it does | Or the variable |
+| --- | --- | --- |
+| `--keep <number>` | Keep this many of the newest runs |  |
+| `--older-than <days>` | Only runs from more than this many days ago |  |
+| `--yes` | Remove them. They can't be brought back |  |
+| `-c`, `--config <file>` | The config whose runs are meant, when there are several |  |
 <!-- end of commands -->
 ### How a command ends
 
@@ -142,7 +170,7 @@ Everything a run makes is beside the config, wherever you start it: `out/` (one 
 sign-ins) and `test-results/` (Playwright's own). `init` keeps them out of git.
 
 ```
-out/20260103-0905-staging/
+out/2026-01-03-0905-staging-checkout/
   index.html     the player: one file with the recordings, pictures, saved pages, timeline and lane inside
   summary.md     the result first, then what is not proved and why, then every proof with what held; diagrams as Mermaid
   run.json       the run's data, for tools: docs/run-format.md describes it
@@ -154,6 +182,11 @@ out/20260103-0905-staging/
 When a run has more than 150 MB of recordings they stay beside `index.html`, and the run says so: share the whole
 folder then. While a run is going, `index.html` is there with the proofs that have ended, marked as not finished.
 If the run is killed, that is what you keep.
+
+A run's folder is named after when it began, where it ran, and its title, its one flow, or how many flows it has. `proof-recipe runs`
+lists them with what each came to, and `proof-recipe clean` removes old ones: first it shows what would go, and with `--yes` it goes.
+It takes only runs, by name or by path, and never one that is still going. If your config works out the reporter's `out` instead of
+having it as plain text, set `PROOF_OUT` for these commands.
 
 ## The config
 
@@ -190,6 +223,7 @@ these, and these win over the variables.
 | `commit`, `app` | The app's version, or its folder on this machine to read it from |
 | `harmless` | Secrets that were found and are harmless, by the names the search gave them |
 | `into` | A player to put the new proofs into |
+| `before` | An earlier run or player to compare each proof with, or `"last"` |
 
 ### Variables
 
@@ -205,6 +239,7 @@ these, and these win over the variables.
 | `PROOF_COMMIT` | The version of the app, when the tool can't find it out. |
 | `PROOF_APP` | The app's folder on this machine, to read its version from. |
 | `PROOF_HARMLESS` | Secrets found that are harmless, by the names the search gives them, one a line. |
+| `PROOF_BEFORE` | An earlier run or player to compare each proof with, or `last` for the newest run. |
 | `PROOF_INTO` | A player to put the new proofs into. |
 | `PROOF_INLINE` | `0` keeps the recordings beside the page instead of inside it. |
 | `PROOF_VIDEO` | `1` also exports each proof as a video. |
@@ -508,7 +543,7 @@ After a change that touches one thing, record only that and put it into the play
 
 ```sh
 proof-recipe prove checkout --grep paypal --into path/to/player     # record and update in one go
-proof-recipe update path/to/player proof/out/20260103-0905-local    # or update from a run you already have
+proof-recipe update path/to/player proof/out/2026-01-03-0905-local-checkout    # or update from a run you already have
 proof-recipe update path/to/player --remove "refund"                # take a proof out
 ```
 
@@ -527,6 +562,29 @@ A player made before 1.0.0 is marked "Made before honest results": its green did
 means now, so its proofs are counted apart until you record them again. Updating it also cleans its
 saved pages. The player as it was is kept in `<player>.replaced/` beside it, which has its own
 `.gitignore`; delete it when you don't need it.
+
+## Before and after
+
+To show what a change did, record the flow on the version before, and then on the one with the change:
+
+```sh
+npx proof-recipe prove checkout                   # with the app as it was
+npx proof-recipe prove checkout --before last     # with the change: each proof stands beside its earlier recording
+```
+
+The player then says "Failed before, proved now", and each proof has **Before**, **Now** and **Compare**: the two recordings side
+by side, the same step at the same height, with a word at each check that is new, gone, or came out another way. When one of the two broke off, what stands after that may never have been
+reached, and then it says that instead.
+What is before is there to look at. It doesn't count in the result, and each side says which version it is of.
+The terminal and `summary.md` say the same: `holds now: The header has the new name`.
+
+`--before last` takes the newest run that finished. `--before` also takes any earlier run's folder or player, also one someone sent you. A proof is found there by its project, file and full title,
+so a test that was renamed has nothing to compare with, and the command says so. In a player you update,
+`proof-recipe update path/to/player <run> --keep-before` keeps what is replaced as "before". Updates after that go on
+comparing with the same recording, until you say `--keep-before` again.
+
+The earlier recording comes as it was. If you have set a mask since, what it hides may show there: `prove --before` looks for the hidden values in its texts
+and calls the player not safe to send when it finds one, and every player with such a recording says that it is as it was made.
 
 ## A proof as a video
 
@@ -549,7 +607,8 @@ proof-recipe export --cut                           # only the seconds around ea
 The videos go to `videos/` in the run's folder, or beside a player that came alone, in a folder named after it.
 A quiet minute takes 1 to 3 MB at 1920x1080, and a minute in which the whole page keeps moving about 8 MB. With `--max`, a
 video that takes more is made again at 1280x720 with fewer bits, which stays readable. With `--cut` the video is `<name>.cut.mp4`, and
-its card says that it is cut.
+its card says that it is cut. If a video can't be made to take as little as `--max` says, the command says so and ends with 2. The video is there all the same.
+A video shows what its recording shows, so for a player that is not safe to send, `export` says that too and ends with 3.
 
 It needs no ffmpeg. Chromium opens a page with the proof's story, decodes the recording and draws each
 frame over it, and encodes H.264, which GitHub, Safari, QuickTime, PowerPoint, Chrome, Firefox and Slack
@@ -563,9 +622,9 @@ npx proof-recipe pr --flow checkout     # makes the clips and comment.md in the 
 npx proof-recipe post 812               # posts them on pull request 812; without a number, on the one of this branch
 ```
 
-`pr` says what the player carries, then makes a clip under 10 MB of up to three proofs (those that failed first; `--clips`
-changes the number) and `pull-request/comment.md`: the result, each check, what isn't covered, the version, and where the full player
-is. It refuses a player that is not safe to send, and proofs made before 1.0.0, about which nobody knows that. When someone
+`pr` says what the player carries, then makes a clip of up to three proofs (first those that failed, then those that came out another way than before; `--clips`
+changes the number), each under 10 MB, if need be with only the seconds around each check, and `pull-request/comment.md`: the result, each check, what isn't covered, the app's address and version, and where the full player
+is. If the run was cut off, or something failed that isn't in the comment, it says that at the top. The folder must be empty or its own. A `comment.md` or a clip that you changed is kept when you run `pr` again. It refuses a player that is not safe to send, and one about which nobody knows that: a run that was cut off, or proofs made before 1.0.0. When someone
 has looked and it may be sent, `--although-unsafe "<why>"` goes on, and the comment says why.
 
 `post` needs GitHub's own command, [`gh`](https://cli.github.com), signed in as someone who may push to the repo. From gh 2.99 on, it attaches

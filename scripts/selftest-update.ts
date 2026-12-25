@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, readdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { newestIn } from "../src/runs";
 
 /**
  * The second half of the self-test: records one variation again and puts it into a copy of the
@@ -10,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const root: string = fileURLToPath(new URL("../", import.meta.url));
 const runs = (): string[] => readdirSync(`${root}out`).sort();
 const before: string[] = runs();
-const latest: string | undefined = before.at(-1);
+const latest: string | undefined = newestIn(`${root}out`);
 if (!latest) throw new Error("No player in out/: run the selftest first.");
 
 const target = "test-results/updated-player";

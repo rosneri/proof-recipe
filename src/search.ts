@@ -120,6 +120,19 @@ function joined(html: string): string {
   return html.replace(/<(style|script)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/<(?:"[^"]*"|'[^']*'|[^>"'])*>/g, "");
 }
 
+/** The proof with what is found in it added to what was known to be there. */
+export function lookedThrough(flow: ProvenFlow, pageOf: (file: string) => string, known: Known[], harmless: string[] = []): ProvenFlow {
+  const pages: Place[] = flow.events.flatMap((event) => {
+    if (event.html === undefined) return [];
+    const html: string = pageOf(event.html);
+    return [{ text: `${html}\n${joined(html)}`, where: `the page saved at ${event.at.toFixed(1)} s` }];
+  });
+  const already = new Set((flow.found ?? []).map((each) => each.name));
+  const more: Found[] = findKnown([...placesOf(flow), ...pages], known).filter((each) => !already.has(each.name));
+  if (more.length === 0) return flow;
+  return { ...flow, found: [...(flow.found ?? []), ...more.map((each) => (harmless.includes(each.name) ? { ...each, harmless: true as const } : each))] };
+}
+
 /**
  * Searches a whole run: its texts, and its saved pages in `folder`. The pages are cleaned of the
  * hidden values first, as the texts have been.

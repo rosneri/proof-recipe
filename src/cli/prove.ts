@@ -25,6 +25,7 @@ export const proveCommand: Command = {
     { name: "base-url", takes: "<address>", says: "Prove the app at this address", env: "PROOF_BASE_URL" },
     { name: "grep", short: "g", takes: "<pattern>", says: "Only the proofs whose title matches" },
     { name: "project", takes: "<name>", many: true, says: "Only this project of the config; can be given again" },
+    { name: "before", takes: "<run>", says: "Show each proof beside its recording in this earlier run or player, to see what changed; last takes the newest run", env: "PROOF_BEFORE" },
     { name: "into", takes: "<player>", says: "Also put the new proofs into this player", env: "PROOF_INTO" },
     { name: "title", takes: "<text>", says: "What the run is about, shown first in the player", env: "PROOF_TITLE" },
     { name: "link", takes: "<address>", says: "The change or ticket it belongs to", env: "PROOF_LINK" },
@@ -262,6 +263,7 @@ export async function prove(typed: string[], around: Around = {}): Promise<numbe
   const asked: string | undefined = addressOf(against, one("base-url"), flags.has("against"));
   const into: string | undefined = one("into");
   if (into !== undefined) playerFolder(into);
+  const before: string | undefined = one("before");
   const app: string | undefined = one("app");
   if (app !== undefined && !existsSync(app)) throw new Mistake(`There is no folder at ${app}, which --app names as the app's.`);
   const trail: string | undefined = one("trail");
@@ -272,6 +274,7 @@ export async function prove(typed: string[], around: Around = {}): Promise<numbe
     ...(against !== undefined && { against }),
     ...saidAbout({ title: one("title"), link: one("link") }),
     ...(into !== undefined && { into: resolve(into) }),
+    ...(before !== undefined && { before: before === "last" ? before : resolve(before) }),
     ...(flags.has("video") && { video: true }),
     ...(flags.has("commit") && { commit: one("commit")! }),
     ...(app !== undefined && { app: resolve(app) }),

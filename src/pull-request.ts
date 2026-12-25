@@ -1,6 +1,7 @@
 import { linkOf } from "./about.js";
+import { beforeOf, changesOf, comparedText } from "./changes.js";
 import { failedAt } from "./clock.js";
-import { counted, headlineOf, headlinesOf, saidOf, verdicts, withoutRetries } from "./result.js";
+import { counted, headlineOf, headlinesOf, runFails, saidOf, verdicts, withoutRetries } from "./result.js";
 import type { ProofRun, ProvenFlow } from "./types.js";
 import { shortVersionText, whereText } from "./version.js";
 
@@ -46,7 +47,8 @@ function checksOf(flow: ProvenFlow): string[] {
   return [...bad, ...(bad.length > 0 ? [""] : []), "<details>", `<summary>All ${told.length} checks</summary>`, "", ...told, "", "</details>"];
 }
 
-function sectionOf({ flow, clip }: OnPullRequest): string[] {
+function sectionOf(run: ProofRun, { flow, clip }: OnPullRequest): string[] {
+  const compared: string | undefined = comparedText(run.flows, flow);
   const { sign, label } = saidOf(flow);
   const at: string | undefined = verdicts[flow.verdict]?.fails ? failedAt(flow) : undefined;
   return [
@@ -54,6 +56,7 @@ function sectionOf({ flow, clip }: OnPullRequest): string[] {
     "",
     `**${label}**${at === undefined ? "" : ` at ${at}`}${flow.scenario?.description ?? flow.description ? `. ${plain((flow.scenario?.description ?? flow.description)!)}` : ""}`,
     "",
+    ...(compared === undefined ? [] : [plain(compared), ""]),
     // On a line of its own GitHub makes a player of it.
     ...(clip === undefined ? [] : [`![](./${clip})`, ""]),
     ...checksOf(flow),
@@ -62,10 +65,26 @@ function sectionOf({ flow, clip }: OnPullRequest): string[] {
   ];
 }
 
-/** The proofs to say something about, what went wrong first. */
-export function inOrder(flows: ProvenFlow[]): ProvenFlow[] {
-  const fails = (flow: ProvenFlow): number => ((verdicts[flow.verdict] ?? verdicts.failed).fails ? 0 : 1);
-  return [...flows].sort((a, b) => fails(a) - fails(b));
+/** The proofs to say something about: what went wrong first, then what came out another way than before. */
+export function inOrder(flows: ProvenFlow[], all: ProvenFlow[] = flows): ProvenFlow[] {
+  const place = (flow: ProvenFlow): number => {
+    if ((verdicts[flow.verdict] ?? verdicts.failed).fails) return 0;
+    const before: ProvenFlow | undefined = beforeOf(all, flow);
+    if (before === undefined) return 3;
+    return before.verdict !== flow.verdict ? 1 : changesOf(before, flow).lines.some((line) => /^(holds|new|gone)/.test(line)) ? 2 : 3;
+  };
+  return [...flows].sort((a, b) => place(a) - place(b));
+}
+
+/** What of the run a reader of these proofs alone would take for good, in sentences. */
+export function untold(run: ProofRun, flows: ProvenFlow[]): string[] {
+  const rest: ProvenFlow[] = counted(run.flows).filter((flow) => !flows.includes(flow));
+  const others: number = run.otherFailures ?? 0;
+  return [
+    ...(run.unfinished ? [`This run did not finish: ${run.unfinished.done} of ${run.unfinished.of} tests had ended.`] : []),
+    ...(runFails(rest) ? [`Not all of this run is here. In the player ${rest.length === 1 ? "is one more proof" : `are ${rest.length} more proofs`}: ${headlineOf(rest)}.`] : []),
+    ...(others > 0 ? [`${others} other ${others === 1 ? "test" : "tests"} failed in the same run.`] : []),
+  ];
 }
 
 /** The comment, in Markdown. */
@@ -82,10 +101,11 @@ export function commentOf(run: ProofRun, proofs: OnPullRequest[], { player, unsa
     `### ${now}${kept === undefined ? "" : ` · from earlier runs: ${kept}`}`,
     "",
     ...(run.title || link ? [[...(run.title ? [`**${plain(run.title)}**`] : []), ...(link ? [link.href] : [])].join(" · "), ""] : []),
+    ...untold(run, proofs.map((each) => each.flow)).flatMap((each) => [`**${each}**`, ""]),
     ...(unsafeBecause === undefined ? [] : [`**The player is marked “not safe to send”.** Sent all the same: ${plain(unsafeBecause)}`, ""]),
-    ...shown.flatMap(sectionOf),
-    ...(folded.length > 0 ? ["<details>", `<summary>${folded.length} more ${folded.length === 1 ? "proof" : "proofs"}: ${headlineOf(folded.map((each) => each.flow))}</summary>`, "", ...folded.flatMap(sectionOf), "</details>", ""] : []),
-    `Recorded in a real browser: ${versions.map(plain).join("; ")}.${others > 0 ? ` ${others} more ${others === 1 ? "proof is" : "proofs are"} in the player.` : ""}`,
+    ...shown.flatMap((each) => sectionOf(run, each)),
+    ...(folded.length > 0 ? ["<details>", `<summary>${folded.length} more ${folded.length === 1 ? "proof" : "proofs"}: ${headlineOf(folded.map((each) => each.flow))}</summary>`, "", ...folded.flatMap((each) => sectionOf(run, each)), "</details>", ""] : []),
+    `Recorded in a real browser: ${versions.map(plain).join("; ")}.${others > 0 && !runFails(counted(run.flows).filter((flow) => !proofs.some((each) => each.flow === flow))) ? ` ${others} more ${others === 1 ? "proof is" : "proofs are"} in the player.` : ""}`,
     "",
     `The full player, with every step: ${player}`,
     "",

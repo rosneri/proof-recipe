@@ -15,7 +15,7 @@ export const faults: Fault[] = [
   { name: "no standing still at checks", where: "player", from: "if (skips(next)) {", to: "if (true) {" },
   { name: "server rows under the wrong step", where: "player", from: "const own = flow.trail.filter((row) => row.step === step.number);", to: "const own = flow.trail.filter((row) => row.step === step.number + 1);" },
   { name: "the severity filter hides a failed check", where: "player", from: '!isCheck(event) || event.kind === "fail" || chosen.has(severityOf(event));', to: "!isCheck(event) || chosen.has(severityOf(event));" },
-  { name: "Space does not play", where: "player", from: 'if (player) player.playPause(); else toast("Pick a variation to play it");', to: "" },
+  { name: "Space does not play", where: "player", from: 'if (player) player.playPause(); else toast("Pick a recording to play it");', to: "" },
   { name: "a failed step is not marked", where: "player", from: 'step.box.classList.toggle("fail", step.events.some(({ event }) => event.kind === "fail" && !isRetried(flow, event)));', to: "" },
   { name: "the other person's recording is gone", where: "player", from: "for (const cut of cuts) if (cut.at <= time + 1e-6) page = cut.page;", to: "" },
   { name: "a name that does not exist", where: "player", from: "total.textContent = clock(deck.length);", to: "total.textContent = whenever(deck.length);" },

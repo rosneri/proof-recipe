@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { exampleInputs, fingerprintOf, inputsHash, playerHash } from "../src/example";
 import { takePicture } from "./picture";
+import { newestIn } from "../src/runs";
 
 /**
  * Keeps examples/selftest/ (the self-test's player, as a browsable example) current.
@@ -20,7 +21,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 const selftest = spawnSync("npm", ["run", "selftest"], { cwd: root, stdio: "inherit" });
 if (selftest.status !== 0) process.exit(selftest.status ?? 1);
 
-const latest: string | undefined = readdirSync(`${root}out`).sort().at(-1);
+const latest: string | undefined = newestIn(`${root}out`);
 if (!latest) throw new Error("The selftest wrote nothing under out/.");
 const run = `${root}out/${latest}`;
 const fingerprint: unknown = { player: playerHash(), proofs: fingerprintOf(JSON.parse(readFileSync(`${run}/run.json`, "utf8"))) };

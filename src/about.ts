@@ -11,7 +11,11 @@ export interface Link {
 /** A link that may be shown. A player can come from anyone, so only an ordinary web address is one. */
 export function linkOf(link: string | undefined): Link | undefined {
   if (link === undefined || !URL.canParse(link)) return undefined;
-  const { protocol, host, pathname, href } = new URL(link);
+  const url = new URL(link);
+  // An address may have a sign-in in it, which is nobody else's.
+  url.username = "";
+  url.password = "";
+  const { protocol, host, pathname, href } = url;
   if (protocol !== "https:" && protocol !== "http:") return undefined;
   const change: RegExpExecArray | null = host === "github.com" ? /^\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)/.exec(pathname) : null;
   const text: string = change ? `${change[1]}#${change[2]}` : `${host}${pathname === "/" ? "" : pathname}`;
@@ -23,5 +27,5 @@ export function saidAbout({ title, link }: { title?: string | undefined; link?: 
   const words: string | undefined = title?.replace(/\s+/g, " ").trim();
   if (words !== undefined && words.length > 120) throw new Mistake(`A run's title is at most 120 letters, and this one has ${words.length}.`);
   if (link && linkOf(link) === undefined) throw new Mistake(`A run's link is a web address such as https://github.com/acme/shop/pull/812, not "${link}".`);
-  return { ...(words && { title: words }), ...(link && { link: new URL(link).href }) };
+  return { ...(words && { title: words }), ...(link && { link: linkOf(link)!.href }) };
 }

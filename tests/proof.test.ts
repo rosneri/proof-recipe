@@ -6,7 +6,7 @@ import { gathered, safeName } from "../src/gather";
 import { partsOf } from "../src/parts";
 import { htmlName, shotName } from "../src/shots";
 import { describe, expect, it } from "vitest";
-import { flowName, provenFlow, runFolderName } from "../src/folder";
+import { aboutRun, flowName, provenFlow, runFolderName } from "../src/folder";
 import { waitBeforeNext } from "../src/hold";
 import { placed, traceMark } from "../src/place";
 import { descriptionOf, forkOf, paramsOf, shownOf, titleFieldOf, titleOf, withForks } from "../src/scenarios";
@@ -73,8 +73,10 @@ describe("a flow's ending", () => {
   it("is named after its spec file", () => {
     expect(flowName("/repo/flows/web/open-the-home-page.proof.ts")).toBe("open-the-home-page");
   });
-  it("lives in a folder named for the minute and the deployment", () => {
-    expect(runFolderName(new Date(2026, 11, 3, 9, 5), "staging")).toBe("20261203-0905-staging");
+  it("lives in a folder named for the minute, the deployment and what it is of", () => {
+    expect(runFolderName(new Date(2026, 11, 3, 9, 5), "staging", aboutRun(undefined, ["checkout", "checkout"]))).toBe("2026-12-03-0905-staging-checkout");
+    expect(aboutRun(undefined, ["checkout", "refund"])).toBe("2-flows");
+    expect(aboutRun("Checkout with PayPal", ["checkout", "refund"])).toBe("checkout with paypal");
   });
 });
 

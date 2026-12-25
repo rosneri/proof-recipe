@@ -43,13 +43,13 @@ function proofView(entry) {
   const title = text(group ? "h3" : "h2", name);
   title.tabIndex = -1;
   top.append(title);
-  const where = text("p", (told.get(flow).kept ? "Kept from an earlier run · " : "") + (about.where[told.get(flow).where] || ""), "mute where");
-  where.append(...(told.get(flow).at ? [" · ", dated(told.get(flow).at)] : []));
+  const where = whereOf(flow);
   if (flow.project && flow.project !== "default") where.append(" · " + flow.project);
   if (group && paramsText(flow.scenario)) where.append(" · " + paramsText(flow.scenario));
   // The page's own header says it when all proofs are on it.
   const subject = document.querySelector("header .subject");
-  if (subject) {
+  // What a run is about is not what the recording from before it was.
+  if (subject && !flow.before) {
     const same = document.createElement("span");
     same.className = "subject";
     same.append(...subject.cloneNode(true).childNodes, " · ");
@@ -63,10 +63,18 @@ function proofView(entry) {
   if (flow.video || flow.events.length) {
     player = playerOf(entry);
     entry.player = player;
-    section.append(player.node);
   }
-  section.append(moreOf(entry, player));
+  const story = [...(player ? [player.node] : []), moreOf(entry, player)];
+  section.append(...(befores.has(flow) ? [beforeAndNow(entry, player, story)] : story));
   return section;
+}
+
+/** Where, when and on which version a proof was recorded. */
+function whereOf(flow) {
+  const { kept, where, at } = told.get(flow);
+  const line = text("p", (kept ? "Kept from an earlier run · " : "") + (about.where[where] || ""), "mute where");
+  if (at) line.append(" · ", dated(at));
+  return line;
 }
 
 /** Everything about a proof that is not its story: errors, tries, diagrams, and how to run it again. */
@@ -171,7 +179,7 @@ function cardOf(entry, play, lengthText, jump) {
       [...checks.filter((event) => event.kind === "fail"), ...checks.filter((event) => event.kind === "check")].map(toGo));
   }
   const end = flow.events[flow.events.length - 1];
-  if (end && end.kind === "fail" && end.at === flow.failedAt) words.append(text("p", "The test stopped there. What it had still to do did not run.", "detail"));
+  if (end && end.kind === "fail" && !end.soft && end.at === flow.failedAt) words.append(text("p", "The test stopped there. What it had still to do did not run.", "detail"));
   if ((flow.notCovered || []).length) listed("Not covered", flow.notCovered.map((what) => text("li", what)));
   if (flow.events.length && !(flow.clips || []).length && !flow.video) words.append(text("p", flow.events.some((event) => event.shot) ? "Nothing was filmed. There is a picture of where it ended." : "No page was opened, so there is nothing to see. The checks are on the timeline.", "detail"));
   // The load is cut from the video, so a slow one is said here.

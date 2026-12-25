@@ -5,12 +5,15 @@
 export const shellSource: string = String.raw`
 /** Each proof's earlier tries, by their place in the run. They come right after it. */
 const earlier = new Map();
+/** Where the recording of the version before is, of a proof that has one. */
+const befores = new Map();
 /** What the page shows, in order: a proof, or a claim with its variations. */
 const items = [];
 {
   let latest = null;
   const claims = new Map();
   run.flows.forEach((flow, number) => {
+    if (flow.before && latest) { befores.set(latest, number); return; }
     if (flow.triedAgain && latest) { earlier.set(latest, [...(earlier.get(latest) || []), number]); return; }
     latest = flow;
     if (!flow.scenario) { items.push({ flow, number, name: flow.title }); return; }
@@ -344,11 +347,12 @@ function whereIs(entry, event) {
   if (event && event.kind === "step") { const steps = flow.events.filter((each) => each.kind === "step"); return { mark: "step-" + (steps.indexOf(event) + 1), words: "step " + (steps.indexOf(event) + 1) }; }
   return undefined;
 }
+const titleOf = (entry) => (entry.group && entry.group.name ? entry.group.name + ", " : "") + entry.name;
 function copyMoment(entry, event) {
   const stopped = event || entry.player.stoppedOn();
   const named = whereIs(entry, stopped);
   const time = stopped && stopped.kind !== "overview" ? entry.player.momentOf(stopped) : entry.player.deck.time;
-  const title = (entry.group && entry.group.name ? entry.group.name + ", " : "") + entry.name;
+  const title = (entry.of ? titleOf(entry.of) + ", " : "") + titleOf(entry);
   if (!linkable()) { copied(title + (named ? ", " + named.words : "") + ", at " + clock(time)); return; }
   copied(location.href.split("#")[0] + "#" + encodeURI(entry.slug) + "@" + (named ? named.mark : Math.round(time * 100) / 100), "Link copied");
 }
@@ -374,13 +378,14 @@ function follow(hash) {
   const [whole, mark] = wanted.split("@");
   // A variation may be called "Try 2" itself.
   const own = items.some((item) => entriesOf(item).some((each) => each.slug === whole));
-  const [, name, ofTry] = own ? [whole, whole] : /^(.*?)(?:\/try-(\d+))?$/.exec(whole);
+  const [, name, ofTry] = own ? [whole, whole] : /^(.*?)(?:\/(?:try-(\d+)|before))?$/.exec(whole);
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
     const entry = entriesOf(item).find((each) => each.slug === name) || (item.slug === name ? null : undefined);
     if (entry === undefined) continue;
     showItem(index, entry || undefined);
     let now = entryOf(item);
+    if (whole === name + "/before" && now && now.beforeOf) now = now.beforeOf();
     if (ofTry && now && now.tryOf) now = now.tryOf(Number(ofTry)) || now;
     if (!mark || !now || !now.player) return true;
     const [, kind, number] = /^(check|step)-(\d+)$/.exec(mark) || [];
@@ -406,7 +411,8 @@ function currentPlayer(target) {
   const inside = [...players].find((player) => player.node.contains(target)) || (byPointer && players.has(used) && used.node.offsetParent !== null ? used : null);
   if (inside) return inside;
   const entry = items[at] && entryOf(items[at]);
-  return entry && entry.player;
+  // Side by side there is no one recording to play.
+  return entry && !entry.comparing ? entry.player : undefined;
 }
 document.addEventListener("keydown", (key) => {
   // Many keyboards have [ and ] behind Option or AltGr, which counts as Ctrl and Alt.
@@ -423,14 +429,14 @@ document.addEventListener("keydown", (key) => {
     " ": !pressable && (() => {
       // The button would be pressed as well when the key comes up.
       if (/^(BUTTON|SUMMARY|A)$/.test(target.tagName)) target.blur();
-      if (player) player.playPause(); else toast("Pick a variation to play it");
+      if (player) player.playPause(); else toast("Pick a recording to play it");
     }),
     ArrowUp: focus && !key.shiftKey && (() => showItem(at - 1)),
     ArrowDown: focus && !key.shiftKey && (() => showItem(at + 1)),
     f: () => { if (!presenting()) setFocus(!focus); },
-    p: () => { if (player) present(player.entry); else toast("Pick a variation to show it in full screen"); },
+    p: () => { if (player) present(player.entry); else toast("Pick a recording to show it in full screen"); },
     l: () => showList(),
-    c: () => { if (player) copyMoment(player.entry); else toast("Pick a variation to copy a link to it"); },
+    c: () => { if (player) copyMoment(player.entry); else toast("Pick a recording to copy a link to it"); },
     "?": () => showKeys(),
     "[": () => stepVariation(-1),
     "]": () => stepVariation(1),

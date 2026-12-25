@@ -1,3 +1,4 @@
+import { comparedText } from "./changes.js";
 import { failedAt } from "./clock.js";
 import { contentsOf } from "./contents.js";
 import { mermaidOf } from "./diagram.js";
@@ -24,7 +25,8 @@ function lineOf(flow: ProvenFlow, title: string = flow.title): string {
 }
 
 /** What stands under a proof's line: what held, what it doesn't show, and what the app did wrong. */
-function detailsOf(flow: ProvenFlow, indent: string): string[] {
+function detailsOf(flow: ProvenFlow, indent: string, all: ProvenFlow[]): string[] {
+  const compared: string | undefined = comparedText(all, flow);
   const steps: number = flow.events.filter((event) => event.kind === "step").length;
   const held: string[] = withoutRetries(flow.events).filter((event) => event.kind === "check").map((event) => event.text);
   const fromTest: number = flow.trail.filter((row) => row.source === "test").length;
@@ -37,6 +39,7 @@ function detailsOf(flow: ProvenFlow, indent: string): string[] {
   ];
   if (flow.events.length === 0) return [];
   const lines: string[] = [
+    ...(compared === undefined ? [] : [compared]),
     ...(held.length > 0 ? [`Held: ${held.join("; ")}`] : []),
     ...(flow.notCovered?.length ? [`Not covered: ${flow.notCovered.join("; ")}`] : []),
     ...(flow.problems?.length ? [`The app meanwhile: ${flow.problems.map((each) => `${each.text}${each.times ? ` (${each.times} times)` : ""}`).join("; ")}`] : []),
@@ -52,15 +55,15 @@ function variationTitle(flow: ProvenFlow): string {
   return scenario?.description ? `${title}: ${scenario.description}` : title;
 }
 
-function linesOf(shown: Shown): string[] {
-  if ("flow" in shown) return [lineOf(shown.flow), ...detailsOf(shown.flow, "  ")];
+function linesOf(shown: Shown, all: ProvenFlow[]): string[] {
+  if ("flow" in shown) return [lineOf(shown.flow), ...detailsOf(shown.flow, "  ", all)];
   const proved: number = shown.flows.filter((flow) => !flow.old && flow.verdict === "proved").length;
   const first: ProvenFlow | undefined = shown.flows[0];
   const forksAt: number | undefined = first?.scenario?.forksAt;
   const fork: string = forksAt === undefined ? "" : `, forking at step ${forksAt + 1}`;
   return [
     `- **${shown.group}** (${first?.project ?? "unknown"}): ${proved} of ${shown.flows.length} variations proved${fork}.`,
-    ...shown.flows.flatMap((flow) => [`  ${lineOf(flow, variationTitle(flow))}`, ...detailsOf(flow, "    ")]),
+    ...shown.flows.flatMap((flow) => [`  ${lineOf(flow, variationTitle(flow))}`, ...detailsOf(flow, "    ", all)]),
   ];
 }
 
@@ -98,7 +101,7 @@ export function summaryOf(run: ProofRun): string {
       : []),
     "## Every proof",
     "",
-    ...shownOf(flows).flatMap(linesOf),
+    ...shownOf(flows).flatMap((each) => linesOf(each, run.flows)),
     "",
     ...diagrams(flows),
   ].join("\n");

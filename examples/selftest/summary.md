@@ -2,7 +2,7 @@
 
 **Harbor: signing in, and changing your name** · https://github.com/rosneri/proof-recipe/tree/main/flows/selftest
 
-Against local (http://127.0.0.1:4178), commit d426a98 (from the folder the app ran in on this computer), 2026-12-25T14:02:12.430Z.
+Against local (http://127.0.0.1:4178), commit 32f1fc2 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-25T15:10:50.526Z.
 
 What the player carries: 2.0 MB, 10 proofs, 10 recordings, 6 saved pages, 60 pictures.
 - Signed in: ada, grace.

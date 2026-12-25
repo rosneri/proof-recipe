@@ -140,7 +140,8 @@ export function shownOf(flows: ProvenFlow[]): Shown[] {
 /** Marks each variation with where its group forks, from the steps every variation took. */
 export function withForks(flows: ProvenFlow[]): ProvenFlow[] {
   const forks = new Map<ProvenFlow, number>();
-  for (const each of shownOf(flows)) {
+  // An earlier try, or the recording of the version before, is not a variation more.
+  for (const each of shownOf(flows.filter((flow) => !flow.triedAgain))) {
     if (!("group" in each)) continue;
     const at: number | undefined = forkOf(each.flows);
     if (at !== undefined) for (const flow of each.flows) forks.set(flow, at);
