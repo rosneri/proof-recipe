@@ -143,9 +143,14 @@ async function apart(page: Page, one: Buffer, other: Buffer): Promise<{ most: nu
     const [a, b] = await Promise.all(
       pictures.map(async (each) => {
         const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${each}`)).blob());
+        // The size of the video first, as the export makes it.
+        const full = new OffscreenCanvas(1280, 720);
+        const to = full.getContext("2d")!;
+        to.imageSmoothingQuality = "medium";
+        to.drawImage(image, 0, 0, 1280, 720);
         const context = new OffscreenCanvas(160, 90).getContext("2d")!;
         context.imageSmoothingQuality = "high";
-        context.drawImage(image, 0, 0, 160, 90);
+        context.drawImage(full, 0, 0, 160, 90);
         return context.getImageData(0, 0, 160, 90).data;
       }),
     );
@@ -188,6 +193,9 @@ test("the video is an MP4 that shows what the export page shows, from the card t
   const times: Shown[] = [...Array.from({ length: Math.round(cardSeconds(flow) * 25) }, () => ({ film: 0, seen: 0, card: true as const })), ...framesOf(flow, length, 25)];
   expect(about).toEqual({ ...size, length: expect.closeTo(times.length / 25, 1) });
 
+  // The export pictures its page through DevTools, at the page's full size. Playwright's screenshot is of the smaller size, where some fonts have other edges.
+  const devtools = await context.newCDPSession(shown);
+  const pictured = async (): Promise<Buffer> => Buffer.from((await devtools.send("Page.captureScreenshot", { format: "png" })).data, "base64");
   // In the middle of what each check says, and on the card.
   const looked = [10, ...flow.events.flatMap((event, index) => (event.kind === "check" ? [times.findIndex((time) => !time.card && time.seen >= clockOf(flow).moments[index]! + 0.6)] : []))];
   for (const index of looked) {
@@ -198,8 +206,8 @@ test("the video is an MP4 that shows what the export page shows, from the card t
       video.onseeked = () => requestAnimationFrame(() => requestAnimationFrame(done));
       video.currentTime = at;
     }), (index + 0.5) / 25);
-    const { most, where } = await apart(watched, await shown.screenshot(), await watched.screenshot());
-    expect.soft(most, `at ${(index / 25).toFixed(1)} s, ${where}`).toBeLessThan(30);
+    const { most, where } = await apart(watched, await pictured(), await watched.screenshot());
+    expect.soft(most, `at ${(index / 25).toFixed(1)} s, ${where}`).toBeLessThan(25);
   }
   await context.close();
 });

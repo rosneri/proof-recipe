@@ -481,6 +481,7 @@ window.make = async ({ times, first, width, height, fps, config, every }) => {
   video.frozen = true;
   const time = $("time");
   time.textContent = clock(length) + " / " + clock(length);
+  const longest = time.textContent, timeWidth = time.getBoundingClientRect().width * ratio;
   time.style.minWidth = Math.ceil(time.getBoundingClientRect().width) + "px";
   fitVideo();
   const canvas = new OffscreenCanvas(width, height);
@@ -560,6 +561,9 @@ window.make = async ({ times, first, width, height, fps, config, every }) => {
       for (const [colour, by] of [["#16191c", 2 * ratio], ["#fff", 0]]) { to.fillStyle = colour; to.beginPath(); to.roundRect(head.x - by, head.y - by, head.width + 2 * by, head.height + 2 * by, 2 * ratio + by); to.fill(); }
       to.font = 20 * ratio + "px " + written.fontFamily;
       to.fillStyle = written.color;
+      // The page rounds the width of a digit with some fonts, and a canvas doesn't.
+      to.letterSpacing = "0px";
+      to.letterSpacing = (timeWidth - to.measureText(longest).width) / longest.length + "px";
       const size = to.measureText("0");
       to.fillText(clock(seen) + " / " + clock(length), timeAt.x, timeAt.y + (timeAt.height - size.fontBoundingBoxAscent - size.fontBoundingBoxDescent) / 2 + size.fontBoundingBoxAscent);
     }
