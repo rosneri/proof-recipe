@@ -35,8 +35,8 @@ interface Told {
   box: [number, number, number, number];
   window?: [number, number];
   since?: number | "unseen";
-  /** The box is in the pixels of a frame of another site, which can't see where it stands itself. */
-  apart?: true;
+  /** The box is in the pixels of a frame of another site, which can't see where it stands itself: this many frames out. */
+  apart?: number;
 }
 
 interface Call {
@@ -65,14 +65,91 @@ function onScreen({ x, y, scale }: Place): Place {
   return { x: (x - view.offsetLeft) * view.scale, y: (y - view.offsetTop) * view.scale, scale: scale * view.scale };
 }
 
-/** Where something in a frame of another site stands in the window. */
-async function fromApart(frame: Frame, place: Place): Promise<Place> {
-  let at: Place = place;
-  for (let one: Frame = frame; one.parentFrame(); one = one.parentFrame()!) {
-    const element = await one.frameElement();
-    at = await element.evaluate(outOf as (element: unknown, place: Place) => Place, at);
+type Since = Touch["since"];
+
+/** What came to its place inside something that came to its own. */
+const later = (one: Since, other: Since): Since => (one === "unseen" || other === "unseen" ? "unseen" : one === undefined || other === undefined ? one ?? other : Math.max(one, other));
+
+/** The frames that one process of the browser draws, as far as it says. A frame of another site can be among them, or have a process of its own. */
+class Drawn {
+  /** The frame each world of ours is in, by the world's number. */
+  readonly worlds = new Map<number, string>();
+  private readonly parents = new Map<string, string>();
+  root: string | undefined;
+
+  constructor(
+    readonly session: CDPSession,
+    /** The one that all the others are in. */
+    readonly outermost: Frame,
+  ) {
+    session.on("Runtime.executionContextCreated", ({ context }) => {
+      const { frameId } = (context.auxData ?? {}) as { frameId?: string };
+      if (context.name === world && frameId) this.worlds.set(context.id, frameId);
+    });
+    session.on("Runtime.executionContextDestroyed", ({ executionContextId }) => this.worlds.delete(executionContextId));
+    session.on("Page.frameAttached", ({ frameId, parentFrameId }) => this.parents.set(frameId, parentFrameId));
   }
-  return frame.page().mainFrame().evaluate(onScreen, at);
+
+  async learn(): Promise<void> {
+    type Tree = { frame: { id: string }; childFrames?: Tree[] };
+    const note = ({ frame, childFrames = [] }: Tree): void => childFrames.forEach((each) => {
+      this.parents.set(each.frame.id, frame.id);
+      note(each);
+    });
+    const { frameTree } = await this.session.send("Page.getFrameTree");
+    this.root = frameTree.frame.id;
+    note(frameTree);
+  }
+
+  parentOf(frame: string): string | undefined {
+    return this.parents.get(frame);
+  }
+
+  /** The element of a frame, in the frame it stands in. One with a process of its own may have left before it was heard of here, so each is tried. */
+  async elementOf(frame: string): Promise<{ element: string; around: string }> {
+    const { backendNodeId } = await this.session.send("DOM.getFrameOwner", { frameId: frame });
+    const parent: string | undefined = this.parentOf(frame);
+    for (const [executionContextId, around] of [...this.worlds].reverse()) {
+      if (parent !== undefined && around !== parent) continue;
+      const element: string | undefined = await this.session.send("DOM.resolveNode", { backendNodeId, executionContextId }).then(({ object }) => object.objectId, () => undefined);
+      if (element !== undefined && (await this.ask<boolean>(element, "return this.ownerDocument === document;").catch(() => false))) return { element, around };
+    }
+    throw new Error("The page around the frame is gone.");
+  }
+
+  async ask<T>(element: string, question: string, ...args: unknown[]): Promise<T> {
+    const { result, exceptionDetails } = await this.session.send("Runtime.callFunctionOn", {
+      objectId: element,
+      functionDeclaration: `function (...all) { ${question} }`,
+      arguments: args.map((value) => ({ value })),
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (exceptionDetails) throw new Error(exceptionDetails.text);
+    return result.value as T;
+  }
+}
+
+/** Where something in a frame of another site stands in the window, and since when the frames around it stand where they do. */
+async function fromApart(all: Drawn[], within: Drawn, frame: string, ms: number, place: Place): Promise<{ at: Place; since: Since }> {
+  let at: Place = place;
+  let drawn: Drawn = within;
+  let one: string = frame;
+  const since: Promise<Since>[] = [];
+  for (;;) {
+    if (one === drawn.root) {
+      // The outermost of its process: the page around it is drawn by another.
+      let next: Drawn | undefined;
+      for (let around = drawn.outermost.parentFrame(); around && !next; around = around.parentFrame()) next = all.find((each) => each.outermost === around);
+      if (!next) break;
+      drawn = next;
+    }
+    const { element, around } = await drawn.elementOf(one);
+    at = await drawn.ask<Place>(element, "return window.proofPlaced(this, ...all);", at);
+    since.push(drawn.ask<Since | null>(element, "return window.proofStood(this, ...all);", ms).then((each) => each ?? undefined, () => undefined));
+    one = around;
+  }
+  return { at, since: (await Promise.all(since)).reduce(later, undefined) };
 }
 
 const world = "proof-recipe";
@@ -82,17 +159,35 @@ const teller = "proofTouched";
 const inEveryPage = `(() => {
   if (window.proofHears) return;
   window.proofHears = true;
-  /** From this frame's pixels to the ones of the whole window. */
+  const later = (one, other) => (one === "unseen" || other === "unseen" ? "unseen" : one === undefined ? other : other === undefined ? one : Math.max(one, other));
+  const outOf = ${outOf.toString()};
+  const onScreen = ${onScreen.toString()};
+  /** From this frame's pixels to the ones of the whole window, and since when the frames around it stand where they do. */
   function placed(x, y) {
-    let scale = 1;
-    for (let at = window; at !== top; at = at.parent) {
+    let place = { x, y, scale: 1 }, since, out = 0;
+    for (let at = window; at !== top; at = at.parent, out += 1) {
       let frame;
       try { frame = at.frameElement; } catch {}
-      if (!frame) return { x, y, scale, apart: true };
-      const box = (${outOf.toString()})(frame, { x, y, scale });
-      ({ x, y, scale } = box);
+      if (!frame) return { ...place, since, apart: out };
+      place = outOf(frame, place);
+      try { since = later(since, at.parent.proofCame(frame)); } catch {}
     }
-    return (${onScreen.toString()})({ x, y, scale });
+    return { ...onScreen(place), since };
+  }
+  // The same, one frame at a time, for a frame of another site.
+  window.proofPlaced = (frame, place) => (window === top ? onScreen(outOf(frame, place)) : outOf(frame, place));
+  window.proofCame = (el) => cameWhen(around(el), Infinity);
+  // This is asked after the press. A scroll that is told right after it was made before it.
+  window.proofStood = async (frame, ms) => {
+    const path = around(frame);
+    await Promise.race([new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))), new Promise((done) => setTimeout(done, 100))]);
+    if (scrolls.some(({ at, el }) => path.has(el) && at > ms && at < ms + 50)) return "unseen";
+    return timesOf(path, ms).at(-1);
+  };
+  function around(el) {
+    const path = new Set();
+    for (let at = el; at; at = at.assignedSlot || at.parentNode || at.host) path.add(at);
+    return path;
   }
   const now = () => performance.timeOrigin + performance.now();
   // What was pressed may have come to its place a moment ago, by a scroll or a change of the page. A recording
@@ -128,24 +223,30 @@ const inEveryPage = `(() => {
     const box = el.getBoundingClientRect();
     return Math.abs(over.x - box.x) <= 1 && Math.abs(over.y - box.y) <= 1 ? over.at : Infinity;
   }
-  function sinceWhen(event) {
-    const until = event.type === "pointerdown" ? hovered(event) : Infinity;
-    const path = new Set(event.composedPath());
+  const brought = (path) => (each) => (each.type === "attributes" ? path.has(each.target) : [...each.addedNodes].some((node) => path.has(node)));
+  /** When something on the way to it was scrolled or changed, up to a moment, the last one last. */
+  function timesOf(path, scrolled, changed = scrolled) {
+    return [...scrolls.filter(({ at, el }) => at <= scrolled && path.has(el)), ...changes.filter(({ at, records }) => at < changed && records.some(brought(path)))].map(({ at }) => at).sort((a, b) => a - b);
+  }
+  function cameWhen(path, until) {
     // A scroll is told when it is drawn. One that has not been told yet has not been drawn.
     for (const el of path) if (el.nodeType === 1 && (el.scrollTop || el.scrollLeft || places.has(el))) {
       const [left, top] = places.get(el) || [0, 0];
       if (Math.abs(el.scrollTop - top) > 1 || Math.abs(el.scrollLeft - left) > 1) return "unseen";
     }
-    const brought = (each) => (each.type === "attributes" ? path.has(each.target) : [...each.addedNodes].some((node) => path.has(node)));
-    if (until === Infinity && watcher.takeRecords().some(brought)) return "unseen";
-    const times = [...scrolls.filter(({ el }) => path.has(el)).map(({ at }) => at), ...changes.filter(({ at, records }) => at < until && records.some(brought)).map(({ at }) => at)];
-    return times.length ? Math.max(...times) : undefined;
+    if (until === Infinity) {
+      const records = watcher.takeRecords();
+      if (records.length) noted(records, now());
+      if (records.some(brought(path))) return "unseen";
+    }
+    return timesOf(path, Infinity, until).at(-1);
   }
   function tell(kind, event, box) {
-    const { x, y, scale, apart } = placed(box.x, box.y);
+    const { x, y, scale, since, apart } = placed(box.x, box.y);
+    const came = cameWhen(new Set(event.composedPath()), event.type === "pointerdown" ? hovered(event) : Infinity);
     let size;
     try { size = [Math.round(top.visualViewport.width * top.visualViewport.scale), Math.round(top.visualViewport.height * top.visualViewport.scale)]; } catch {}
-    window.${teller}(JSON.stringify({ real: event.isTrusted, kind, ms: now(), box: [x, y, box.width * scale, box.height * scale], window: size, since: sinceWhen(event), apart, id: ++told }));
+    window.${teller}(JSON.stringify({ real: event.isTrusted, kind, ms: now(), box: [x, y, box.width * scale, box.height * scale], window: size, since: later(came, since), apart, id: ++told }));
     const id = told, el = event.composedPath()[0];
     if (!el.getBoundingClientRect) return;
     const was = el.getBoundingClientRect();
@@ -177,7 +278,8 @@ const inEveryPage = `(() => {
 export async function hearTouches(page: Page, touched: (touch: Touch | Promise<Touch | undefined>) => void, lastCall: () => string | undefined): Promise<void> {
   let answered: string | undefined;
   const all = new Map<string, Touch>();
-  const heard = (frame: Frame, { name, payload, executionContextId: from }: Call): void => {
+  const drawn: Drawn[] = [];
+  const heard = (within: Drawn, { name, payload, executionContextId: from }: Call): void => {
     if (name !== teller) return;
     const { real, kind, ms, box, window, since, apart, id, stayed } = JSON.parse(payload) as Told;
     const key = `${from} ${id}`;
@@ -195,15 +297,24 @@ export async function hearTouches(page: Page, touched: (touch: Touch | Promise<T
     const [x, y, width, height] = box;
     const touch: Touch = { ms, page, kind, x, y, width, height, window: size, ...(since !== undefined && { since }) };
     all.set(key, touch);
-    if (!apart) return touched(touch);
-    touched(unheard(() => fromApart(frame, { x, y, scale: 1 })).then((at) => Object.assign(touch, { x: at.x, y: at.y, width: width * at.scale, height: height * at.scale }), () => undefined));
+    if (apart === undefined) return touched(touch);
+    let frame: string | undefined = within.worlds.get(from);
+    for (let out = 0; out < apart; out += 1) frame = frame && within.parentOf(frame);
+    if (!frame) return;
+    const found = unheard(() => fromApart(drawn, within, frame, ms, { x, y, scale: 1 }));
+    touched(found.then(({ at, since: stood }) => Object.assign(touch, { x: at.x, y: at.y, width: width * at.scale, height: height * at.scale, since: later(since, stood) }), () => undefined));
   };
   const hear = async (session: CDPSession, frame: Frame): Promise<void> => {
-    session.on("Runtime.bindingCalled", (call: Call) => heard(frame, call));
+    const one = new Drawn(session, frame);
+    // A frame that went to another site has a new process, which knows it from here on.
+    const old: number = drawn.findIndex((each) => each.outermost === frame);
+    drawn.splice(old === -1 ? drawn.length : old, old === -1 ? 0 : 1, one);
+    session.on("Runtime.bindingCalled", (call: Call) => heard(one, call));
     await session.send("Runtime.enable");
     await session.send("Runtime.addBinding", { name: teller, executionContextName: world });
     await session.send("Page.addScriptToEvaluateOnNewDocument", { source: inEveryPage, worldName: world, runImmediately: true });
     await session.send("Page.enable");
+    await one.learn();
   };
   const within = (work: () => Promise<void>): Promise<void> => unheard(work).catch(() => undefined);
   await within(async () => hear(await page.context().newCDPSession(page), page.mainFrame()));

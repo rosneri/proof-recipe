@@ -137,8 +137,8 @@ test("a check on a page that a hook opened says that it was not filmed", () => {
   expect(check!.valuesOnly).toBeUndefined();
 });
 
-/** How far two pictures are apart, from 0 to 255, in the part of them where it is most. Made small first, so that how an edge is drawn says little. */
-async function apart(page: Page, one: Buffer, other: Buffer): Promise<number> {
+/** How far two pictures are apart, from 0 to 255, in the part of them where it is most, and what is there. Made small first, so that how an edge is drawn says little. */
+async function apart(page: Page, one: Buffer, other: Buffer): Promise<{ most: number; where: string }> {
   return page.evaluate(async (pictures) => {
     const [a, b] = await Promise.all(
       pictures.map(async (each) => {
@@ -149,7 +149,11 @@ async function apart(page: Page, one: Buffer, other: Buffer): Promise<number> {
         return context.getImageData(0, 0, 160, 90).data;
       }),
     );
-    return a!.reduce((most, value, index) => Math.max(most, Math.abs(value - b![index]!)), 0);
+    const far = [...a!].map((value, index) => Math.abs(value - b![index]!));
+    const most = Math.max(...far);
+    const dot = Math.floor(far.indexOf(most) / 4);
+    const colour = (of: Uint8ClampedArray): string => of.slice(dot * 4, dot * 4 + 3).join();
+    return { most, where: `${dot % 160},${Math.floor(dot / 160)} is ${colour(a!)} on the page and ${colour(b!)} in the video, and ${far.filter((each) => each > 20).length} more are over 20` };
   }, [one.toString("base64"), other.toString("base64")]);
 }
 
@@ -194,7 +198,8 @@ test("the video is an MP4 that shows what the export page shows, from the card t
       video.onseeked = () => requestAnimationFrame(() => requestAnimationFrame(done));
       video.currentTime = at;
     }), (index + 0.5) / 25);
-    expect.soft(await apart(watched, await shown.screenshot(), await watched.screenshot()), `at ${(index / 25).toFixed(1)} s`).toBeLessThan(30);
+    const { most, where } = await apart(watched, await shown.screenshot(), await watched.screenshot());
+    expect.soft(most, `at ${(index / 25).toFixed(1)} s, ${where}`).toBeLessThan(30);
   }
   await context.close();
 });
