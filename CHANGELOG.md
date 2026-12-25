@@ -3,6 +3,29 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## Next
+
+Easy to send, and compare.
+
+**What can change for you**
+
+- An exported video is an MP4 (H.264), which GitHub, Safari, QuickTime and PowerPoint play: `videos/<name>.mp4`. Where the
+  browser can't make one it is a WebM as before, and the command says why.
+- `exportFlow()` returns `{ video, kind, length, why }`. Before, it returned the bytes of a WebM.
+- A failure is red in the video, as it is in the player. It was amber.
+
+**New**
+
+- `proof-recipe export` takes a player someone sent you, whatever the file is called. `--max 10` keeps a video under 10 MB,
+  and `--cut` keeps only the seconds around each check.
+
+- `proof-recipe pr` makes a clip and a short summary for a pull request, and `proof-recipe post <number>` posts them. A player that is
+  not safe to send is refused, unless `--although-unsafe` says why it may be.
+
+**Better**
+
+- A busy two-minute proof is exported in 45 seconds with 1.6 GB of memory, as 31 MB. It took 346 seconds, 7.4 GB and 163 MB.
+
 ## 3.0.0
 
 Easy to install and use: three commands from nothing to a proof of your own app.

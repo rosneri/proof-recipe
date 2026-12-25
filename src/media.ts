@@ -1,5 +1,5 @@
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { ProvenFlow } from "./types.js";
 
 export interface InlinedVideo {
@@ -31,6 +31,12 @@ export function sizeOf(folder: string, files: string[]): number {
       return total;
     }
   }, 0);
+}
+
+/** The names a recording's exported video can have, relative to the run folder: whole or cut to its checks, as an MP4 or a WebM. */
+export function exportsOf(file: string): string[] {
+  const name: string = join("videos", basename(file).replace(/\.\w+$/, ""));
+  return [`${name}.mp4`, `${name}.cut.mp4`, `${name}.webm`, `${name}.cut.webm`];
 }
 
 /** Reads each recording into base64, so index.html alone carries the run. Leaves the files. */

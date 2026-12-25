@@ -4,6 +4,7 @@ import { helpOf, type Command } from "./args.js";
 import { exportCommand, exportPlayer } from "./export.js";
 import { init, initCommand } from "./init.js";
 import { search, searchCommand, update, updateCommand } from "./players.js";
+import { post, postCommand, pr, prCommand } from "./pr.js";
 import { prove, proveCommand, type Around } from "./prove.js";
 
 type Run = (typed: string[], around?: Around) => number | Promise<number>;
@@ -13,6 +14,8 @@ const all: { command: Command; run: Run }[] = [
   { command: proveCommand, run: prove },
   { command: updateCommand, run: update },
   { command: exportCommand, run: exportPlayer },
+  { command: prCommand, run: pr },
+  { command: postCommand, run: post },
   { command: searchCommand, run: search },
 ];
 

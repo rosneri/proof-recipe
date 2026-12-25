@@ -91,7 +91,7 @@ function reelOf(flow, source, frame, lazy) {
   }
   function place(index) {
     const video = views[index];
-    if (!video || !video.readyState) return Promise.resolve();
+    if (root.frozen || !video || !video.readyState) return Promise.resolve();
     const at = local(index, position);
     if (Math.abs(video.currentTime - at) < 1e-6) { say("seeked"); return Promise.resolve(); }
     return new Promise((done) => { video.addEventListener("seeked", done, { once: true }); video.currentTime = at; });
@@ -144,6 +144,10 @@ function reelOf(flow, source, frame, lazy) {
     shown: { get: () => shown },
     pinned: { get: () => pinned, set: (index) => { pinned = index; settle(); if (playing) run(); } },
     settled: { get: () => sought },
+    /** The recording of the page on screen, and the moment of it that belongs there; null when there is none. */
+    film: { get: () => (views[shown] ? { video: views[shown], file: clips[shown].file, at: local(shown, position) } : null) },
+    /** The picture that lies over the recording. */
+    laid: { get: () => laid },
     /** The picture over the recording has loaded, if there is one. */
     stilled: { get: () => stilled },
     /** Whether what is on screen has loaded, or never will. */
@@ -222,6 +226,7 @@ function reelOf(flow, source, frame, lazy) {
     hand.style.left = (before.x + (touch.x - before.x) * gone) * width + "px";
     hand.style.top = (before.y + (touch.y - before.y) * gone) * height + "px";
   };
+  root.pointing = { node: pointing, ring, field, hand };
   /** Safari's engine empties a paused recording that was out of sight, until it is sought anew. */
   root.again = () => { const video = views[shown]; if (video && video.readyState && !playing) video.currentTime = Math.max(0, local(shown, position) - 1e-4); };
   root.open = () => { lazy = false; load(shown); };

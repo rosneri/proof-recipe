@@ -85,6 +85,7 @@ it held. To start signed in, say once in `proof.config.ts` how each person signs
 | `proof-recipe prove [<flow>…]` | Records flows and writes the player. Playwright's own options work too |
 | `proof-recipe update <player> [<run>]` | Puts new proofs into a player you have, or takes some out |
 | `proof-recipe export [<player>]` | Makes a video of each proof |
+| `proof-recipe pr [<player>]` | Makes a clip and a summary for a pull request, and `proof-recipe post <number>` posts them |
 | `proof-recipe search <player>` | Says what a player carries |
 
 Each has `--help`. They end with `0` when all is proved, `1` when a proof failed, `2` when something is typed or set

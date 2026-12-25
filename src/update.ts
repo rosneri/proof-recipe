@@ -4,7 +4,7 @@ import { contentsText, isUnsafe } from "./contents.js";
 import { madeWith } from "./made.js";
 import { Mistake } from "./mistake.js";
 import { nameOf, noneNamed, isNamed } from "./named.js";
-import { filmsOf, stillsOf, picturesOf, sizeOf, writeWhole } from "./media.js";
+import { exportsOf, filmsOf, stillsOf, picturesOf, sizeOf, writeWhole } from "./media.js";
 import { broughtUp } from "./older.js";
 import { pageOf, readPlayer, type PlayerData } from "./player.js";
 import { dataOf, type InlinedPicture } from "./pictures.js";
@@ -273,18 +273,28 @@ export interface Update extends Pick<Merge, "replaced" | "added" | "removed" | "
   unexported: string[];
 }
 
+/** The page of the player at `path`: the file itself, whatever it is called, or the index.html of a folder. */
+export function playerPage(path: string): string {
+  const full: string = resolve(path);
+  if (!existsSync(full)) throw new Mistake(`No proof player in ${full}: there is no such file or folder.`);
+  const page: string = statSync(full).isFile() ? full : join(full, "index.html");
+  if (!existsSync(page)) throw new Mistake(`No proof player in ${full}.`);
+  return page;
+}
+
 /** The folder of the player at `path` (its folder or index.html), or an error that says there is none. */
 export function playerFolder(path: string): string {
-  const full: string = resolve(path);
-  const folder: string = existsSync(full) && statSync(full).isFile() ? dirname(full) : full;
-  if (!existsSync(join(folder, "index.html"))) throw new Mistake(`No proof player in ${folder}.`);
-  readFrom(folder);
-  return folder;
+  const page: string = playerPage(path);
+  if (basename(page) !== "index.html") throw new Mistake(`${page} is not the index.html of a run's folder. Only a player with its folder can be updated.`);
+  readFrom(page);
+  return dirname(page);
 }
 
 /** Reads a player. A file name in it that leads out of its folder is refused: a player can come from anyone. */
-function readFrom(folder: string): PlayerData {
-  const player: PlayerData = broughtUp(readPlayer(readFileSync(join(folder, "index.html"), "utf8")));
+function readFrom(path: string): PlayerData {
+  const page: string = playerPage(path);
+  const folder: string = dirname(page);
+  const player: PlayerData = broughtUp(readPlayer(readFileSync(page, "utf8")));
   for (const file of player.run.flows.flatMap(filesOf)) {
     if (typeof file !== "string" || file === "" || isAbsolute(file) || /^[a-z]+:/i.test(file) || normalize(file).split(/[\\/]/).includes("..")) {
       throw new Mistake(`The player in ${folder} names a file outside its folder: ${file}`);
@@ -350,10 +360,6 @@ function notesOf(summary: string, run: ProofRun): string {
   return start === -1 || end === -1 ? "" : lines.slice(start + 1, end).join("\n").trim();
 }
 
-function exportedName(file: string): string {
-  return join("videos", basename(file));
-}
-
 /** What was taken out may be what must not be sent, so it goes beside the player's folder and out of git. */
 function backupFolder(folder: string): string {
   const all = `${folder}.replaced`;
@@ -414,7 +420,9 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
     for (const file of new Set(merge.incoming.flatMap(filesOf))) {
       const from: string = original.get(file) ?? file;
       copy(join(source, from), join(folder, file));
-      if (file.endsWith(".webm")) copy(join(source, exportedName(from)), join(folder, exportedName(file)));
+      if (!file.endsWith(".webm")) continue;
+      const exported: string[] = exportsOf(file);
+      exportsOf(from).forEach((video, index) => copy(join(source, video), join(folder, exported[index]!)));
     }
   }
   const backup: string = backupFolder(folder);
@@ -443,24 +451,25 @@ function updated(folder: string, source: string | undefined, remove: string[] | 
   for (const file of new Set(merge.dropped.flatMap(filesOf))) {
     if (staying.has(file)) continue;
     move(folder, file, backup);
-    if (file.endsWith(".webm")) move(folder, exportedName(file), backup);
+    if (file.endsWith(".webm")) for (const video of exportsOf(file)) move(folder, video, backup);
   }
 
   const unexported: string[] = existsSync(join(folder, "videos"))
-    ? run.flows.filter((flow) => !flow.triedAgain && flow.video && !existsSync(join(folder, exportedName(flow.video)))).map(nameOf)
+    ? run.flows.filter((flow) => !flow.triedAgain && flow.video && !exportsOf(flow.video).some((video) => existsSync(join(folder, video)))).map(nameOf)
     : [];
   return { replaced, added, removed, ignored, older, index, headline, contents: contentsText(run), unsafe: isUnsafe(run), backup, unexported };
 }
 
 /** The run a player shows. */
-export function runIn(folder: string): ProofRun {
-  return readFrom(folder).run;
+export function runIn(path: string): ProofRun {
+  return readFrom(path).run;
 }
 
 /** Searches a player someone has. Its run is over, so only the shapes of tokens can be looked for. */
 export function lookedOver(path: string): ProofRun {
-  const folder: string = playerFolder(path);
-  const { run, pages } = readFrom(folder);
+  const page: string = playerPage(path);
+  const folder: string = dirname(page);
+  const { run, pages } = readFrom(page);
   const htmlOf = new Map(pages.map(({ file, html }) => [file, html]));
   const flows: ProvenFlow[] = run.flows.map((flow) => {
     const saved = flow.events.flatMap((event) => (event.html === undefined ? [] : [{ text: readable(htmlOf.get(event.html) ?? textAt(join(folder, event.html))), where: `the page saved at ${event.at.toFixed(1)} s` }]));
@@ -469,7 +478,7 @@ export function lookedOver(path: string): ProofRun {
     const called = lookLike.map((each) => (before.some((one) => one.name === each.name && one.harmless) ? { ...each, harmless: true as const } : each));
     return { ...rest, searched: flow.searched ?? ("shapes" as const), ...(called.length > 0 && { lookLike: called }) };
   });
-  return { ...run, bytes: run.bytes ?? statSync(join(folder, "index.html")).size, flows };
+  return { ...run, bytes: run.bytes ?? statSync(page).size, flows };
 }
 
 function textAt(path: string): string {
