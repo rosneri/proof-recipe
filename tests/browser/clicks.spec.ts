@@ -38,7 +38,7 @@ ${Array.from({ length: 16 }, (_, row) => rowOf(row)).join("")}<iframe src="${sit
     return html(response, `<button style="${place(100, 100)}">Save</button><label>Name <input style="${place(300, 100)}"></label><label>Plan <select style="${place(500, 100)}"><option>Free<option>Pro</select></label>
 <iframe src="/card" style="${place(200, 300, 400, 200)};border:5px solid;padding:7px"></iframe><button style="${place(100, 200)}" onclick="window.open('/receipt', '_blank', 'width=500,height=400')">Print one</button><label>PIN <input type="password" style="${place(900, 100)}"></label><a href="/receipt" target="_blank" style="${place(700, 100)}">Receipt</a>`);
   });
-  proven = await prove("clicks", { baseURL: site.origin, env: { PROOF_MIN_HOLD: "500", PROOF_TAIL_HOLD: "300" } });
+  proven = await prove("clicks", { baseURL: site.origin });
 });
 test.afterAll(() => site.close());
 

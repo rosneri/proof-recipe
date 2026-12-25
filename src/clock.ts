@@ -3,8 +3,9 @@ import type { ProofEvent, ProvenFlow, Touch } from "./types.js";
 
 /**
  * The clock a viewer watches by. The recording runs at real speed and stands still at each check
- * long enough to read it, and a moment at each click, to see where it lands. That time counts: a
- * moment has one time wherever it is written.
+ * long enough to read it, and a moment at each click, to see where it lands. A step or a hint that
+ * would be gone before it was read stands for as long as it lacks. That time counts: a moment has
+ * one time wherever it is written.
  */
 
 /** Where the recording stands still, for how long, and for what: something said, or a click. */
@@ -34,7 +35,7 @@ const pointingAtMany = 0.4;
 const many = 20;
 /**
  * A recording runs a little behind the page. A check holds the moment something shows, and that is on
- * film only after this. The proof waits as long after a check before it goes on.
+ * film only after this. The proof waits as long after a check before it does anything on the page.
  */
 export const behind = 0.1;
 /** One frame. A click is pointed at on the frame before it, or its outcome could already show. */
@@ -45,14 +46,22 @@ function readingTime({ text, why }: ProofEvent): number {
   return Math.round(Math.min(longest, Math.max(shortest, 0.8 + letters / pace)) * 10) / 10;
 }
 
+/** How long a step or a hint should be on screen, with whatever happens meanwhile. */
+function wanted(event: ProofEvent): number {
+  return event.kind === "step" ? Math.min(2, readingTime(event)) : event.kind === "hint" ? Math.min(4, readingTime(event)) : 0;
+}
+
 type Watched = Pick<ProvenFlow, "events" | "touches" | "cuts">;
 
 export function clockOf({ events, touches = [], cuts = [] }: Watched): Clock {
   const holds: Hold[] = [];
   const moments: number[] = [];
   let held = 0;
+  /** Where the recording has come to. It never goes back. */
+  let stands = 0;
   const hold = (at: number, long: number, what: { event: number } | { touch: number }): void => {
-    holds.push({ at, seen: at + held, for: long, ...what });
+    stands = Math.max(stands, at);
+    holds.push({ at: stands, seen: stands + held, for: long, ...what });
     held += long;
   };
   const pointed: number[] = touches.flatMap((touch, index) => (touch.at <= 0 ? [] : [index]));
@@ -71,11 +80,16 @@ export function clockOf({ events, touches = [], cuts = [] }: Watched): Clock {
   events.forEach((event, index) => {
     pointAt(event.at);
     if ((event.kind !== "check" && event.kind !== "fail") || !counting.has(event)) {
-      moments.push(event.at + held);
+      moments.push(Math.max(event.at, stands) + held);
+      const until: number | undefined = events[index + 1]?.at;
+      const between: number = until === undefined ? 0 : pointed.filter((touch) => touches[touch]!.at <= until).length * long;
+      const lacking: number = until === undefined ? 0 : wanted(event) - (until - event.at) - between;
+      if (lacking > 0.1) hold(event.at, Math.round(lacking * 10) / 10, { event: index });
       return;
     }
-    const next: number[] = [...events.slice(index + 1), ...cuts, ...touches].map((each) => each.at).filter((at) => at > event.at);
-    const at: number = Math.max(event.at, Math.min(event.at + behind, Math.min(...next) - frame));
+    // The flow does nothing on the page before that. The app may bring another one up.
+    const next: number[] = [...cuts, ...touches].map((each) => each.at).filter((at) => at > event.at);
+    const at: number = Math.max(event.at, stands, Math.min(event.at + behind, Math.min(...next) - frame));
     moments.push(at + held);
     hold(at, readingTime(event), { event: index });
   });

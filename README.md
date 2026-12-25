@@ -114,8 +114,8 @@ finished. If the run is killed, that is what you keep.
    (one test, or one test per variation with `variations()`). It
    narrates itself with three calls: `proof.step("…")`, `proof.hint("…")` and
    `proof.check("…", expect(…))` ([what counts as a check](#checks-and-results)).
-2. **Holds make the video readable.** Each call waits until the previous one has been on screen
-   500 ms (`PROOF_MIN_HOLD`), and the end holds 2 s. Clicks between calls run at full speed.
+2. **Recording doesn't wait for a reader.** The flow runs at full speed, and the player stands still where
+   there is something to read. The tool's own time is about a second for an ordinary proof.
 3. **Every page is filmed.** `actors.open("member")` opens its own browser context with everything your
    config's `use` says and that person's [sign-in](#signed-in-people). Each of its pages and windows has
    its own recording, and so has Playwright's own `page`. The video begins with the first actor
