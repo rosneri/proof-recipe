@@ -1,3 +1,4 @@
+import { Mistake } from "./mistake.js";
 import { clockOf, failedAt, type Clock } from "./clock.js";
 import { contentsOf, isUnsafe } from "./contents.js";
 import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
@@ -93,7 +94,7 @@ export function readPlayer(html: string): PlayerData {
     return found === undefined ? undefined : (JSON.parse(found) as T);
   }
   const run = read<ProofRun>("run");
-  if (run === undefined) throw new Error('Not a proof player: it has no "run" data.');
+  if (run === undefined) throw new Mistake('Not a proof player: it has no "run" data.');
   const about = read<{ pictures: Record<string, number>; media: string[]; pages: string[] }>("about");
   if (about === undefined) return readOlder(run, read);
 
@@ -121,7 +122,7 @@ function readOlder(run: ProofRun, read: <T>(id: string) => T | undefined): Playe
   const kept: string[] = read<string[]>("stored") ?? [];
   const pages = read<InlinedPage[]>("pages");
   const media = read<InlinedVideo[]>("media");
-  if (pages === undefined || media === undefined) throw new Error("Not a proof player: its recordings or pages are missing.");
+  if (pages === undefined || media === undefined) throw new Mistake("Not a proof player: its recordings or pages are missing.");
   return {
     run,
     pages: pages.map(({ file, html: page }) => ({ file, html: page.replace(stored, (_, at: string) => kept[Number(at)] ?? "") })),

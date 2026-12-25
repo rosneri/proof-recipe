@@ -64,8 +64,8 @@ Adapt the clone's files, or write the equivalents for the package:
   `PROOF_<ROLE>_EMAIL` and `PROOF_<ROLE>_PASSWORD`. Use role and label locators, and end when the app
   shows that it worked. The tool keeps the sign-in per address and account, and signs in again when it runs out.
 - `mask` in the config's `use`: what no reader may see (keys, balances, other people's details).
-- `scripts/prove.ts` `deployments`: `local` (reads `PROOF_BASE_URL` or `PORT`) and `staging`
-  (reads `PROOF_STAGING_URL`). No secrets, no production.
+- Deployments: `--against staging` proves the address in `PROOF_STAGING_URL`, and other names work the same
+  way. No secrets, no production.
 - `.gitignore` in the proof folder: `node_modules/`, `out/`, `.auth/`, `test-results/`.
 
 ## 4. Adapters and stubs (only where needed)

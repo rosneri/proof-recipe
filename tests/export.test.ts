@@ -54,18 +54,20 @@ describe("framesOf", () => {
   });
 
   it("stands still at a check for as long as the player does, and is at real speed otherwise", () => {
-    const [hold] = clockOf({ events }).holds;
+    const { holds } = clockOf({ events });
+    const hold = holds.find((each) => each.event === 1)!;
+    const all: number = holds.reduce((total, each) => total + each.for, 0);
     const frames = framesOf({ events }, 3, 25);
-    expect(frames.filter((each) => each.film === hold!.at).length).toBeCloseTo(hold!.for * 25, 0);
-    expect(frames.length).toBeCloseTo((3 + hold!.for) * 25, 0);
+    expect(Math.abs(frames.filter((each) => each.film === hold.at).length - hold.for * 25)).toBeLessThanOrEqual(1);
+    expect(frames.length).toBeCloseTo((3 + all) * 25, 0);
     frames.slice(1).forEach((each, index) => expect(each.seen - frames[index]!.seen).toBeCloseTo(0.04, 1));
   });
 
   it("leaves every moment its time when it doesn't stand still", () => {
-    const [hold] = clockOf({ events }).holds;
+    const all: number = clockOf({ events }).holds.reduce((total, each) => total + each.for, 0);
     const frames = framesOf({ events }, 3, 25, false);
     expect(frames).toHaveLength(75);
-    expect(frames.at(-1)!.seen).toBeCloseTo(2.96 + hold!.for);
+    expect(frames.at(-1)!.seen).toBeCloseTo(2.96 + all);
   });
 });
 

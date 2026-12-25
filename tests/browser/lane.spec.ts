@@ -70,14 +70,17 @@ export const readTrail = async () => readFileSync(${JSON.stringify(log)}, "utf8"
 });
 
 test("made-up rows and a source that fails are said", async () => {
-  const [made, broken, missing] = await Promise.all([
+  const [made, broken, missing, unread] = await Promise.all([
     prove("lane", { baseURL: site.origin, args: ["--grep", "ada saves"], reporter: trail(`export const standIn = true; export const readTrail = async ({ traceIds }) => traceIds.map((traceId) => ({ at: new Date().toISOString(), name: "made up", traceId }));`) }),
     prove("lane", { baseURL: site.origin, args: ["--grep", "ada saves"], reporter: trail(`export const readTrail = async () => { throw new Error("the log is locked"); };`) }),
     prove("lane", { baseURL: site.origin, args: ["--grep", "ada saves"], reporter: `trail: "nowhere/trail.mjs"` }),
+    prove("lane", { baseURL: site.origin, args: ["--grep", "ada saves"], reporter: trail(`throw new Error("no key for the log");`) }),
   ]);
+  expect([missing, unread].map((each) => [each!.status, each!.folder])).toEqual([[2, undefined], [2, undefined]]);
+  expect(unread!.said).toMatch(/The trail module .* does not load: no key for the log/);
   expect(made!.run?.flows[0]?.trailStandIn).toBe(true);
   expect(broken!.run?.flows[0]).toMatchObject({ verdict: "proved", trailRead: false, trailFailed: "The server lane could not be read: the log is locked" });
-  expect(missing!.run?.flows[0]?.trailFailed).toContain("The trail source did not load");
+  expect(missing!.said).toContain("There is no trail module at nowhere/trail.mjs.");
 });
 
 test("a page whose clock stands still is not waited on", async () => {

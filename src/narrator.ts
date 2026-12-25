@@ -21,6 +21,7 @@ import { htmlName, shotName, stillName } from "./shots.js";
 import { errorAt, placeOf, Spoken } from "./spoken.js";
 import { tagRequests, type Tagging } from "./tag.js";
 import { nothingChecked, withoutRetries } from "./result.js";
+import { almost, severities } from "./settings.js";
 import { emptyClaim, following, StepWatch, type Claim } from "./watch.js";
 import { plain, whyOf } from "./why.js";
 import type { Film, Size } from "./film.js";
@@ -121,6 +122,8 @@ export interface NarratorOptions {
   safeParams?: string[];
   /** The variation of a claim this test is, written into the record for the reporter. */
   scenario?: Scenario;
+  /** Who can be signed in, so that a name misspelt in a step is noticed. */
+  people?: string[];
 }
 
 /**
@@ -315,7 +318,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   function capturesHtml(kind: ProofEventKind): boolean {
-    if (kind === "snapshot" || kind === "fail") return moments !== false;
+    // Asked for by name, so it is saved whatever else is.
+    if (kind === "snapshot") return true;
+    if (kind === "fail") return moments !== false;
     if (kind === "check") return moments === "checks" || moments === "all";
     return moments === "all";
   }
@@ -708,6 +713,9 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       const inside = steps.begin("assertion");
       const place: Error = placeOf(check);
       textOf("proof.check", text, place);
+      if (checkOptions.severity !== undefined && !severities.includes(checkOptions.severity)) {
+        throw errorAt(place, new Error(`A check's severity is "critical", "major" or "minor", not ${JSON.stringify(checkOptions.severity)}.`));
+      }
       return spoken(`proof.check(${JSON.stringify(text)})`, place, async () => {
         try {
           await checked(text, mine, place, assertion, checkOptions);
@@ -727,6 +735,8 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const work: (() => Promise<T> | T) | undefined = typeof first === "function" ? first : undefined;
     const actor: string | undefined = (typeof first === "function" ? second : first)?.actor;
     textOf("proof.step", text, placeOf(step));
+    const meant: string | undefined = actor === undefined ? undefined : almost(actor, [...actors, ...(options.people ?? [])]);
+    if (meant !== undefined) throw errorAt(placeOf(step), new Error(`Nobody in this proof is called "${actor}". Did you mean "${meant}"?`));
     return spoken(`proof.step(${JSON.stringify(text)})`, placeOf(step), async () => {
       await inTurn(async () => {
         if (actor !== undefined) named.set(stepCount, actor);

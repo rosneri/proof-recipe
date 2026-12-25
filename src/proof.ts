@@ -9,12 +9,14 @@ import {
   type PlaywrightWorkerOptions,
   type TestInfo,
 } from "@playwright/test";
+import { dirname, join } from "node:path";
 import { drawing } from "./drawn.js";
 import { hasTrail, narrator, type HtmlMoments, type Narrator, type Proof } from "./narrator.js";
 import { namesSecret } from "./address.js";
 import { fromEnvironment } from "./hidden.js";
 import { Masks, type Mask } from "./masking.js";
 import { descriptionOf, paramsOf, secretsOf, titleFieldOf } from "./scenarios.js";
+import { almost, checkSettings } from "./settings.js";
 import { SignedIn, type SignIn } from "./sign-in.js";
 import type { Scenario } from "./types.js";
 
@@ -136,6 +138,7 @@ function sessionOf(
   limits: Limits,
   testInfo: TestInfo,
 ): Session {
+  checkSettings({ ...options });
   const opened = new Map<string, Promise<Opened>>();
   const origin: string | undefined =
     (options.stampTraces ?? process.env[hasTrail] === "1") && baseURL
@@ -156,8 +159,10 @@ function sessionOf(
     mask: [options.mask, options.htmlMask].flatMap((each) => (Array.isArray(each) ? each : [each].filter((one) => new Masks(one as never)))),
     secrets: [...secretsOf(options.scenario?.value), ...fromEnvironment(namesSecret)],
     safeParams: options.safeParams,
+    people: Object.keys(options.signedIn),
   });
-  const signIns = new SignedIn(browser, baseURL, options.signedIn, told.guard, told.passwordsIn);
+  const home: string = testInfo.config.configFile ? dirname(testInfo.config.configFile) : process.cwd();
+  const signIns = new SignedIn(browser, { baseURL, folder: join(home, ".auth") }, options.signedIn, told.guard, told.passwordsIn);
   told.hear(browser);
   let asked = false;
   let shown: string | undefined = options.shown;
@@ -197,6 +202,8 @@ function sessionOf(
 
   async function open(name: string): Promise<Page> {
     if (typeof name !== "string" || name.trim() === "") throw new Error('actors.open takes a name for the person, such as actors.open("ada").');
+    const meant: string | undefined = almost(name, Object.keys(options.signedIn));
+    if (meant !== undefined) throw new Error(`Nobody in signedIn is called "${name}". Did you mean "${meant}"?`);
     const one: Opened = await actor(name);
     one.page ??= one.context.newPage();
     return one.page;
