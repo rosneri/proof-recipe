@@ -187,7 +187,7 @@ function wordsOf({ category, title, params }: StepData): string {
   const target: string | undefined = typeof locator === "string" ? thingOf(locator) : undefined;
   if (category !== "expect") return `${title.charAt(0).toLowerCase()}${title.slice(1)}${target ? ` ${target}` : ""}`;
   const matcher: string = /"(?:poll |soft )*([^"]+)"/.exec(title)?.[1] ?? title;
-  const words: string = matcher.replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).replace("to have uRL", "to have address").replace("uRL", "address");
+  const words: string = matcher.replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).replace("to have uRL", "to have address").replace("uRL", "address").replace("jSProperty", "property").replace("cSS", "style").replace("jSON", "JSON");
   const expected: unknown = params?.expected;
   // An assertion with nothing to compare has only its options here.
   const compared: boolean = expected !== undefined && !(isPlain(expected) && Object.keys(expected).every((key) => key === "timeout"));

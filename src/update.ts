@@ -31,10 +31,9 @@ export interface Merge {
   incoming: ProvenFlow[];
 }
 
-/** One proof with its diagram, and its earlier tries, which go where it goes. */
+/** One proof and its earlier tries, which go where it goes. */
 interface Proof {
   flow: ProvenFlow;
-  diagram: PlayerData["diagrams"][number];
   tries: Proof[];
 }
 
@@ -75,8 +74,8 @@ function isNamed(flow: ProvenFlow, asked: string): boolean {
 
 function proofsOf(player: PlayerData): Proof[] {
   const proofs: Proof[] = [];
-  player.run.flows.forEach((flow, index) => {
-    const proof: Proof = { flow, diagram: player.diagrams[index] ?? { sequence: "", pages: "" }, tries: [] };
+  player.run.flows.forEach((flow) => {
+    const proof: Proof = { flow, tries: [] };
     const latest: Proof | undefined = proofs.at(-1);
     if (flow.triedAgain && latest) latest.tries.push(proof);
     else proofs.push(proof);
@@ -87,13 +86,7 @@ function proofsOf(player: PlayerData): Proof[] {
 function renamedProof(proof: Proof, renamed: Map<string, string>, stamp: RunStamp): Proof {
   const to = (file: string): string => renamed.get(file) ?? file;
   const { flow } = proof;
-  let { sequence, pages } = proof.diagram;
-  for (const [from, name] of renamed) {
-    sequence = sequence.replaceAll(from, name);
-    pages = pages.replaceAll(from, name);
-  }
   return {
-    diagram: { sequence, pages },
     tries: proof.tries.map((each) => renamedProof(each, renamed, stamp)),
     flow: {
       ...flow,
@@ -251,7 +244,6 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
   return {
     player: {
       run: { ...header, madeWith, ...(base.run.unfinished && { unfinished: base.run.unfinished }), ...(others !== undefined && { otherFailures: others }), flows },
-      diagrams: placed.map((each) => each.diagram),
       pages: pick(base.pages, incoming?.pages ?? []),
       media: pick(base.media, incoming?.media ?? []),
       pictures: pick(base.pictures, incoming?.pictures ?? []),

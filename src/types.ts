@@ -263,6 +263,8 @@ export interface ProvenFlow {
   scenario?: PlacedScenario;
   /** Where, when and against which version this one ran, when that isn't what the run says. */
   recorded?: RunStamp;
+  /** The command that records it again, as it was asked for. */
+  again?: string;
   /** Made before 1.0.0, when a check that was false could still look proved. */
   old?: true;
   /** Said beside a proof an update left in the player, or could not be sure about. */

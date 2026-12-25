@@ -11,6 +11,7 @@ import { everyText, Hidden, type Secret } from "./hidden.js";
 import { Masks, type Mask } from "./masking.js";
 import { Session } from "./session.js";
 import { isAct, listen, unheard } from "./looks.js";
+import { unmarked } from "./clicks.js";
 import { Parts } from "./parts.js";
 import { traceMark } from "./place.js";
 import { addressOn, Problems } from "./problems.js";
@@ -160,10 +161,10 @@ export interface Narrator {
 export interface WatchOptions {
   shown?: boolean;
   /**
-   * Films every page of the context. `late` leaves the first one alone until `startVideo` is called
+   * Films every page of the context. `clicks: false` leaves out the marks on what is clicked. `late` leaves the first one alone until `startVideo` is called
    * for it, or until the first check. Leave it out when your fixture records the context itself.
    */
-  film?: { size?: { width: number; height: number }; late?: boolean };
+  film?: { size?: { width: number; height: number }; late?: boolean; clicks?: boolean };
   /**
    * For a fixture with its own recorder: starts the shown actor's video later than its first page.
    * Called once, by `startVideo` or by the first check, and the clock starts when it returns.
@@ -323,7 +324,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const name: string = shotName(taken);
     taken += 1;
     try {
-      const png: Buffer = await unheard(() => page.screenshot({ path: parts.path(name), timeout: 2_000, caret: "initial" }));
+      const png: Buffer = await unheard(() => page.screenshot({ path: parts.path(name), timeout: 2_000, caret: "initial", ...unmarked }));
       await parts.keep(name, "image/png");
       return { name, png };
     } catch {
@@ -490,7 +491,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
 
   function follow(actor: string, page: Page, film: WatchOptions["film"]): void {
-    const index: number = reel.add(actor, page, film && { ...(film.size && { size: film.size }) });
+    const index: number = reel.add(actor, page, film && { ...(film.size && { size: film.size }), clicks: film.clicks !== false });
     if (film?.late && index === reel.current(actor)) late.add(index);
     else if (film) begun.push(reel.film(index)!.start().catch(() => undefined));
     // Another window opened by the flow is what its actor sees next.

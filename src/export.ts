@@ -1,10 +1,12 @@
 import type { Browser, Page } from "@playwright/test";
 import { availableParallelism } from "node:os";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { reelSource, reelStyle } from "./reel-view.js";
+import { clockOf } from "./clock.js";
 import { saidOf, verdicts } from "./result.js";
-import { filmsOf } from "./media.js";
+import { filmsOf, type InlinedVideo } from "./media.js";
+import { readPlayer } from "./player.js";
 import type { ProofEvent, ProofRun, ProvenFlow } from "./types.js";
 import { webmOf, type EncodedFrame } from "./webm.js";
 
@@ -16,7 +18,9 @@ export interface ExportOptions {
   fps?: number;
   /** Show the side panel with the steps and the server's work. Default true; false keeps captions and the timeline. */
   panel?: boolean;
-  /** Play at a quarter speed within half a second of each check, as the player does. Default true. */
+  /** Stand still at each check long enough to read it, as the player does. Default true. */
+  hold?: boolean;
+  /** @deprecated Say `hold`. */
   slow?: boolean;
   /** Target bitrate in bits per second. Default 6 Mb/s. */
   bitrate?: number;
@@ -27,8 +31,6 @@ export interface ExportOptions {
 }
 
 const origin = "http://localhost";
-const slowWindow = 0.5;
-const slowRate = 0.25;
 const keyEvery = 2;
 /** The frame rate Playwright records at. */
 const recordedFps = 25;
@@ -38,24 +40,31 @@ function json(value: unknown): string {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
-/** True for the events the player slows down at: every check and failure. */
-function slowsAt(event: ProofEvent): boolean {
-  return event.kind === "check" || event.kind === "fail";
+/** What an exported frame shows: a moment of the recording, and when a viewer sees it. */
+export interface Shown {
+  film: number;
+  seen: number;
 }
 
 /**
- * The moment of the recording each exported frame shows, in seconds. Near checks the recording
- * advances at a quarter of the frame rate, so the check stays readable, as in the player.
+ * The exported frames, by the player's clock: the recording at real speed, standing still at each
+ * check. Without the holds each moment keeps the time it has with them.
  */
-export function framesOf(events: ProofEvent[], length: number, fps: number, slow = true): number[] {
-  const times: number[] = [];
-  const marks: number[] = slow ? events.filter(slowsAt).map((event) => event.at) : [];
-  for (let at = 0; at < length - 1e-6; ) {
-    times.push(at);
-    const near: boolean = marks.some((mark) => Math.abs(mark - at) < slowWindow);
-    at += (near ? slowRate : 1) / fps;
+export function framesOf(events: ProofEvent[], length: number, fps: number, hold = true): Shown[] {
+  const { holds } = clockOf({ events });
+  const frames: Shown[] = [];
+  let held = 0;
+  let from = 0;
+  const film = (until: number): void => {
+    for (; from < until - 1e-6; from += 1 / fps) frames.push({ film: from, seen: from + held });
+  };
+  for (const { at, for: long } of holds) {
+    film(Math.min(at, length));
+    if (hold) for (let still = 0; still < long - 1e-6; still += 1 / fps) frames.push({ film: Math.min(at, length), seen: at + held + still });
+    held += long;
   }
-  return times;
+  film(length);
+  return frames;
 }
 
 const style: string = `
@@ -77,7 +86,6 @@ ${reelStyle}
 .cap .say{flex:1 1 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .cap.fail{outline:3px solid var(--bad)}
 .sq{flex:none;width:16px;height:16px;border-radius:4px;background:var(--mute)}.sq.check{background:var(--ok)}.sq.fail{background:var(--bad)}.sq.hint{background:none;border:2px solid var(--mute)}.sq.snapshot{background:var(--snap)}
-.clock{position:absolute;padding:4px 10px;border-radius:8px;background:rgba(0,0,0,.75);font:18px ui-monospace,monospace}
 .panel{display:flex;flex-direction:column;gap:14px;background:var(--panel);border-radius:12px;padding:20px;overflow:hidden}
 h1{margin:0;font-size:28px;line-height:1.2}
 .meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--mute);font-size:18px}
@@ -169,13 +177,16 @@ const isCheck = (event) => event.kind === "check" || event.kind === "fail";
 const hasSeverity = flow.events.some((event) => isCheck(event) && event.severity);
 const severityOf = (event) => event.severity || "major";
 const captioned = flow.events.filter((event) => event.kind === "check" || event.kind === "fail" || event.kind === "snapshot");
-let length = 0;
+let length = 0, filmed = 0;
+const timed = new Map(flow.events.map((event, index) => [event, settings.moments[index]]));
+const momentOf = (event) => timed.get(event);
+const clock = (seconds) => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 
-const gap = 16, pad = 16, clockWidth = 150, lowest = 44;
+const gap = 16, pad = 16, lowest = 44;
 // The tallest caption (three lines at most) decides the strip's height once, so the recording never changes size between frames.
 function stripHeight(width) {
   const cap = $("cap");
-  cap.style.width = Math.max(width - pad * 2 - clockWidth, 200) + "px";
+  cap.style.width = Math.max(width - pad * 2, 200) + "px";
   cap.hidden = false;
   let tallest = 0;
   captioned.forEach((event) => { fillCaption(event); tallest = Math.max(tallest, cap.offsetHeight); });
@@ -193,8 +204,7 @@ function fitVideo() {
   at.strip.top += tag;
   $("whose").style.left = at.video.left + "px";
   Object.assign(video.style, { left: at.video.left + "px", top: at.video.top + "px", width: at.video.width + "px", height: at.video.height + "px" });
-  Object.assign($("cap").style, { left: pad + "px", top: at.strip.top + "px", maxWidth: at.strip.width - pad * 2 - clockWidth + "px" });
-  Object.assign($("clock").style, { right: pad + "px", top: at.strip.top + (strip - $("clock").offsetHeight) / 2 + "px" });
+  Object.assign($("cap").style, { left: pad + "px", top: at.strip.top + "px", maxWidth: at.strip.width - pad * 2 + "px" });
 }
 
 function fillCaption(current) {
@@ -208,7 +218,7 @@ function layMarks() {
   const track = $("track");
   flow.events.forEach((event) => {
     const mark = el("span", "mk k-" + event.kind + (isCheck(event) && event.kind !== "fail" ? " " + severityOf(event) : ""));
-    mark.style.left = (event.at / length) * 100 + "%";
+    mark.style.left = (momentOf(event) / length) * 100 + "%";
     track.insertBefore(mark, $("head"));
   });
 }
@@ -222,13 +232,13 @@ function rowOf(entry) {
 let lastStep = -2;
 function paint(time) {
   let now = -1;
-  steps.forEach((step, at) => { if (step.at <= time) now = at; });
+  steps.forEach((step, at) => { if ((step.title ? momentOf(step.title) : 0) <= time + 1e-6) now = at; });
   steps.forEach((step, at) => {
-    const failed = step.events.some((event) => event.kind === "fail" && event.at <= time);
+    const failed = step.events.some((event) => event.kind === "fail" && momentOf(event) <= time + 1e-6);
     step.box.classList.toggle("now", at === now);
     step.box.classList.toggle("done", at < now && !failed);
     step.box.classList.toggle("fail", failed);
-    step.events.forEach((event, index) => step.evNodes[index].classList.toggle("on", event.at <= time));
+    step.events.forEach((event, index) => step.evNodes[index].classList.toggle("on", momentOf(event) <= time + 1e-6));
   });
   if (now !== lastStep) {
     lastStep = now;
@@ -246,14 +256,13 @@ function paint(time) {
     if (rows.length > settings.rows) $("rows").append(el("div", "", "+ " + (rows.length - settings.rows) + " more"));
     if (rows.length === 0) $("rows").append(el("div", "", "Nothing on the server in this step"));
   }
-  $("error").hidden = !flow.error || !flow.events.some((event) => event.kind === "fail" && event.at <= time);
-  const current = captioned.filter((event) => event.at <= time).pop();
+  $("error").hidden = !flow.error || !flow.events.some((event) => event.kind === "fail" && momentOf(event) <= time + 1e-6);
+  const current = captioned.filter((event) => momentOf(event) <= time + 1e-6).pop();
   $("whose").hidden = video.clips.length < 2;
   $("whose").textContent = labelOf(flow, video.shown);
   $("cap").hidden = !current;
   fillCaption(current);
-  $("clock").textContent = time.toFixed(2) + " s";
-  $("time").textContent = time.toFixed(2) + " / " + length.toFixed(2) + " s";
+  $("time").textContent = clock(time) + " / " + clock(length);
   $("played").style.width = (time / length) * 100 + "%";
   $("head").style.left = (time / length) * 100 + "%";
 }
@@ -275,23 +284,25 @@ window.ready = (async () => {
   const films = [...video.querySelectorAll("video")];
   const opening = films.find((film) => !film.hidden);
   if (opening && !opening.readyState) await new Promise((done, fail) => { opening.addEventListener("loadedmetadata", done); opening.onerror = () => fail(new Error("The recording did not load")); });
-  length = video.duration;
+  filmed = video.duration;
+  length = filmed + settings.held;
   fitVideo();
   layMarks();
-  return length;
+  return filmed;
 })();
 
 // The reel shows the middle of a recorded frame, so moments within one frame (as when slowed) seek once.
-window.show = async (time) => {
+window.show = async (time, seen) => {
   // Another page may have to come up first, and a page that just came up has to load.
-  video.currentTime = time;
+  // Just past the moment, so the frame shown is the one a check looked at.
+  video.currentTime = Math.min(filmed, time + 0.001);
   const film = [...video.querySelectorAll("video")].find((each) => !each.hidden);
   await video.settled;
   while (film && (film.seeking || film.readyState < 2)) {
     if (film.error) throw new Error("The recording did not load");
     await frame();
   }
-  paint(time);
+  paint(seen);
   await frame();
 };
 
@@ -329,11 +340,12 @@ window.finish = async () => { await encoder.flush(); encoder.close(); if (window
 
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
 export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?: number } = {}): string {
-  const settings = { said: saidOf(flow), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
+  const { holds, moments } = clockOf(flow);
+  const settings = { said: saidOf(flow), moments, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${flow.flow}</title>
 <style>${style}</style></head><body>
-<div class="stage" id="stage"><div class="whose" id="whose" hidden></div><div class="cap" id="cap" hidden></div><div class="clock" id="clock"></div></div>
+<div class="stage" id="stage"><div class="whose" id="whose" hidden></div><div class="cap" id="cap" hidden></div></div>
 <aside class="panel"><h1 id="title"></h1><div class="meta" id="meta"></div><div class="steps" id="steps"></div><div class="error" id="error" hidden></div><div class="server" id="server"><h2 id="rows-title">On the server in this step</h2><div id="rows"></div></div></aside>
 <div class="timeline"><div class="track" id="track"><span class="played" id="played"></span><span class="head" id="head"></span></div><span class="time" id="time"></span></div>
 <script type="application/json" id="flow">${json(flow)}</script>
@@ -346,7 +358,7 @@ export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?
 declare global {
   interface Window {
     ready: Promise<number>;
-    show(time: number): Promise<void>;
+    show(film: number, seen: number): Promise<void>;
     startEncoder(config: Record<string, unknown>): Promise<void>;
     encode(jpeg: string, index: number, fps: number, key: boolean): Promise<void>;
     take(): EncodedChunk[];
@@ -395,7 +407,7 @@ export async function exportFlow(
       return { page, length };
     };
     const first = await opened();
-    const times: number[] = framesOf(flow.events, first.length, fps, options.slow ?? true);
+    const times: Shown[] = framesOf(flow.events, first.length, fps, options.hold ?? options.slow ?? true);
 
     // Each page films one run of whole key-frame groups with its own encoder; VP9 groups that
     // start on a key frame join into one stream.
@@ -417,7 +429,7 @@ export async function exportFlow(
         { codec: "vp09.00.10.08", width, height, bitrate: options.bitrate ?? 6_000_000, framerate: fps },
       );
       for (let index = from; index < to; index += 1) {
-        await page.evaluate((at) => window.show(at), times[index] ?? 0);
+        await page.evaluate(({ film, seen }) => window.show(film, seen), times[index] ?? { film: 0, seen: 0 });
         const shot = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 92, optimizeForSpeed: true });
         await page.evaluate(
           ([data, at, rate, key]) => window.encode(data, at, rate, key),
@@ -450,16 +462,18 @@ function defaultParallel(): number {
   return Math.max(1, Math.min(4, availableParallelism()));
 }
 
+/** The recordings of the player read last: its flows are asked for one after another. */
+let carried: { index: string; written: number; media: InlinedVideo[] } | undefined;
+
 /** Reads a recording from the run folder, or from index.html when the run inlined it. */
 export function recordingOf(folder: string, file: string): Uint8Array | undefined {
   const path: string = join(folder, file);
   if (existsSync(path)) return readFileSync(path);
   const index: string = join(folder, "index.html");
   if (!existsSync(index)) return undefined;
-  const found = /<script type="application\/json" id="media">([\s\S]*?)<\/script>/.exec(readFileSync(index, "utf8"));
-  if (!found) return undefined;
-  const media = JSON.parse(found[1] ?? "[]") as { file: string; base64: string }[];
-  const entry = media.find((each) => each.file === file);
+  const written: number = statSync(index).mtimeMs;
+  if (carried?.index !== index || carried.written !== written) carried = { index, written, media: readPlayer(readFileSync(index, "utf8")).media };
+  const entry = carried.media.find((each) => each.file === file);
   return entry ? Buffer.from(entry.base64, "base64") : undefined;
 }
 

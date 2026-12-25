@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { existsSync } from "node:fs";
+import { showClicks } from "./clicks.js";
 
 /** One page's recording. */
 
@@ -42,6 +43,7 @@ export class Film {
     private readonly page: Page,
     readonly path: string,
     private readonly size: Size | undefined,
+    private readonly clicks = true,
   ) {
     page.on("close", () => (this.endedAt ??= Date.now()));
     page.on("crash", () => (this.endedAt ??= Date.now()));
@@ -68,6 +70,7 @@ export class Film {
       await this.page.screencast.stop();
       await this.roll(undefined);
     }
+    if (this.clicks) await showClicks(this.page).catch(() => undefined);
   }
 
   private async roll(size: Size | undefined): Promise<Size | undefined> {

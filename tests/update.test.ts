@@ -64,7 +64,6 @@ describe("updating chosen proofs of a player", () => {
     expect(after.run.flows[1]?.video).not.toBe("pay-web-1.webm");
     for (const each of after.run.flows) expect(after.media.map((media) => media.file)).toContain(each.video);
     expect(after.media).toHaveLength(3);
-    expect(after.diagrams).toHaveLength(3);
     expect(readFileSync(join(target, "summary.md"), "utf8")).toContain("Stripe is stubbed.");
     expect(existsSync(join(update.backup, "index.html"))).toBe(true);
     expect(readFileSync(join(update.backup, "shots/pay-web-2-001.png"), "utf8")).toBe("old");

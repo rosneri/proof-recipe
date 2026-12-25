@@ -14,8 +14,8 @@ export const reelStyle: string = `
 `;
 
 export const reelSource: string = `
-/** With a frame length given, a recording is always shown at the middle of one of its frames. */
-function reelOf(flow, source, frame) {
+/** With a frame length given, a recording is always shown at the middle of one of its frames. A lazy one asks for its recordings once it is opened. */
+function reelOf(flow, source, frame, lazy) {
   const root = document.createElement("div");
   root.className = "reel";
   const old = !flow.clips;
@@ -47,7 +47,7 @@ function reelOf(flow, source, frame) {
   }
   function load(index) {
     const video = views[index];
-    if (!video || video.dataset.asked) return;
+    if (lazy || !video || video.dataset.asked) return;
     video.dataset.asked = "1";
     video.addEventListener("loadedmetadata", () => { say("loadedmetadata"); if (old) say("durationchange"); if (index === shown) place(index); });
     video.addEventListener("seeked", () => { if (index === shown) say("seeked"); });
@@ -134,7 +134,10 @@ function reelOf(flow, source, frame) {
     shown: { get: () => shown },
     pinned: { get: () => pinned, set: (index) => { pinned = index; settle(); if (playing) run(); } },
     settled: { get: () => sought },
+    /** Whether what is on screen has loaded, or never will. */
+    ready: { get: () => !views[shown] || views[shown].readyState > 0 },
   });
+  root.open = () => { lazy = false; load(shown); };
   root.play = () => { if (playing) return; playing = true; cuts.forEach((cut) => load(cut.page)); settle().then(() => { if (playing) run(); }); wall = performance.now(); say("play"); requestAnimationFrame(loop); };
   root.pause = () => { if (!playing) return; playing = false; if (views[shown]) views[shown].pause(); say("pause"); };
   show(pageAt(0));

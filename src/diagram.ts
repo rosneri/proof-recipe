@@ -1,3 +1,4 @@
+import { clockOf as watched, clockText, seenAt } from "./clock.js";
 import type { PageVisit, ProofEvent, ProvenFlow, TrailRow } from "./types.js";
 
 /**
@@ -34,6 +35,8 @@ export interface SeqBand {
   number: number;
   title: string;
   at: number;
+  /** When the player shows it: "0:42". */
+  time: string;
   actor: string;
   items: SeqItem[];
 }
@@ -148,6 +151,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
   const seconds = clockOf(flow);
   const origin: string | undefined = firstOrigin(flow.visits ?? []);
   const actorOf = lookedAt(flow);
+  const clock = watched(flow);
 
   const out: SeqBand[] = bands.map((band) => {
     const timed: { item: SeqItem; ms: number }[] = [];
@@ -170,7 +174,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
     }
 
     const rows: TrailRow[] = flow.trail.filter((row) => row.step === band.number && row.matched !== "time");
-    const reads: TrailRow[] = rows.filter((row) => row.source !== "test" && (!row.effect || row.effect === "read"));
+    const reads: TrailRow[] = rows.filter((row) => row.source !== "test" && (!row.effect || row.effect === "read") && !failed.test(row.outcome ?? ""));
     if (reads.length > 0) {
       const names: string = [...new Set(reads.map((row) => row.name))].join(", ");
       const first: TrailRow = reads[0] as TrailRow;
@@ -180,7 +184,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
           from: band.actor,
           to: appLine,
           text: reads.length === 1 ? names : `${reads.length} reads · ${names}`,
-          tone: reads.some((row) => failed.test(row.outcome ?? "")) ? "bad" : "plain",
+          tone: "plain",
           at: seconds(first.at, band.at),
         },
         ms: msOf(first.at, band.at),
@@ -196,7 +200,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
           kind: "message",
           from: fromTest ? testLine : internal ? appLine : band.actor,
           to: fromTest ? testLine : appLine,
-          text: row.standIn ? row.name : row.effect && row.effect !== "note" ? `${row.name} · ${row.effect}` : row.name,
+          text: [row.name, ...(row.effect && row.effect !== "note" && !row.standIn ? [row.effect] : []), ...(bad ? [row.outcome] : [])].join(" · "),
           tone: bad ? "bad" : fromTest ? "test" : write ? "write" : "plain",
           at: seconds(row.at, band.at),
         },
@@ -212,7 +216,7 @@ export function sequenceOf(flow: ProvenFlow): Sequence {
       });
     }
 
-    return { number: band.number, title: band.title, at: band.at, actor: band.actor, items: sorted(timed) };
+    return { number: band.number, title: band.title, at: band.at, time: clockText(seenAt(clock, band.at)), actor: band.actor, items: sorted(timed) };
   });
 
   const used = new Set<string>();
@@ -330,10 +334,10 @@ export function sequenceMermaid(seq: Sequence): string {
   const last: string = id.get(seq.lifelines.at(-1) ?? "") ?? first;
   seq.bands.forEach((band) => {
     const span: string = first === last ? first : `${first},${last}`;
-    lines.push(`  Note over ${span}: ${band.number < 0 ? "" : `${band.number + 1} · `}${mermaidText(band.title)} (${band.at.toFixed(1)} s)`);
+    lines.push(`  Note over ${span}: ${band.number < 0 ? "" : `${band.number + 1} · `}${mermaidText(band.title)} (${band.time})`);
     for (const item of band.items) {
       if (item.kind === "check") {
-        lines.push(`  Note right of ${id.get(item.on)}: ${item.ok ? "✓" : "✗"} ${mermaidText(item.text)}`);
+        lines.push(`  Note right of ${id.get(item.on)}: ${item.ok ? "✓" : "✕"} ${mermaidText(item.text)}`);
       } else {
         const arrow: string = item.tone === "test" ? "-->>" : item.tone === "bad" ? "-x" : "->>";
         lines.push(`  ${id.get(item.from)}${arrow}${id.get(item.to)}: ${mermaidText(item.text)}`);
@@ -348,7 +352,7 @@ export function pagesMermaid(lanes: PageLane[]): string {
   lanes.forEach((lane, index) => {
     lines.push(`  subgraph a${index}["${mermaidText(lane.actor)}"]`);
     for (const node of lane.nodes) {
-      const checks: string = node.checks.map((check) => `<br/>${check.ok ? "✓" : "✗"} ${mermaidText(check.text)}`).join("");
+      const checks: string = node.checks.map((check) => `<br/>${check.ok ? "✓" : "✕"} ${mermaidText(check.text)}`).join("");
       lines.push(`    ${node.id.replace("-", "_")}["${mermaidText(node.route)}${checks}"]`);
     }
     lines.push("  end");
@@ -400,26 +404,27 @@ function wrap(text: string, width: number, lines: number): string[] {
 const toneColor: Record<Tone, string> = {
   plain: "currentColor",
   write: "var(--ink, currentColor)",
-  test: "var(--ok, #4cd38a)",
-  bad: "var(--bad, #f0b429)",
+  test: "var(--mute, currentColor)",
+  bad: "var(--bad, #ff8579)",
 };
 
-const arrowDefs = (Object.keys(toneColor) as Tone[])
+/** `name` sets the drawing apart from the others on its page, whose arrowheads would otherwise answer to the same name. */
+const arrowDefs = (name: string): string => (Object.keys(toneColor) as Tone[])
   .map(
     (tone) =>
-      `<marker id="arrow-${tone}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${toneColor[tone]}"/></marker>`,
+      `<marker id="${name}-arrow-${tone}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${toneColor[tone]}"/></marker>`,
   )
   .join("");
 
 function mark(x: number, y: number, ok: boolean): string {
-  const color: string = ok ? "var(--ok, #4cd38a)" : "var(--bad, #f0b429)";
+  const color: string = ok ? "var(--ok, #4cd38a)" : "var(--bad, #ff8579)";
   const glyph: string = ok
-    ? `<path d="M${x - 3.5} ${y}l2.5 2.5 4.5-5" fill="none" stroke="#16191c" stroke-width="1.8"/>`
-    : `<path d="M${x - 3} ${y - 3}l6 6M${x + 3} ${y - 3}l-6 6" stroke="#16191c" stroke-width="1.8"/>`;
+    ? `<path d="M${x - 3.5} ${y}l2.5 2.5 4.5-5" fill="none" stroke="var(--bg, #16191c)" stroke-width="1.8"/>`
+    : `<path d="M${x - 3} ${y - 3}l6 6M${x + 3} ${y - 3}l-6 6" stroke="var(--bg, #16191c)" stroke-width="1.8"/>`;
   return `<circle cx="${x}" cy="${y}" r="7" fill="${color}"/>${glyph}`;
 }
 
-export function sequenceSvg(seq: Sequence): string {
+export function sequenceSvg(seq: Sequence, name = "seq"): string {
   if (seq.bands.length === 0) return "";
   const gutter = 150;
   const column = 160;
@@ -439,7 +444,7 @@ export function sequenceSvg(seq: Sequence): string {
       .map((line, at) => `<text x="12" y="${y + 36 + at * 15}">${esc(line)}</text>`)
       .join("");
     parts.push(
-      `<g class="seek" data-at="${band.at}">${shade}<text x="12" y="${y + 20}" font-weight="700">${band.number < 0 ? "" : `${band.number + 1} · `}${band.at.toFixed(1)} s</text>${title}<title>${esc(band.title)}</title></g>`,
+      `<g class="seek" tabindex="0" role="button" data-at="${band.at}">${shade}<text x="12" y="${y + 20}" font-weight="700">${band.number < 0 ? "" : `${band.number + 1} · `}${band.time}</text>${title}<title>${esc(band.title)}</title></g>`,
     );
 
     band.items.forEach((item, at) => {
@@ -448,7 +453,7 @@ export function sequenceSvg(seq: Sequence): string {
         const x: number = xOf.get(item.on) ?? gutter;
         const room: number = width - x - 30;
         parts.push(
-          `<g class="seek" data-at="${item.at}">${mark(x, cy, item.ok)}<text x="${x + 13}" y="${cy + 4}"${item.ok ? "" : ' fill="var(--bad, #f0b429)"'}>${esc(fit(item.text, room))}</text><title>${esc(item.text)}</title></g>`,
+          `<g class="seek" tabindex="0" role="button" data-at="${item.at}">${mark(x, cy, item.ok)}<text x="${x + 13}" y="${cy + 4}"${item.ok ? "" : ' fill="var(--bad, #ff8579)"'}>${esc(fit(item.text, room))}</text><title>${esc(item.text)}</title></g>`,
         );
         return;
       }
@@ -460,41 +465,42 @@ export function sequenceSvg(seq: Sequence): string {
       let shape: string;
       let label: string;
       if (from === to) {
-        shape = `<path d="M${from} ${cy - 8}h26v14h-24" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#arrow-${item.tone})"/>`;
+        shape = `<path d="M${from} ${cy - 8}h26v14h-24" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${name}-arrow-${item.tone})"/>`;
         label = `<text x="${from + 34}" y="${cy + 4}" fill="${color}"${weight}>${esc(fit(item.text, width - from - 50))}</text>`;
       } else {
         const left: number = Math.min(from, to);
         const end: number = to > from ? to - 2 : to + 2;
-        shape = `<line x1="${from}" y1="${cy}" x2="${end}" y2="${cy}" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#arrow-${item.tone})"/>`;
+        shape = `<line x1="${from}" y1="${cy}" x2="${end}" y2="${cy}" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${name}-arrow-${item.tone})"/>`;
         label = `<text x="${left + 10}" y="${cy - 6}" fill="${color}"${weight}>${esc(fit(item.text, width - left - 30))}</text>`;
       }
-      parts.push(`<g class="seek" data-at="${item.at}">${shape}${label}<title>${esc(item.text)}</title></g>`);
+      parts.push(`<g class="seek" tabindex="0" role="button" data-at="${item.at}">${shape}${label}<title>${esc(item.text)}</title></g>`);
     });
     y += height;
   });
 
   const heads: string = seq.lifelines
-    .map((name) => {
-      const x: number = xOf.get(name) ?? 0;
-      const own: boolean = name === appLine || name === testLine;
-      const stroke: string = name === testLine ? "var(--ok, #4cd38a)" : "currentColor";
+    .map((line) => {
+      const x: number = xOf.get(line) ?? 0;
+      const own: boolean = line === appLine || line === testLine;
+      const stroke: string = line === testLine ? "var(--mute, currentColor)" : "currentColor";
       return (
         `<line x1="${x}" y1="${head - 14}" x2="${x}" y2="${y + 8}" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="3 4"/>` +
         `<rect x="${x - 60}" y="14" width="120" height="30" rx="6" fill="var(--panel, none)" stroke="${stroke}"${own ? ' stroke-dasharray="4 3"' : ""}/>` +
-        `<text x="${x}" y="34" text-anchor="middle" font-weight="600">${esc(fit(name, 110))}</text>`
+        `<text x="${x}" y="34" text-anchor="middle" font-weight="600">${esc(fit(line, 110))}</text>`
       );
     })
     .join("");
   const height: number = y + 16;
-  return `<svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Sequence of the proof's steps" fill="currentColor" font-size="12" font-family="system-ui, sans-serif"><defs>${arrowDefs}</defs>${heads}${parts.join("")}</svg>`;
+  return `<svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="Sequence of the proof's steps" fill="currentColor" font-size="12" font-family="system-ui, sans-serif"><defs>${arrowDefs(name)}</defs>${heads}${parts.join("")}</svg>`;
 }
 
 /** `images` maps a screenshot's path (shots/…) to what an <image> can load: a data: URI or the path. */
-export function pagesSvg(lanes: PageLane[], images: Record<string, string> = {}): string {
+export function pagesSvg(lanes: PageLane[], images: Record<string, string> = {}, name = "map"): string {
   if (lanes.length === 0) return "";
-  const card = 180;
-  const gap = 130;
-  const thumb = 101;
+  const card = 220;
+  const gap = 150;
+  // The shape of an ordinary window, so its picture is whole.
+  const thumb = Math.round(((card - 16) * 9) / 16);
   const pad = 14;
   const laneTop = 26;
   const parts: string[] = [];
@@ -503,8 +509,18 @@ export function pagesSvg(lanes: PageLane[], images: Record<string, string> = {})
 
   lanes.forEach((lane, index) => {
     const pictured: boolean = lane.nodes.some((node) => node.shot !== undefined && images[node.shot] !== undefined);
-    const checksMost: number = Math.min(3, Math.max(0, ...lane.nodes.map((node) => node.checks.length)));
-    const cardHeight: number = (pictured ? thumb + 10 : 0) + 30 + checksMost * 16;
+    /** A page's checks as its card says them: what failed first and all of it, then as many as fit. */
+    const listed = new Map(
+      lane.nodes.map((node) => {
+        const sorted = [...node.checks.filter((check) => !check.ok), ...node.checks.filter((check) => check.ok)];
+        const most: number = Math.max(3, node.checks.filter((check) => !check.ok).length);
+        return [node, { checks: sorted.slice(0, most), more: Math.max(0, sorted.length - most) }] as const;
+      }),
+    );
+    const lines: number = Math.max(0, ...[...listed.values()].map((each) => each.checks.length + (each.more > 0 ? 1 : 0)));
+    const labels = new Map(lane.edges.map((edge) => [edge, wrap(edge.redirects.length > 0 ? `${edge.label} · via ${edge.redirects.join(", ")}` : edge.label, gap - 12, 5)]));
+    const tallest: number = Math.max(0, ...lane.edges.filter((edge) => lane.nodes.findIndex((node) => node.id === edge.to) === lane.nodes.findIndex((node) => node.id === edge.from) + 1).map((edge) => labels.get(edge)!.length));
+    const cardHeight: number = Math.max((pictured ? thumb + 10 : 0) + 32 + lines * 16, 44 + tallest * 14);
     const xOf = (at: number): number => pad + at * (card + gap);
     const top: number = y + laneTop;
     parts.push(`<text x="${pad}" y="${y + 16}" font-weight="700">${esc(lane.actor)}</text>`);
@@ -514,7 +530,7 @@ export function pagesSvg(lanes: PageLane[], images: Record<string, string> = {})
       const from: number = lane.nodes.findIndex((node) => node.id === edge.from);
       const to: number = lane.nodes.findIndex((node) => node.id === edge.to);
       const redirected: boolean = edge.redirects.length > 0;
-      const tone: Tone = redirected ? "bad" : "plain";
+      const tone: Tone = "plain";
       const color: string = toneColor[tone];
       const dash: string = redirected ? ' stroke-dasharray="5 3"' : "";
       const text: string = redirected ? `${edge.label} · via ${edge.redirects.join(", ")}` : edge.label;
@@ -524,9 +540,9 @@ export function pagesSvg(lanes: PageLane[], images: Record<string, string> = {})
         const ay: number = top + 30;
         const x1: number = xOf(from) + card;
         const x2: number = xOf(to) - 2;
-        shape = `<line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#arrow-${tone})"/>`;
-        const lines: string[] = wrap(text, gap - 12, 4);
-        label = lines
+        shape = `<line x1="${x1}" y1="${ay}" x2="${x2}" y2="${ay}" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${name}-arrow-${tone})"/>`;
+        label = labels
+          .get(edge)!
           .map((line, n) => `<text x="${x1 + 6}" y="${ay + 18 + n * 14}" fill="${color}">${esc(line)}</text>`)
           .join("");
       } else {
@@ -535,10 +551,10 @@ export function pagesSvg(lanes: PageLane[], images: Record<string, string> = {})
         const x1: number = xOf(from) + card / 2 + (to < from ? -20 : 20);
         const x2: number = xOf(to) + card / 2 + (to < from ? 20 : -20);
         const base: number = top + cardHeight;
-        shape = `<path d="M${x1} ${base} C${x1} ${base + depth * 2}, ${x2} ${base + depth * 2}, ${x2} ${base + 2}" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#arrow-${tone})"/>`;
+        shape = `<path d="M${x1} ${base} C${x1} ${base + depth * 2}, ${x2} ${base + depth * 2}, ${x2} ${base + 2}" fill="none" stroke="${color}" stroke-width="1.5"${dash} marker-end="url(#${name}-arrow-${tone})"/>`;
         label = `<text x="${(x1 + x2) / 2}" y="${base + depth * 1.5 + 14}" text-anchor="middle" fill="${color}">${esc(fit(text, Math.abs(x2 - x1) + gap))}</text>`;
       }
-      parts.push(`<g class="seek" data-at="${edge.at}">${shape}${label}<title>${esc(text)}</title></g>`);
+      parts.push(`<g class="seek" tabindex="0" role="button" data-at="${edge.at}">${shape}${label}<title>${esc(text)}</title></g>`);
     });
 
     lane.nodes.forEach((node, at) => {
@@ -546,22 +562,22 @@ export function pagesSvg(lanes: PageLane[], images: Record<string, string> = {})
       const image: string | undefined = node.shot === undefined ? undefined : images[node.shot];
       const picture: string =
         pictured && image !== undefined
-          ? `<clipPath id="clip-${node.id}"><rect x="${x + 8}" y="${top + 8}" width="${card - 16}" height="${thumb}" rx="4"/></clipPath><image href="${esc(image)}" x="${x + 8}" y="${top + 8}" width="${card - 16}" height="${thumb}" preserveAspectRatio="xMidYMin slice" clip-path="url(#clip-${node.id})"/>`
+          ? `<clipPath id="${name}-clip-${node.id}"><rect x="${x + 8}" y="${top + 8}" width="${card - 16}" height="${thumb}" rx="4"/></clipPath><image href="${esc(image)}" x="${x + 8}" y="${top + 8}" width="${card - 16}" height="${thumb}" preserveAspectRatio="xMinYMin slice" clip-path="url(#${name}-clip-${node.id})"/>`
           : pictured
-            ? `<rect x="${x + 8}" y="${top + 8}" width="${card - 16}" height="${thumb}" rx="4" fill="currentColor" opacity=".08"/>`
+            ? `<rect x="${x + 8}" y="${top + 8}" width="${card - 16}" height="${thumb}" rx="4" fill="currentColor" opacity=".08"/><text x="${x + card / 2}" y="${top + 8 + thumb / 2 + 4}" text-anchor="middle" opacity=".7">No picture of this page</text>`
             : "";
       const textTop: number = top + (pictured ? thumb + 10 : 0);
-      const checks: string = node.checks
-        .slice(0, 3)
+      const { checks: said, more } = listed.get(node)!;
+      const checks: string = said
         .map((check, n) => {
           const cy: number = textTop + 40 + n * 16;
-          const color: string = check.ok ? "var(--ok, #4cd38a)" : "var(--bad, #f0b429)";
+          const color: string = check.ok ? "var(--ok, #4cd38a)" : "var(--bad, #ff8579)";
           // Each check seeks to its own moment, not to the page's arrival before it.
-          return `<g class="seek" data-at="${check.at}"><text x="${x + 10}" y="${cy}" fill="${color}">${check.ok ? "✓" : "✗"} ${esc(fit(check.text, card - 34))}</text><title>${esc(check.text)}</title></g>`;
+          return `<g class="seek" tabindex="0" role="button" data-at="${check.at}"><text x="${x + 10}" y="${cy}" fill="${color}">${check.ok ? "✓" : "✕"} ${esc(fit(check.text, card - 34))}</text><title>${esc(check.text)}</title></g>`;
         })
         .join("");
       parts.push(
-        `<g class="seek" data-at="${node.at}"><rect x="${x}" y="${top}" width="${card}" height="${cardHeight}" rx="8" fill="var(--panel, none)" stroke="currentColor"/>${picture}<text x="${x + 10}" y="${textTop + 22}" font-weight="700">${esc(fit(node.route, card - 20))}</text>${checks}<title>${esc(node.url)}</title></g>`,
+        `<g class="seek" tabindex="0" role="button" data-at="${node.at}"><rect x="${x}" y="${top}" width="${card}" height="${cardHeight}" rx="8" fill="var(--panel, none)" stroke="currentColor"/>${picture}<text x="${x + 10}" y="${textTop + 22}" font-weight="700">${esc(fit(node.route, card - 20))}</text><title>${esc(node.url)}</title></g>${checks}${more > 0 ? `<text x="${x + 10}" y="${textTop + 40 + said.length * 16}" opacity=".75">+ ${more} more that held</text>` : ""}`,
       );
     });
 
@@ -570,5 +586,5 @@ export function pagesSvg(lanes: PageLane[], images: Record<string, string> = {})
     widest = Math.max(widest, xOf(lane.nodes.length - 1) + card + pad);
   });
 
-  return `<svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${widest} ${y}" width="${widest}" height="${y}" role="img" aria-label="Pages each actor landed on" fill="currentColor" font-size="12" font-family="system-ui, sans-serif"><defs>${arrowDefs}</defs>${parts.join("")}</svg>`;
+  return `<svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${widest} ${y}" width="${widest}" height="${y}" role="group" aria-label="Pages each actor landed on" fill="currentColor" font-size="12" font-family="system-ui, sans-serif"><defs>${arrowDefs(name)}</defs>${parts.join("")}</svg>`;
 }

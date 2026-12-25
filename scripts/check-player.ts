@@ -1,5 +1,6 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { clockOf } from "../src/clock.js";
 import { exportPageOf, recordingOf } from "../src/export.js";
 import type { ProofRun } from "../src/types.js";
 import { fileURLToPath } from "node:url";
@@ -21,14 +22,22 @@ function expectThat(ok: boolean, what: string): void {
   if (!ok) failures.push(what);
 }
 
-async function shown(page: Page, section: Locator): Promise<boolean> {
-  return section.locator("iframe.page").evaluate((frame) => !(frame as HTMLIFrameElement).hidden);
+/** The deck of the player on screen: its clock, which counts the holds. */
+async function deck<T>(section: Locator, read: string): Promise<T> {
+  return section.locator(".player").first().evaluate((node, code) => new Function("deck", `return ${code}`)((node as unknown as { deck: unknown }).deck) as unknown, read) as Promise<T>;
 }
 
+async function saved(section: Locator): Promise<boolean> {
+  return section.locator("iframe.page").first().evaluate((frame) => !(frame as HTMLIFrameElement).hidden);
+}
+
+const wide = { viewport: { width: 1440, height: 900 } };
+
 try {
-  const page: Page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const page: Page = await browser.newPage(wide);
+  page.on("pageerror", (error) => expectThat(false, `no error in the page's script (${error.message})`));
   await page.goto(`file://${out}${run}/index.html`);
-  await page.locator("#exitfocus").click().catch(() => undefined);
+  const current: Locator = page.locator(".shell.current");
 
   // selftest-update recorded one variation again into a copy of this player. The copy speaks for
   // that one, and counts the ones it kept apart.
@@ -37,13 +46,11 @@ try {
   const again = updated.flows.filter((flow) => !flow.recorded);
   expectThat(again.length === 1 && again[0]?.scenario?.name === "padded", "update: only the variation recorded again is replaced");
   expectThat(updated.flows.length === 9, "update: every other proof is still there");
-  const after: Page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const after: Page = await browser.newPage(wide);
   await after.goto(`file://${copy}/index.html`);
-  await after.locator("#exitfocus").click();
+  await after.locator("#spread").click();
   expectThat((await after.locator("h1").innerText()) === "1 proved", "update: the headline is about the proof just recorded");
   expectThat((await after.locator(".filenote").innerText()).includes("Kept from earlier runs: 6 proved, 1 skipped, 1 failed as expected"), "update: the kept proofs are counted apart");
-  // The three variations share a heading, and one of them is the new one.
-  expectThat((await after.locator("#flows section p.mute", { hasText: ", recorded 20" }).count()) === 8, "update: each kept proof says when it was recorded");
   expectThat(existsSync(`${copy}.replaced/.gitignore`) && !existsSync(`${copy}/replaced`), "update: the previous player is kept outside the folder that is shared");
   await after.close();
 
@@ -53,156 +60,135 @@ try {
   expectThat(recorded.every((flow) => flow.trailRead && !flow.trailStandIn && flow.trail.some((row) => row.source !== "test" && row.matched === "trace")), "lane: every proof shows what Harbor's server did for it");
   expectThat(recorded.every((flow) => flow.trail.every((row) => row.matched !== "time")), "lane: nothing is matched by time only, so nothing may be another proof's");
   expectThat(first.commit !== "not known" && Boolean(first.commitNote?.startsWith("from the folder the app ran in")), "version: it is the commit of the folder Harbor runs in");
+  expectThat(first.flows.every((flow) => flow.again?.startsWith("npm run prove -- ") && flow.again.includes(flow.flow)), "again: every proof carries the command that records it");
 
-  // The result is the first thing read, and what is not proved says why without counting as failed.
-  expectThat((await page.locator("h1").innerText()) === "7 proved, 1 skipped, 1 failed as expected", "result: the headline counts each kind of ending");
-  const came = async (title: string): Promise<string> => page.locator("#flows > section", { has: page.locator("h2", { hasText: title }) }).locator(".came").innerText();
-  expectThat((await came("a member pays the yearly dues")) === "– Skipped. Harbor has no payments yet.", "result: a skipped proof gives its reason");
-  const known: string = await came("a half-typed name survives a reload");
-  expectThat(known.startsWith("– Known failure") && known.includes('Expected the field “Display name” to hold "Ada Lov". Saw "Ada".'), "result: a known failure says what was expected and seen");
-  expectThat((await page.locator("#flows > section", { hasText: "a half-typed name" }).locator(".lead").textContent())?.includes("Drafts kept between two devices") === true, "result: the card lists what the proof does not cover");
+  // The first screen: the result, the claim, the version, a real picture and one Play.
+  expectThat((await page.title()) === "✓ ada signs in and lands on her account · 7 of 9 proved · local", "first screen: the tab says the result and the proof");
+  const seen: string = await current.innerText();
+  expectThat(seen.startsWith("✓ Proved") && seen.includes("ada signs in and lands on her account") && seen.includes(`commit ${first.commit}`), "first screen: the result, the claim and the version");
+  expectThat((await page.locator("#topbar").innerText()).includes("7 proved, 1 skipped, 1 failed as expected"), "first screen: the bar counts each kind of ending");
+  const card: Locator = current.locator(".lead");
+  expectThat(await card.locator(".still").evaluate((image) => (image as HTMLImageElement).naturalWidth > 0), "first screen: the card is over a real picture of the proof");
+  expectThat((await card.getByRole("button", { name: /Play/ }).count()) === 1 && /Play\s*0:\d\d/.test(await card.locator(".start").innerText()), "first screen: one Play button, with the length");
+  expectThat((await card.innerText()).includes("Ada gets a password wrong once") && (await card.innerText()).includes("All 5 checks held"), "first screen: the card says what is proved and what held");
 
-  const section: Locator = page.locator("#flows section", { hasText: "the profile page is kept as HTML" }).first();
-  await section.scrollIntoViewIfNeeded();
-
-  // The first mark is the overview card, which the proof already shows: the next one is the check.
-  await section.getByRole("button", { name: "Mark ▸" }).click();
-  await section.getByRole("button", { name: "Mark ▸" }).click();
-  expectThat(await shown(page, section), "stopped on a mark with a capture: the page shows");
-
-  await section.getByRole("button", { name: "Frame ▸" }).click();
-  await section.getByRole("button", { name: "Frame ▸" }).click();
-  await section.getByRole("button", { name: "Frame ▸" }).click();
-  expectThat(!(await shown(page, section)), "stopped three frames after the mark: the video shows");
-
-  await section.getByRole("button", { name: "◂ Mark" }).click();
-  expectThat(await shown(page, section), "back on the mark: the page shows again");
-
-  await section.locator(".reel").evaluate((reel) => (reel as HTMLVideoElement).play());
-  await page.waitForTimeout(300);
-  expectThat(!(await shown(page, section)), "while the video plays: the video shows");
-
-  const group: Locator = page.locator("#flows section.group", { hasText: "a member changes their display name" }).first();
-  await group.scrollIntoViewIfNeeded();
-  expectThat(await group.getByRole("tab", { name: "Short", exact: true }).isVisible(), "variation tab shows the key as a Title Case title");
-  expectThat(await group.getByRole("tab", { name: "Padded", exact: true }).isVisible(), "each variation tab has its own title");
-  await group.getByRole("tab", { name: "Compare all" }).click();
-  expectThat(await group.locator(".col h4", { hasText: "Names Over 24 Characters Are Refused" }).isVisible(), "compare view names the variation by its explicit title");
-  expectThat((await group.locator(".col h4").allInnerTexts()).every((title) => !title.includes("too-long")), "compare view keeps the raw key out of the titles");
-
-  await group.getByRole("tab", { name: "Padded", exact: true }).click();
-  const twice: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Padded", exact: true }) }).first();
-  await twice.locator(".reel").evaluate((video) => {
-    const clip = video as HTMLVideoElement;
-    clip.pause();
-    clip.currentTime = 0;
-    clip.dispatchEvent(new Event("seeked"));
-  });
-  const lead: Locator = twice.locator(".lead");
-  expectThat(await lead.isVisible(), "first frame of a variation: the explanation card shows, not the video");
-  expectThat((await lead.innerText()).includes("Padded"), "the card names the variation by its Title Case key");
-  expectThat((await lead.innerText()).includes("The header shows Ada Lovelace"), "the card lists the check about to play");
-  const card: string = await lead.innerText();
-  expectThat(card.includes("A crew member renames themselves on the profile page"), "the card says what the whole proof is about");
-  expectThat(card.includes("Ada types her full name with extra spaces"), "the card describes this variation in plain language");
-  expectThat(!/\bvalue\b/i.test(card) && !card.includes("padded"), "the card has no value line and no raw key");
-  expectThat(await lead.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), "the card wraps its text, nothing runs off the side");
-  await group.getByRole("tab", { name: "Names Over 24 Characters Are Refused", exact: true }).click();
-  const refused: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Names Over 24 Characters Are Refused" }) }).first();
-  expectThat((await refused.locator(".lead").innerText()).includes("Names Over 24 Characters Are Refused"), "an explicit title replaces the Title Case key");
-  await group.getByRole("tab", { name: "Padded", exact: true }).click();
-  await twice.locator(".reel").evaluate((video) => (video as HTMLVideoElement).play());
-  await page.waitForTimeout(300);
-  expectThat(!(await lead.isVisible()), "once the video plays: the explanation card hides");
-
-  // The overview card at the start of a variation is a moment of its own: the arrows land on it first.
-  const intro: Locator = group.locator("section.variation").filter({ has: page.getByRole("heading", { name: "Padded", exact: true }) }).first();
-  const introVideo = intro.locator(".reel");
-  expectThat((await intro.locator(".mk.overview").count()) === 1, "variation: the overview is a mark on the timeline");
-  await introVideo.evaluate((video) => { const clip = video as HTMLVideoElement; clip.pause(); clip.currentTime = 1; clip.dispatchEvent(new Event("seeked")); });
-  await intro.locator(".player").focus();
-  for (let i = 0; i < 12 && !(await intro.locator(".lead").isVisible()); i++) await page.keyboard.press("ArrowLeft");
-  expectThat(await intro.locator(".lead").isVisible(), "variation: ← from the first mark lands on the overview card");
-  expectThat(await intro.locator(".mk.overview.picked").count() === 1, "variation: the overview mark is the picked one");
+  // One row of controls, and nothing on the recording.
+  const tops: number[] = await current.locator(".controls > :not(.gap, .settings)").evaluateAll((all) => all.map((each) => { const at = each.getBoundingClientRect(); return Math.round(at.top + at.height / 2); }));
+  expectThat(Math.max(...tops) - Math.min(...tops) <= 2 && tops.length <= 8, "controls: they are one row");
+  const bottom: number = await current.locator(".controls").evaluate((row) => row.getBoundingClientRect().bottom);
+  expectThat(bottom <= 900, `controls: the video, its caption and the controls fit one window (they end at ${Math.round(bottom)})`);
   await page.keyboard.press("ArrowRight");
-  expectThat(!(await intro.locator(".lead").isVisible()), "variation: → from the overview goes on to the first mark");
-  await page.keyboard.press("ArrowLeft");
-  expectThat(await intro.locator(".lead").isVisible(), "variation: ← goes back to the overview");
-  // Every proof opens on the card, variations or not.
-  const plainCard = async (title: string): Promise<{ mark: number; visible: boolean; text: string; blanks: number }> => {
-    const root: Locator = page.locator("#flows section", { hasText: title }).first();
-    await root.scrollIntoViewIfNeeded();
-    await root.locator(".reel").evaluate((video) => {
-      const clip = video as HTMLVideoElement;
-      clip.pause();
-      clip.currentTime = 0;
-      clip.dispatchEvent(new Event("seeked"));
-    });
-    const lead: Locator = root.locator(".lead");
-    const visible: boolean = await lead.isVisible();
-    return {
-      mark: await root.locator(".mk.overview").count(),
-      visible,
-      text: visible ? await lead.innerText() : "",
-      blanks: await lead.evaluate((node) => [...node.querySelectorAll("p, h3, ul, li")].filter((each) => !each.textContent?.trim()).length),
-    };
-  };
-  const described = await plainCard("ada signs in and lands on her account");
-  expectThat(described.mark === 1 && described.visible, "a plain proof opens on the card, with its mark");
-  expectThat(described.text.includes("ada signs in and lands on her account"), "the plain card shows the title");
-  expectThat(described.text.includes("Ada gets a password wrong once"), "the plain card shows the description");
-  expectThat(described.text.includes("She lands on her profile"), "the plain card lists the checks to come");
-  const bare = await plainCard("the profile page is kept as HTML");
-  expectThat(bare.visible && bare.text.includes("The profile form shows"), "a proof with no description has a card with its checks");
-  expectThat(bare.blanks === 0, "a card with no description has no empty element");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(300);
+  const over: string[] = await current.locator(".screen").evaluate((screen) => {
+    const box = screen.getBoundingClientRect();
+    const spots = [0.05, 0.25, 0.5, 0.75, 0.95].flatMap((x) => [0.05, 0.25, 0.5, 0.75, 0.95].map((y) => document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)));
+    return [...new Set(spots.map((each) => each?.tagName ?? "nothing"))];
+  });
+  expectThat(over.length === 1 && over[0] === "VIDEO", `player: nothing lies over the recording (${over.join(", ")})`);
+  const line: string = await current.locator(".caption").innerText();
+  expectThat(line.includes("Step 2 of 4") && line.includes("✓ Harbor says the details do not match"), "caption: the step and its check, once, under the video");
+  await page.keyboard.press("?");
+  expectThat((await page.locator("dialog").innerText()).includes("Previous or next check"), "keys: ? lists them");
+  await page.keyboard.press("Escape");
 
-  // The right-hand diagrams open on Pages, and clicking a check there lands exactly on it.
-  await page.locator("#exitfocus").click().catch(() => undefined);
-  const diagrams: Locator = section.locator(".diagrams");
-  expectThat((await diagrams.locator(".dtabs button").first().innerText()) === "Pages", "diagrams: Pages is the first tab");
-  expectThat((await diagrams.locator(".dtabs button").first().getAttribute("aria-pressed")) === "true", "diagrams: Pages is the default view");
-  const line: Locator = diagrams.locator(".view g.seek g.seek").first();
-  expectThat((await line.count()) > 0, "diagrams: each check on a page card is its own click target");
-  const wanted: number = Number(await line.getAttribute("data-at"));
-  await line.dispatchEvent("click");
-  const landed: number = await section.locator(".reel").evaluate((video) => (video as HTMLVideoElement).currentTime);
-  expectThat(Math.abs(landed - wanted - 0.001) < 0.02, "diagrams: clicking a check lands on its moment, not before it");
-  expectThat((await section.locator(".caption").innerText()).includes(((await line.locator("title").textContent()) ?? "?").slice(0, 20)), "diagrams: the caption shows that check");
+  // The list of every proof is a click away from any of them.
+  await page.keyboard.press("l");
+  const list: string = await page.locator("dialog").innerText();
+  expectThat(list.includes("Harbor has no payments yet.") && list.includes("grace sees the name ada saved") && list.indexOf("half-typed") < list.indexOf("Proved"), "list: every proof with its result, the unusual ones first");
+  await page.locator("dialog").getByRole("button", { name: /the profile page is kept as HTML/ }).click();
+  expectThat((await current.locator("h2").innerText()).startsWith("the profile page is kept as HTML"), "list: it goes to the proof");
+
+  // The page as HTML shows only while stopped on its moment.
+  await page.waitForTimeout(400);
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(100);
+  expectThat(await saved(current), "stopped on a mark with a capture: the page shows");
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press("Shift+ArrowRight");
+  expectThat(!(await saved(current)), "stopped three frames after the mark: the video shows");
+  await page.keyboard.press("ArrowLeft");
+  expectThat(await saved(current), "back on the mark: the page shows again");
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(300);
+  expectThat(!(await saved(current)), "while the video plays: the video shows");
+  await page.keyboard.press("Space");
+  for (let i = 0; i < 12 && !(await current.locator(".lead").isVisible()); i += 1) await page.keyboard.press("ArrowLeft");
+  expectThat((await current.locator(".lead").isVisible()) && (await current.locator(".mk.overview.picked").count()) === 1, "← from the first mark lands on the card");
+  await page.keyboard.press("ArrowRight");
+  expectThat(!(await current.locator(".lead").isVisible()), "→ from the card goes on to the first check");
+
+  // A claim with variations is one proof.
+  await page.keyboard.press("ArrowUp");
+  expectThat((await current.locator("h2").innerText()) === "a member changes their display name", "variations: they are one proof, under their claim");
+  const tabs: string[] = (await current.getByRole("tab").allInnerTexts()).map((each) => each.trim());
+  expectThat(JSON.stringify(tabs) === JSON.stringify(["✓ Short", "✓ Padded", "✓ Names Over 24 Characters Are Refused", "⇄ Compare all"]), `variations: each has its title and its result (${tabs.join(" | ")})`);
+  await current.getByRole("tab", { name: "Padded" }).click();
+  const padded: string = await current.locator(".variation:not([hidden]) .lead").innerText();
+  expectThat(padded.includes("A crew member renames themselves on the profile page") && padded.includes("Ada types her full name with extra spaces") && padded.includes("The header shows Ada Lovelace"), "variations: the card says what the claim is, what this one does, and what held");
+  expectThat((await current.locator(".variation:not([hidden]) .where").innerText()).includes('typed "  Ada Lovelace  "') || (await current.locator(".variation:not([hidden]) .where").textContent())!.includes('typed "'), "variations: a value with spaces is quoted");
+  await current.getByRole("tab", { name: "Compare all" }).click();
+  await page.waitForTimeout(300);
+  const heads: number[] = await current.locator(".compare .steps:not(.same *) .st").evaluateAll((all) => all.map((each) => Math.round(each.getBoundingClientRect().top)));
+  expectThat(heads.length >= 3 && new Set(heads.slice(0, 3)).size === 1, "compare: the same step stands at the same height in each");
+  expectThat((await current.locator(".compare > .steps img").evaluateAll((all) => all.filter((image) => (image as HTMLImageElement).naturalWidth > 0).length)) >= 3, "compare: each step has its picture");
+  await current.locator(".compare > .steps .said").nth(2).click();
+  expectThat((await current.getByRole("tab", { selected: true }).innerText()).includes("Padded") && !(await current.locator(".variation:not([hidden]) .lead").isVisible()), "compare: a check in it goes to that moment");
 
   // Moving between proofs does not wrap: the ends stay put and say so.
   const toast: Locator = page.locator("#toast");
-  const what: Locator = page.locator("#focuswhat");
-  await page.locator("#focustoggle").click().catch(() => undefined);
-  if (!(await page.locator("body.focus").count())) await page.locator("#focustoggle").click();
-  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowUp");
-  const firstTitle: string = await what.innerText();
-  expectThat(firstTitle.includes("(1 of "), "navigation: ↑ repeatedly reaches the first proof");
+  const place: Locator = page.locator("#topbar .place");
+  for (let i = 0; i < 9; i += 1) await page.keyboard.press("ArrowUp");
+  expectThat((await place.innerText()).startsWith("1 of ") && (await toast.innerText()).includes("first"), "navigation: ↑ on the first proof stays, and says so");
+  for (let i = 0; i < 9; i += 1) await page.keyboard.press("ArrowDown");
+  expectThat(/^(\d+) of \1$/.test(await place.innerText()) && (await toast.innerText()).includes("last"), "navigation: ↓ on the last proof stays, and says so");
+  expectThat((await current.locator(".came").innerText()) === "– Skipped. Harbor has no payments yet.", "result: a skipped proof gives its reason");
   await page.keyboard.press("ArrowUp");
-  expectThat((await what.innerText()) === firstTitle, "navigation: ↑ on the first proof does not wrap to the last");
-  expectThat(await toast.isVisible() && (await toast.innerText()).includes("first"), "navigation: a toast says it is the first proof");
-  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowDown");
-  const lastTitle: string = await what.innerText();
-  expectThat(/\((\d+) of \1\)/.test(lastTitle), "navigation: ↓ repeatedly reaches the last proof");
-  await page.keyboard.press("ArrowDown");
-  expectThat((await what.innerText()) === lastTitle, "navigation: ↓ on the last proof does not wrap to the first");
-  expectThat(await toast.isVisible() && (await toast.innerText()).includes("last"), "navigation: a toast says it is the last proof");
+  const known: string = await current.locator(".came").innerText();
+  expectThat(known.startsWith("– Known failure") && known.includes('Expected the field “Display name” to hold "Ada Lov". Saw "Ada".'), "result: a known failure says what was expected and seen");
+  expectThat((await current.locator(".lead").innerText()).includes("Drafts kept between two devices"), "result: the card lists what the proof does not cover");
+  const failure: string = await current.locator(".came .jump").innerText();
+  await current.locator(".came .jump").click();
+  expectThat(failure === `at ${(await current.locator(".time").innerText()).split(" / ")[0]}` && (await current.locator(".caption").innerText()).includes("✕"), "result: its moment is a click away, and is the time the player shows");
 
-  // A check's caption never covers the recording: it sits in its own strip, apart from the video, in the player and in the exported video.
-  const long: Locator = page.locator("#flows section", { hasText: "grace sees the name ada saved" }).first();
-  const apart = (a: { top: number; bottom: number; left: number; right: number }, b: { top: number; bottom: number; left: number; right: number }): boolean =>
-    a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5;
-  await page.locator("#exitfocus").click().catch(() => undefined);
-  const playerSection: Locator = (await long.count()) ? long : section;
-  await playerSection.scrollIntoViewIfNeeded();
-  await playerSection.locator(".mk").last().click();
-  const both = await playerSection.evaluate((root) => {
-    const caption = root.querySelector(".overlay") as HTMLElement | null;
-    return { video: root.querySelector(".screen .reel")?.getBoundingClientRect().toJSON(), caption: caption?.getBoundingClientRect().toJSON(), shown: !caption?.hidden };
+  // The diagrams: clicking a check lands exactly on it.
+  await page.keyboard.press("l");
+  await page.locator("dialog").getByRole("button", { name: /grace sees the name/ }).click();
+  const diagrams: Locator = current.locator(".diagrams");
+  expectThat((await diagrams.locator(".dtabs button").allInnerTexts()).join() === "Pages,Sequence" && (await diagrams.locator(".dtabs button").first().getAttribute("aria-pressed")) === "true", "diagrams: Pages is the first tab, and the default");
+  const spot: Locator = diagrams.locator(".view g.seek", { hasText: "✓ " }).last();
+  const wanted: number = Number(await spot.getAttribute("data-at"));
+  await spot.dispatchEvent("click");
+  expectThat(Math.abs((await deck<number>(current, "deck.film(deck.time)")) - wanted) < 0.02, "diagrams: clicking a check lands on its moment");
+  expectThat((await current.locator(".caption").innerText()).includes(((await spot.locator("title").textContent()) ?? "?").slice(0, 20)), "diagrams: the caption shows that check");
+  await diagrams.getByRole("button", { name: "Sequence" }).click();
+  const headless: string[] = await diagrams.locator(".view svg").evaluate((svg) => [...svg.querySelectorAll("[marker-end]")].filter((line) => !svg.querySelector(line.getAttribute("marker-end")!.slice(4, -1))).map((line) => line.outerHTML.slice(0, 80)));
+  expectThat(headless.length === 0 && (await page.locator("marker").evaluateAll((all) => new Set(all.map((each) => each.id)).size === all.length)), "diagrams: every arrow has its own head");
+
+  // Full screen keeps the captions, the timeline and the keys, and the next proof stays in it.
+  await page.keyboard.press("p");
+  await page.waitForTimeout(300);
+  await page.keyboard.press("ArrowRight");
+  const kept: boolean[] = await Promise.all([".caption", ".track", ".controls", ".screen"].map((each) => current.locator(each).isVisible()));
+  expectThat(kept.every(Boolean) && !(await page.locator("#topbar").isVisible()) && (await current.locator(".screen").evaluate((screen) => screen.clientHeight)) > 600, "full screen: the recording is large, and the caption, timeline and controls stay");
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(500);
+  expectThat((await current.locator("h2").textContent()) === "ada renames herself on her phone" && (await page.evaluate(() => document.body.classList.contains("present"))), "full screen: the next proof stays in it");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(400);
+  const tall = await current.locator(".screen").evaluate((screen) => {
+    const video = [...screen.querySelectorAll("video")].find((each) => !each.hidden)!;
+    return { fits: getComputedStyle(video).objectFit, box: video.getBoundingClientRect().height, window: innerHeight, shape: video.videoHeight / video.videoWidth };
   });
-  expectThat(Boolean(both.shown && both.caption && both.video && apart(both.caption, both.video)), "player: the check caption does not overlap the video");
+  expectThat(tall.shape > 1.5 && tall.fits === "contain" && tall.box < tall.window, "full screen: a phone's recording is whole");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  expectThat(!(await page.evaluate(() => document.body.classList.contains("present"))), "full screen: Esc ends it");
+  await page.close();
 
   const runFolder = `${out}${run}`;
-  const proven = JSON.parse(readFileSync(`${runFolder}/run.json`, "utf8")) as ProofRun;
+  const proven: ProofRun = first;
+  const apart = (a: { top: number; bottom: number; left: number; right: number }, b: { top: number; bottom: number; left: number; right: number }): boolean =>
+    a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5;
 
   // The video starts on a loaded page, and every mark still lands on what was on screen then.
   const viewer: Page = await browser.newPage();
@@ -275,7 +261,7 @@ try {
     await exported.evaluate(() => window.ready);
     let overlapped = 0, inside = 0, frames = 0;
     for (const event of flow.events.filter((each) => each.kind === "check" || each.kind === "fail")) {
-      await exported.evaluate((at) => window.show(at), event.at + 0.01);
+      await exported.evaluate(([film, seen]) => window.show(film!, seen!), [event.at, clockOf(flow).moments[flow.events.indexOf(event)]!]);
       const boxes = await exported.evaluate(() => {
         return {
           video: document.querySelector(".reel")!.getBoundingClientRect().toJSON(),

@@ -81,8 +81,10 @@ under [Setup](#setup). Inside this repo, import from `../../src/proof` instead.
 - **Server lane (optional).** With a trail set up, the app's requests carry a W3C `traceparent`, so
   server work lands under the step that caused it.
 - **Diagrams for free.** A sequence diagram and a page map of every flow, drawn from the run.
-- **Variations.** One claim, several versions (another payment method, a refusal), compared in the player.
+- **Variations.** One claim, several versions (another payment method, a refusal), side by side in the player, step by step.
 - **Page captures.** The page as HTML at chosen moments, the failing check by default.
+- **Made to be watched.** Real speed, with time to read each check. Clicks are marked. A link opens a proof at a
+  moment, on a phone too, and full screen is for presenting.
 - **Update in place.** Record one proof again, or add one, without recording the rest.
 - **Video export.** Each proof as one video with its story drawn on.
 - **Agent friendly.** `docs/agent-instructions.md` teaches a coding agent when and how to prove a flow.
@@ -255,15 +257,17 @@ result, so nobody reads more into it.
 Each flow gets two diagrams, drawn from what the run recorded, with nothing to write in the test:
 
 - **Sequence.** One band per step, a lifeline per actor, then `app` and `test`. Arrows are the
-  pages the step's actor opened and the server lane's rows under that step (reads fold into one
-  arrow, writes are bold, failures marked); rows from `proof.track` / `proof.note` sit on the
-  dashed `test` lifeline; checks are ticks (or a cross) on the actor's lifeline.
+  pages the step's actor opened and the server lane's rows under that step. Reads fold into one
+  arrow, except one that was refused or failed: that has its own, in red. Writes are bold. Rows from
+  `proof.track` / `proof.note` sit on the dashed `test` lifeline; checks are ticks (or a cross) on
+  the actor's lifeline.
 - **Pages.** A lane per actor with each page it landed on, in order, ids folded (`/orders/:id`).
   Edges carry the step that moved it; a redirect is dashed and names the addresses it went
-  through. The shown actor's pages carry the step screenshot, and each page lists its checks.
+  through. Each page has its picture, or says that there is none, and lists its checks: the ones that
+  did not hold first, and how many more held.
 
-The player shows them under the video (click any part to seek to it), and `summary.md` has them
-as Mermaid blocks, which GitHub draws in PRs and comments. To get them, the narrator records each
+The player shows them under the video (click any part, or reach it with Tab and press Enter, to go to its
+moment), and `summary.md` has them as Mermaid blocks, which GitHub draws in PRs and comments. To get them, the narrator records each
 actor's main-frame navigations (with redirect chains) and which actor acted in each step: the one
 the test names with `proof.step("…", { actor: "admin" })`, else the first to navigate or send a
 non-GET request, else the first to send anything, else the previous step's.
@@ -289,26 +293,58 @@ feeds the lane, and remove them once it does.
 
 ## Watching a proof
 
-A run with a failure opens on the proof that failed, at the moment it failed. Every other proof opens
-on an overview card: its title, its description, what held and what is not covered. Give a
-test a description with `test("…", { annotation: { type: "description", description: "…" } }, …)`;
-a variation takes it from its `variations()` entry.
+The player opens on one proof: the one that failed, when there is one. Its first screen says what came of
+it and why, the claim, the app's version, where and when, and has one Play button over a picture of the
+app. **All proofs** (or L) lists every proof with its result, what is not proved first. **All on one
+page** (or F) shows them under each other and keeps your place. The browser's tab says the result too.
 
-Each flow's video has its own timeline. The overview card is the first mark (blue, wide), and every check is a mark on it (green when it held, red
-for the one that failed), and steps and hints can be marked too. Each check on a page card in the Pages view (the default; Sequence is the other tab) seeks to its own moment. Hover a mark to see the check,
-its time and frame, and the screenshot taken when it passed; click it to stop on that frame.
-With the player focused, ← and → jump between marks, Shift+← and Shift+→ step one frame, and
-Space plays or pauses. The current check is captioned in a strip under the video, never over it (switch it off with "Check
-caption"), and "Slow down at checks" (on by default) plays at a quarter of the speed around each check. The
-player opens in the focused view (one proof at a time; "Show all" or F leaves it) and remembers
-these switches in that browser.
+Give a test a description with `test("…", { annotation: { type: "description", description: "…" } }, …)`;
+a variation takes it from its `variations()` entry. It shows on that first card, with what held and what
+is not covered.
+
+**You set the pace.** 1× is the recording's real speed. It stands still on each check long enough to
+read it, and the time you see counts that, so a moment has the same time in the player, in a link, in
+`summary.md` and in the exported video. Turn holding off in the settings and playing skips the holds; the
+times stay as they are.
+
+**Nothing covers the recording.** The step and the check of the moment are said once, under it. What was
+clicked is marked in the recording itself, with a pointer, a ring, and a frame around a field that is
+typed in. What is typed is never written out, and the pictures and saved pages that are the evidence don't have the
+marks. This needs Playwright 1.64 or newer; on an older one the run says once that it is off. Each click
+waits 0.4 s to be seen. Turn it off with `test.use({ showClicks: false })`, for example for a flow that compares its own
+screenshots.
+
+Keys, wherever the focus is (`?` lists them):
+
+| Key | What it does |
+| --- | --- |
+| Space | Play or pause |
+| ← → | Previous or next check |
+| Shift + ← → | One frame back or forward |
+| ↑ ↓ | Previous or next proof |
+| [ ] | Previous or next variation |
+| F | One proof at a time, or all on one page |
+| P | Full screen, for presenting: the caption, the timeline and the keys stay |
+| L | The list of all proofs |
+| C | Copy a link to this moment |
+
+**Point at a moment.** On a web address, C (or ⧉ beside a check or step) copies a link that opens the proof
+stopped right there. In a file from your disk it copies words instead: "Grace's profile, check 3, at 0:42".
+
+**Settings** (⚙) has the rest: which marks are on the timeline, one frame back or forward, the caption, and the
+saved page. They are remembered in that browser.
+
+**Run this yourself**, under the video, gives the command that records this one proof again, and the version
+it was recorded on.
+
+It works on a phone, by keyboard and with a screen reader, in light or dark as your system is set. A 62 MB
+player opens in under a second. Where a page may not run scripts (a preview in a chat, some CI hosts), the
+file still shows the results, the steps, the checks and a picture, and says to download it.
 
 Say how much a check matters with `proof.check("…", expect(…), { severity: "critical" })`
 (`"critical"`, `"major"` or `"minor"`; no severity counts as `"major"`). When a proof has any, its
-timeline gets Critical / Major / Minor switches: only the selected severities keep their marks,
-timeline rows and corner label, and "Slow down at selected severities" slows playback only
-around those. Critical marks are taller and minor ones shorter. A failed check always stays
-visible and slows playback, whatever its severity.
+settings can leave out Critical, Major or Minor: those lose their marks and rows, and playing doesn't stop
+at them. A failed check always stays.
 
 ## Updating chosen proofs in a player
 
@@ -407,7 +443,8 @@ For a place that takes a video but not a page (Slack, a ticket, a slide), export
 `.webm` with its story drawn on: the recording, the latest check (or failure) captioned over it,
 a side panel with the steps (done ✓, current, failed ✕), the failure's message and what the
 server did in the current step, and a timeline with every mark and the playhead along the
-bottom. It slows to a quarter speed around each check, as the player does.
+bottom. It opens on a card with the claim. After that it runs by the player's clock: real speed, standing
+still on each check long enough to read it.
 
 ```sh
 PROOF_VIDEO=1 npm run prove -- member-updates-their-name   # export as part of the run
@@ -416,7 +453,7 @@ npm run export -- out/20260103-0905-staging --failed --size 1280x720 --no-panel
 ```
 
 Options: `--flow <text>` (only flows whose name or title contains it), `--failed`, `--no-panel`
-(captions and timeline only), `--no-slow`, `--size WxH` (default 1920x1080; the layout scales with
+(captions and timeline only), `--no-hold` (don't stand still at checks), `--size WxH` (default 1920x1080; the layout scales with
 the height) and `--fps` (default 25). From code: `exportRun(browser, folder, run, options)` or
 `exportFlow(browser, flow, recording, options)` from `proof-recipe/export`, or
 `new ProofReporter({ video: true })`.
@@ -456,10 +493,10 @@ is photographed where it sits and placed as an image with a dashed outline: a We
 video, an `<embed>` or `<object>`, or a frame that can't be read, if it is in the window. A capture takes about 0.1 s on
 a small page; the proof's hold covers it.
 
-In the player, a mark with a capture says so in its tooltip, and its row in the timeline has an
+In the player, a mark with a capture says so in its tooltip, and its check has an
 HTML tag. Stop on that moment (click the mark, or ← and →) and the capture replaces the video
-frame (only while stopped on the mark: not while the video plays, nor a few frames after it), scaled to fit, with the check caption still under it; "Video" shows the frame again, "Open"
-opens the capture in its own tab, and "Page as HTML when stopped" turns it off. Hover and focus
+frame (only while stopped on the mark: not while the video plays, nor a few frames after it), scaled to fit. "Show the video" shows the frame again, "Open"
+opens the capture in its own tab, and a setting turns it off. Hover and focus
 states, animations mid-way and closed shadow roots are not kept: the element that had focus gets
 a blue outline instead, and animations show their resting state.
 
@@ -496,11 +533,9 @@ variations("a member pays for the Pro plan", {
   `title`, `description`, `groupDescription`, `params` (the entry's other simple fields as text) and `forksAt`, the first
   step (from 0) whose text differs between the variations. Word shared steps the same in every
   variation so the fork lands where it really is.
-- The player shows the claim once, with a tab per variation and a **Compare all** view: one
-  column per variation with its title, its steps lined up, the shared ones greyed, the
-  fork marked, and the last screenshot.
-  Opening a variation starts on a card, not the video: the claim and its description, the variation's title and description, and the
-  checks about to play. Play, or jump to a mark, to see the recording.
+- The player shows the claim as one proof, with a tab per variation and its result, and **Compare all**: one
+  column per variation, the same step at the same height in each, with its picture and its checks. The
+  steps they share are folded into one line. Click a step or a check there to see it.
   `summary.md` puts the variations under their claim: `2 of 3 variations proved, forking at step 3`,
   and each line names the title and the description.
 - An unhappy variation proves what the person sees ("A clear decline shows"), so it is still
@@ -552,7 +587,9 @@ works on any static host, in a PR or CI artifact, as an email attachment or open
 | `src/parts.ts`, `src/gather.ts` | A proof's files while it is recorded, and into the run folder |
 | `src/version.ts` | Which version of the app was proved |
 | `src/reporter.ts` | Keeps the run folder, reads the lane, writes `index.html`, `summary.md`, `run.json` |
-| `src/player.ts` | The self-contained HTML player |
+| `src/player.ts`, `src/page/` | The self-contained HTML player: the file, and the page inside it |
+| `src/clock.ts`, `src/again.ts` | The time a viewer sees, with its holds, and the command that records a proof again |
+| `src/clicks.ts` | Marks what is clicked, in the recording only |
 | `src/export.ts`, `src/webm.ts` | The video export: export layout, frame stepping, WebCodecs, WebM muxer |
 | `src/capture.ts`, `src/loaded.ts`, `src/crop.ts` | The page as one HTML file, from what the browser already loaded, with photos for what HTML can't hold |
 | `src/masking.ts`, `src/hidden.ts`, `src/address.ts` | Hide what is masked on the page and in every text, and what an address carries |

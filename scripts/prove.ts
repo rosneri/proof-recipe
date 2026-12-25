@@ -128,6 +128,12 @@ async function main(): Promise<number> {
         // An address of your own says where it ran better than the word that goes with the default one.
         PROOF_AGAINST: values["base-url"] !== undefined && values.against === "local" ? new URL(values["base-url"]).host : against,
         PROOF_BASE_URL: baseUrl,
+        PROOF_COMMAND: [
+          "npm run prove --",
+          ...(values.project === undefined ? [] : ["--project", values.project]),
+          ...(against === "local" ? [] : ["--against", against]),
+          ...(values["base-url"] === undefined ? [] : ["--base-url", values["base-url"]]),
+        ].join("\n"),
         ...(into !== undefined && { PROOF_INTO: into }),
         ...(values.harmless && { PROOF_HARMLESS: values.harmless.join("\n") }),
         ...(values.commit !== undefined && { PROOF_COMMIT: values.commit }),

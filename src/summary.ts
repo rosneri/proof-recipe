@@ -1,3 +1,4 @@
+import { failedAt } from "./clock.js";
 import { mermaidOf } from "./diagram.js";
 import { counted, headlinesOf, saidOf, verdicts, withoutRetries } from "./result.js";
 import { shownOf, titleOf, type Shown } from "./scenarios.js";
@@ -15,7 +16,7 @@ function apartOf(flow: ProvenFlow): string {
 
 function lineOf(flow: ProvenFlow, title: string = flow.title): string {
   const { sign, label } = saidOf(flow);
-  const where: string = flow.failedAt === undefined || !verdicts[flow.verdict]?.fails ? "" : ` at ${flow.failedAt.toFixed(1)} s`;
+  const where: string = flow.failedAt === undefined || !verdicts[flow.verdict]?.fails ? "" : ` at ${failedAt(flow)}`;
   const start = `${sign} **${title}** (${flow.project}): ${label.charAt(0).toLowerCase()}${label.slice(1)}${where}.`;
   const again: string = flow.verdict === "proved" && flow.error ? ` ${flow.error}` : "";
   return `- ${start}${flow.verdict === "proved" ? again : ` ${flow.error ?? "No reason given."}`}${apartOf(flow)}`;

@@ -10,7 +10,7 @@ import { flowName, provenFlow, runFolderName } from "../src/folder";
 import { waitBeforeNext } from "../src/hold";
 import { placed, traceMark } from "../src/place";
 import { descriptionOf, forkOf, paramsOf, shownOf, titleFieldOf, titleOf, withForks } from "../src/scenarios";
-import { playerOf } from "../src/player";
+import { playerOf, readPlayer } from "../src/player";
 import { summaryOf } from "../src/summary";
 import type { ProofRecord, ProofRun, ProvenFlow } from "../src/types";
 
@@ -84,34 +84,26 @@ describe("the player and summary", () => {
     expect(html).not.toContain("</script><b>");
   });
   it("carries its videos inside, so the file alone plays them", () => {
-    expect(playerOf(run, { media: [{ file: "a.webm", base64: "GkXfow==" }] })).toContain('"base64":"GkXfow=="');
+    const html = playerOf(run, { media: [{ file: "a.webm", base64: "GkXfow==" }] });
+    expect(html).toContain("GkXfow==");
+    expect(readPlayer(html).media).toEqual([{ file: "a.webm", base64: "GkXfow==" }]);
   });
   it("leads with how many flows were proved", () => {
     expect(playerOf(run)).toContain("<h1>1 proved, 1 failed</h1>");
-    expect(summaryOf(run)).toContain("✕ **a step breaks** (selftest): failed at 1.2 s. The count is two: expected 2");
+    expect(playerOf(run)).toContain("<title>✕ 1 of 2 failed · local</title>");
+    expect(summaryOf(run)).toContain("✕ **a step breaks** (selftest): failed at 0:01. The count is two: expected 2");
   });
   it("carries its HTML captures inside, without closing its script early", () => {
     const html = playerOf(run, { pages: [{ file: "snaps/a-001.html", html: "<p>x</p></script><b>" }] });
     expect(html).not.toContain("</script><b>");
-    expect(html).toContain('"file":"snaps/a-001.html"');
+    expect(readPlayer(html).pages).toEqual([{ file: "snaps/a-001.html", html: "<p>x</p></script><b>" }]);
   });
-  it("shows a capture over the video when stopped on its moment", () => {
-    const html = playerOf(run);
-    expect(html).toContain('page.setAttribute("sandbox", "allow-same-origin")');
-    expect(html).toContain("said.html");
-  });
-  it("titles a variation by its title, else its key in Title Case, and explains it with its description", () => {
-    const html = playerOf(run);
-    expect(html).toContain("scenario.title || titleCase(scenario.name)");
-    expect(html).toContain("scenario.groupDescription");
-    expect(html).toContain("What held");
-    expect(html).toContain('lead.className = "lead"');
-  });
-  it("draws its own timeline with marks, instead of the browser's video controls", () => {
-    const html = playerOf(run);
-    expect(html).not.toContain("video.controls = true;");
-    expect(html).toContain('className = "mk "');
-    expect(html).toContain('"ArrowLeft"');
+  it("is read without scripts: the result, the steps, the checks, a picture, and what to do", () => {
+    const pictured: ProvenFlow = { ...failed, events: failed.events.map((event) => ({ ...event, shot: "shots/a.png" })) };
+    const html = playerOf({ ...run, flows: [proved, pictured] }, { pictures: [{ file: "shots/a.png", data: "data:image/png;base64,AAAA" }] });
+    const plain = html.slice(html.indexOf("<body"), html.indexOf("<script"));
+    for (const said of ["1 proved, 1 failed", "a visitor opens the home page", "Open the home page", "The heading shows", "expected 2", "ownload"]) expect(plain).toContain(said);
+    expect(plain).toContain('src="data:image/png;base64,AAAA"');
   });
 });
 
