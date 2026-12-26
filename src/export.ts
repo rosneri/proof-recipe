@@ -669,7 +669,7 @@ async function staged(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMa
   const films: ReadonlyMap<string, Uint8Array> = recordings instanceof Uint8Array ? new Map([[flow.video ?? "", recordings]]) : recordings;
   const width: number = options.width ?? 1920;
   const height: number = options.height ?? 1080;
-  const html: string = exportPageOf(flow, { panel: options.panel, ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }) });
+  const html: string = exportPageOf(flow, { ...(options.panel !== undefined && { panel: options.panel }), ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }) });
   // The layout is drawn for a 1080-pixel-high screen and scaled to the asked size, so text keeps its proportion.
   const scale: number = height / layoutHeight;
   const context = await browser.newContext({ viewport: { width: Math.round(width / scale), height: layoutHeight }, deviceScaleFactor: scale });
