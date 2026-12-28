@@ -30,15 +30,14 @@ pre{margin:0;padding:10px 12px;border-radius:8px;background:var(--panel);font:13
 .icon{min-width:36px;padding:0 8px}
 header{padding:18px max(2vw,14px) 6px}
 header .mute{margin-top:4px}
-p.subject{margin:4px 0 0}.where{overflow-wrap:anywhere}.subject b{color:var(--ink)}.subject a{color:inherit}body:not(.focus) .where .subject{display:none}
+p.subject{margin:4px 0 0}.where{overflow-wrap:anywhere}.subject b{color:var(--ink)}.subject a{color:inherit}
 .filenote{padding:0 max(2vw,14px)}.filenote p{padding-top:8px}
 .unsafe{font-weight:600}
 footer{padding:12px max(2vw,14px) 28px}
 .carries{font-size:13px;color:var(--mute)}.carries ul{margin:6px 0 0;padding-inline-start:20px;list-style:disc}.carries .bad{color:var(--bad)}.carries .warn{color:var(--ink)}
 #flows{padding:10px max(2vw,14px)}
-.shell{padding-bottom:36px}.shell:not(:has(.proof,.claim)){min-height:80vh}
+.shell{padding-bottom:12px}
 body.focus header{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}body.focus header>:not(h1),body.focus .shell:not(.current){display:none}
-body.focus .shell{padding-bottom:12px}
 
 .top,.claim-top{display:flex;flex-direction:column;gap:3px;margin-bottom:10px}
 .came{font-weight:600}.came .reason,.came span{font-weight:400;color:var(--ink)}
@@ -176,7 +175,6 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:0}dt{font:600
 .proofs .sub{padding-block:5px;font-size:14px}
 .proofs .why{grid-column:2/4;color:var(--mute);font-size:13px}
 .proofs [aria-current]{background:var(--row)}
-#verdicts{max-width:900px;margin-top:6px}
 
 body.present #topbar,body.present .side,body.present .top,body.present .claim-top,body.present .tabs,body.present .more:not(:has(.presented)),body.present .filenote,body.present footer,body.present .also{display:none}
 body.present{overflow:hidden}body.present #flows{padding:0}body.present .play-area{display:block}
@@ -191,7 +189,7 @@ body.present .tip{top:auto;bottom:calc(100% + 4px)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;max-width:90vw;padding:8px 14px;border-radius:8px;background:var(--now);color:var(--on-now);font-size:14px;pointer-events:none}
 
 @media(max-width:720px){
-#topbar{gap:6px}#topbar .long,#topbar .spread,#topbar [title="All keys (?)"]{display:none}
+#topbar{gap:6px}#topbar .long,#topbar [title="All keys (?)"]{display:none}
 #topbar button{min-height:44px}#topbar .all .brief{display:inline}#topbar .turn{width:44px;padding:0;font-size:22px}
 .play-area{grid-template-columns:minmax(0,1fr)}
 h1,h2{font-size:19px}

@@ -244,7 +244,7 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
 <p class="subject">${[...(subject.title === undefined ? [] : [`<b>${escaped(subject.title)}</b>`]), ...(link ? [`<a href="${escaped(link.href)}" target="_blank" rel="noopener noreferrer">${escaped(link.text)}</a>`] : [])].join(" · ")}</p>` : ""}
 <p class="mute">${escaped(whereText(run))} · <time datetime="${escaped(run.startedAt)}">${escaped(dayText(run.startedAt))}</time></p>${versions.length > 1 ? `
 <p>These proofs are of ${versions.length} versions of the app: ${escaped(versions.join(", "))}. Each says which.</p>` : ""}
-<div id="verdicts"></div></header>
+</header>
 <div class="filenote">${unsafe ? `
 <p class="bad unsafe">✕ Not safe to send: a secret of the run is in this file. What it is stands at the end of this page.</p>` : ""}${run.unfinished ? `
 <p class="bad">This run has not finished: ${run.unfinished.done} of ${run.unfinished.of} tests had ended when this was written.</p>` : ""}${kept === undefined ? "" : `

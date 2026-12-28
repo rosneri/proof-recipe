@@ -126,9 +126,10 @@ test.describe("a run that ends in every way", () => {
     await expect(current.locator(".lead .still")).toBeVisible();
     await current.locator(".came .jump").click();
     await expect(current.locator(".mk.picked")).toHaveClass(/fail/);
-    // Next, the one that was tried twice: its first try is one click away.
-    await page.locator("#spread").click();
-    const second = page.locator("#flows .proof", { has: page.locator("h2", { hasText: "proved on the 2nd try" }) });
+    // Then the one that was tried twice: its first try is one click away.
+    await page.locator("#topbar .all").click();
+    await page.locator("dialog").getByRole("button", { name: /proved on the 2nd try/ }).first().click();
+    const second = page.locator(".shell.current .proof", { has: page.locator("h2", { hasText: "proved on the 2nd try" }) });
     await expect(second.locator(".came").first()).toHaveText("✓ Proved on the 2nd try");
     await second.getByRole("button", { name: "Try 1: Failed" }).click();
     await expect(second.locator(".earlier .came")).toContainText("✕ Failed");

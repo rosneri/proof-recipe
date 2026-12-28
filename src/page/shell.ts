@@ -1,6 +1,6 @@
 /**
- * The page around the proofs: the bar, the list of all of them, moving between them, one at a time
- * or all on one page, full screen, keys and links. Plain JavaScript, run by the page.
+ * The page around the proofs, one at a time: the bar, the list of all of them, moving between them,
+ * full screen, keys and links. Plain JavaScript, run by the page.
  */
 export const shellSource: string = String.raw`
 /** Each proof's earlier tries, by their place in the run. They come right after it. */
@@ -43,8 +43,6 @@ const troubled = (item) => flowsOf(item).some((flow) => came(flow).fails);
 /** What is not proved comes first, and then what was recorded last. */
 const isNew = (item) => flowsOf(item).some((flow) => !told.get(flow).kept);
 let at = [(item) => troubled(item) && isNew(item), troubled, isNew].map((each) => items.findIndex(each)).find((index) => index >= 0) || 0;
-let focus = items.length > 0 && remembered("focus", true);
-const focused = () => focus;
 
 // ---- The bar ----
 const bar = document.getElementById("topbar");
@@ -58,15 +56,13 @@ goOn.append(text("span", "Next ", "long"), "›");
 goBack.setAttribute("aria-label", "Previous proof");
 goOn.setAttribute("aria-label", "Next proof");
 goOn.title = "Next proof (↓)";
-const spread = action("", "spread", () => setFocus(!focus));
-spread.id = "spread";
 const help = action("?", "icon", () => showKeys());
 help.title = "All keys (?)";
 help.setAttribute("aria-label", "All keys");
 listButton.append(text("span", "☰", "burger"), text("span", items.length === 1 ? "This proof" : "All proofs", "long"), text("b", about.headline, "long " + about.tone), text("b", about.short, "brief " + about.tone));
 listButton.setAttribute("aria-haspopup", "dialog");
 listButton.title = about.headline;
-bar.append(listButton, box("gap"), goBack, place, goOn, spread, help);
+bar.append(listButton, box("gap"), goBack, place, goOn, help);
 if (items.length < 2) [goBack, place, goOn].forEach((each) => { each.hidden = true; });
 bar.hidden = false;
 
@@ -122,9 +118,8 @@ const keysOf = () => [
   ["Space", "Play or pause"],
   ["← →", "Previous or next check"],
   ["Shift + ← →", "One frame back or forward"],
-  ...(focus ? [["↑ ↓", "Previous or next proof"]] : []),
+  ["↑ ↓", "Previous or next proof"],
   ["[ ]", "Previous or next variation"],
-  ["F", focus ? "All proofs on one page" : "One proof at a time"],
   ["P", "Full screen, to present it. Esc ends it"],
   ["L", "The list of all proofs"],
   ["C", linkable() ? "Copy a link to this moment" : "Copy where this moment is"],
@@ -136,7 +131,8 @@ function showKeys() {
   dialogOf("Keys", list);
 }
 
-// ---- One proof at a time, or all on one page ----
+// ---- One proof at a time ----
+/** A proof is built the first time it is shown, or printed. */
 function build(item) {
   if (item.view) return item.view;
   if (item.entries) { const view = claimView(item); item.view = view; }
@@ -144,100 +140,7 @@ function build(item) {
   item.shell.replaceChildren(item.view);
   return item.view;
 }
-/** Does this without the page moving, not even when it is shorter for a moment and the browser goes to its end. */
-function still(work) {
-  const was = window.scrollY;
-  const isPut = meant >= 0 && !strayed();
-  work();
-  if (focus || !tops || presenting()) return;
-  if (isPut) { putOn(meant); holdOn(); return; }
-  if (window.scrollY !== was) window.scrollTo({ top: was, behavior: "instant" });
-  stayPut();
-}
-const seen = new IntersectionObserver((all) => all.forEach((each) => { if (each.isIntersecting) { const item = each.target.item; seen.unobserve(each.target); still(() => { build(item); const entry = entryOf(item); if (entry && entry.player) entry.player.open(); }); } }), { rootMargin: "600px" });
-items.forEach((item) => {
-  item.shell = box("shell");
-  item.shell.item = item;
-  // Until it is built it is there by name, to be found on the page and to be heard.
-  item.shell.append(text("h2", item.name), text("p", came(flowsOf(item).find((flow) => came(flow).tone !== "good") || flowsOf(item)[0]).label, "mute"));
-  main.append(item.shell);
-});
-/** The proof someone is reading on the full page: the last one to begin above the middle of the window. */
-function readNow() {
-  let found = 0;
-  items.forEach((item, index) => { if (item.shell.getBoundingClientRect().top <= window.innerHeight / 2) found = index; });
-  return found;
-}
-// What is being read stays where it is, whatever is built or changes its height above it.
-/** Where each proof began when the page was last put right, and the part of a pixel that is still owed. */
-let tops = null, owed = 0;
-const topOf = (shell) => shell.getBoundingClientRect().top + window.scrollY;
-function holdOn() { tops = items.map((item) => topOf(item.shell)); owed = 0; }
-/** The proof the page was put on, until someone scrolls. The last ones can't come to the top, and are meant all the same. */
-let meant = -1, put = 0, tall = 0;
-function putOn(index) {
-  items[index].shell.scrollIntoView({ behavior: "instant" });
-  meant = index;
-  put = window.scrollY;
-  tall = document.documentElement.scrollHeight;
-}
-/** Whether someone scrolled away from where the page was put. One that got shorter moves by itself, to its end. */
-function strayed() {
-  const all = document.documentElement.scrollHeight;
-  return Math.abs(window.scrollY - put) >= 2 && !(all < tall && window.scrollY >= all - window.innerHeight - 2);
-}
-/** How far into its proof someone has read, for when the window gets another width and everything another height. */
-let reading = null, turning = 0;
-function noteReading() {
-  if (focus || !items[at]) return;
-  const place = items[at].shell.getBoundingClientRect();
-  reading = { at, above: -place.top, part: -place.top / (place.height || 1), width: window.innerWidth };
-}
-function readOn() {
-  at = reading.at;
-  if (meant >= 0) { putOn(meant); return; }
-  const { shell } = items[at];
-  window.scrollTo({ top: topOf(shell) + (reading.part > 0 ? reading.part * shell.offsetHeight : reading.above), behavior: "instant" });
-}
-window.addEventListener("resize", () => {
-  if (focus || presenting() || !reading || window.innerWidth === reading.width) return;
-  clearTimeout(turning);
-  readOn();
-  turning = setTimeout(() => { readOn(); turning = 0; holdOn(); moved(); noteReading(); }, 500);
-});
-function stayPut() {
-  if (focus || !tops || presenting()) return;
-  if (turning) { readOn(); return; }
-  if (meant >= 0 && !strayed()) { putOn(meant); holdOn(); return; }
-  meant = -1;
-  // Someone may have scrolled just now, before the page heard of it: what counts is where they are.
-  const was = window.scrollY;
-  let read = 0;
-  tops.forEach((top, index) => { if (top - was <= window.innerHeight / 2) read = index; });
-  const moved = topOf(items[read].shell) - tops[read] + owed;
-  if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: "instant" });
-  // A browser scrolls by whole pixels, so what is left over counts the next time.
-  const left = moved - (window.scrollY - was);
-  holdOn();
-  if (Math.abs(left) < 1) owed = left;
-}
-const heights = new ResizeObserver(stayPut);
-items.forEach((item) => heights.observe(item.shell));
-window.addEventListener("scroll", () => {
-  if (focus || presenting() || !settledIn || turning || (reading && window.innerWidth !== reading.width)) return;
-  if (meant >= 0) {
-    if (Math.abs(window.scrollY - put) < 2) return;
-    if (!strayed()) { putOn(meant); return; }
-    meant = -1;
-  }
-  stayPut();
-  const now = readNow();
-  if (now !== at) {
-    at = now;
-    moved();
-  }
-  noteReading();
-}, { passive: true });
+items.forEach((item) => { item.shell = box("shell"); main.append(item.shell); });
 function moved() {
   if (presenting()) spotlight();
   const item = items[at];
@@ -263,37 +166,18 @@ function showItem(to, entry) {
   at = to;
   const item = items[at];
   items.forEach((each) => each.shell.classList.toggle("current", each === item));
-  still(() => {
-    build(item);
-    if (entry && item.entries) item.pick(entry);
-    const { player } = entryOf(item) || {};
-    if (player) player.open();
-  });
+  build(item);
+  if (entry && item.entries) item.pick(entry);
   const now = entryOf(item);
+  if (now && now.player) now.player.open();
   moved();
-  if (focus) window.scrollTo(0, 0);
-  else { putOn(at); holdOn(); noteReading(); }
+  window.scrollTo(0, 0);
   if (settledIn && !document.querySelector("dialog[open]")) { const title = item.view.querySelector("h2"); if (title && !presenting()) title.focus({ preventScroll: true }); }
   if (now && now.player) readyUp(now.player);
 }
 /** Reads the recording once the page has been drawn, so Play answers at once. */
 function readyUp(player) { setTimeout(() => { const entry = entryOf(items[at]); if (entry && entry.player === player) player.load(); }, 250); }
-function setFocus(on) {
-  focus = on && items.length > 0;
-  document.body.classList.toggle("focus", focus);
-  spread.textContent = focus ? "All on one page" : "One at a time";
-  spread.title = (focus ? "All proofs on one page" : "One proof at a time") + " (F)";
-  if (settledIn) remember("focus", focus);
-  if (!focus) items.forEach((item) => { if (!item.view) seen.observe(item.shell); });
-  showItem(at);
-  if (!focus) buildOn();
-}
-/** Builds the others one at a time, whenever the page has nothing else to do, those further down first. */
-function buildOn() {
-  const item = focus ? undefined : items.find((each, index) => index > at && !each.view) || items.findLast((each) => !each.view);
-  if (item) (window.requestIdleCallback || setTimeout)(() => { still(() => { build(item); const entry = entryOf(item); if (entry && entry.player) entry.player.open(); }); buildOn(); });
-}
-addEventListener("beforeprint", () => { (focus ? [items[at]] : items).forEach((item) => { if (!item) return; build(item); if (item.entries) item.all(); }); });
+addEventListener("beforeprint", () => { const item = items[at]; if (!item) return; build(item); if (item.entries) item.all(); });
 /** What comes after a proof has played: its claim's next variation, or the next proof. */
 function after(entry) {
   if (entry.group && entry.group.entries) {
@@ -307,7 +191,6 @@ function after(entry) {
 
 // ---- Full screen, for presenting: the recording with its caption, timeline, controls and keys ----
 const presenting = () => document.body.classList.contains("present");
-let wasFocused = true;
 /** The one that fills the screen: an earlier try that was asked for, or whatever the page is on. */
 let presented = null;
 function spotlight(player) {
@@ -319,9 +202,7 @@ function spotlight(player) {
 function present(entry) {
   if (presenting()) { endPresenting(); return; }
   const index = items.findIndex((item) => entriesOf(item).includes(entry.of || entry));
-  wasFocused = focus;
   if (index >= 0) at = index;
-  if (!focus) { focus = true; document.body.classList.add("focus"); showItem(at); }
   document.body.classList.add("present");
   spotlight(entry.player);
   // Where a browser has no full screen for a page (an iPhone), filling the window is as close as it gets.
@@ -332,7 +213,6 @@ function endPresenting() {
   if (presented) presented.player.classList.remove("presented");
   presented = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  if (!wasFocused) setFocus(false);
   players.forEach((player) => player.fit());
 }
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && presenting()) endPresenting(); });
@@ -431,9 +311,8 @@ document.addEventListener("keydown", (key) => {
       if (/^(BUTTON|SUMMARY|A)$/.test(target.tagName)) target.blur();
       if (player) player.playPause(); else toast("Pick a recording to play it");
     }),
-    ArrowUp: focus && !key.shiftKey && (() => showItem(at - 1)),
-    ArrowDown: focus && !key.shiftKey && (() => showItem(at + 1)),
-    f: () => { if (!presenting()) setFocus(!focus); },
+    ArrowUp: !key.shiftKey && (() => showItem(at - 1)),
+    ArrowDown: !key.shiftKey && (() => showItem(at + 1)),
     p: () => { if (player) present(player.entry); else toast("Pick a recording to show it in full screen"); },
     l: () => showList(),
     c: () => { if (player) copyMoment(player.entry); else toast("Pick a recording to copy a link to it"); },
@@ -454,13 +333,12 @@ function stepVariation(by) {
 }
 
 // ---- Begin ----
-document.getElementById("verdicts").append(items.length > 1 ? listOf(() => {}) : "");
 document.body.classList.add("ready");
 if (items.length) {
-  document.body.classList.toggle("focus", focus);
+  document.body.classList.add("focus");
   // Where the page was is found by its address, not by how far down it was.
   try { history.scrollRestoration = "manual"; } catch {}
-  setFocus(focus);
+  showItem(at);
   follow(location.hash);
 }
 settledIn = true;

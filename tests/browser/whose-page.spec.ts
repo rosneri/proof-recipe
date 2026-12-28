@@ -32,8 +32,9 @@ test.afterAll(() => site.close());
 
 async function open(page: Page, title: string): Promise<Locator> {
   await page.goto(pathToFileURL(join(proven.folder!, "index.html")).href);
-  await page.locator("#spread").click();
-  return page.locator("#flows .proof", { has: page.getByRole("heading", { name: title }) });
+  await page.locator("#topbar .all").click();
+  await page.locator("dialog").getByRole("button", { name: title }).first().click();
+  return page.locator(".shell.current .proof", { has: page.getByRole("heading", { name: title }) });
 }
 
 test("a check is about the page it looked at, both when it looked at two", () => {
@@ -69,7 +70,7 @@ test("the player and the exported video show that page, and say whose it is", as
   await expect(section.locator(".list")).toContainText("Before the first step");
   await expect(section.locator(".list")).toContainText('Tested: “#state” to have text "saved"');
 
-  // A viewer can stay on one page, and go back to following the proof.
+  // A viewer can stay on one of its pages, and go back to following the proof.
   await section.getByRole("button", { name: "grace", exact: true }).click();
   await section.locator(".mk.check").nth(0).click();
   await expect(section.locator(".whose button.on")).toHaveText("grace");

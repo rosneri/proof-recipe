@@ -728,7 +728,7 @@ function playerOf(entry) {
   function fit() {
     // The video takes the room that is left, so it, its caption, the timeline and the controls are seen together.
     const around = player.offsetHeight - screen.offsetHeight;
-    const above = focused() ? screen.getBoundingClientRect().top + window.scrollY : 110;
+    const above = screen.getBoundingClientRect().top + window.scrollY;
     node.style.setProperty("--room", Math.max(narrow.matches ? 180 : Math.min(260, window.innerHeight * 0.6), window.innerHeight - above - around + whose.offsetHeight - 10) + "px");
     side.style.height = narrow.matches ? "" : Math.max(320, left.clientHeight) + "px";
     fitPage();
