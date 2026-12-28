@@ -84,28 +84,6 @@ test("an earlier try has its own controls, keys, full screen and link", async ({
   await expect(page.locator(".earlier .said-now")).not.toBeEmpty();
 });
 
-test("on one page, the place someone reads keeps still and Next goes on from there", async ({ page }) => {
-  await page.goto(address);
-  await page.keyboard.press("f");
-  const count: number = await page.locator(".shell").count();
-  // Straight down into proofs that are not built yet.
-  await page.evaluate(() => { const shell = document.querySelectorAll(".shell")[9]!; scrollTo(0, shell.getBoundingClientRect().top + scrollY - 80); });
-  await expect(page.locator(".place")).toHaveText("13 of 21");
-  const top = () => page.evaluate(() => document.querySelectorAll(".shell")[9]!.getBoundingClientRect().top);
-  await page.waitForFunction(() => [...document.querySelectorAll(".shell")].every((shell) => shell.querySelector(".player")));
-  await page.waitForTimeout(500);
-  expect(Math.abs((await top()) - 80)).toBeLessThan(3);
-  // With the mouse itself: before a click Playwright scrolls to what it takes for hidden, which a bar at the top is to it.
-  const button = (await page.getByRole("button", { name: "Next proof" }).boundingBox())!;
-  const next = (): Promise<void> => page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
-  await next();
-  await expect(page.locator(".place")).toHaveText("14 of 21");
-  await expect(page.locator(".shell").nth(10).locator("h2").first()).toBeInViewport();
-  // The last ones can't come to the top, and are gone through all the same.
-  for (let at = 12; at <= count; at += 1) await next();
-  await expect(page.locator(".place")).toHaveText("21 of 21");
-});
-
 test("the keys work after the mouse did something", async ({ page }) => {
   await page.goto(`${address}#one-more-proof-1`);
   const now = () => playing(page);
@@ -148,7 +126,8 @@ test("dragging goes on playing, and paper holds every variation", async ({ page 
   await expect.poll(() => playing(page)).toBe(true);
 
   const variations = flows.filter((flow) => flow.scenario);
-  await page.keyboard.press("f");
+  await page.keyboard.press("l");
+  await page.locator("dialog").getByRole("button", { name: variations[0]!.scenario!.group }).first().click();
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print" });
   for (const { scenario } of variations) await expect(page.getByRole("heading", { name: scenario!.title ?? new RegExp(scenario!.name, "i") }).first()).toBeVisible();
@@ -196,39 +175,6 @@ test("a link to an earlier try gives it the keys, with its name in view", async 
   await page.keyboard.press("Space");
   expect(await playing(page, ".earlier")).toBe(true);
   expect(await page.locator(".shell.current .player").first().evaluate((node) => (node as unknown as { deck: { paused: boolean } }).deck.paused)).toBe(true);
-});
-
-test("on one page the last proof stays the one being read: back and forth, from a link, after a reload and a turn", async ({ page }) => {
-  await page.goto(`${address}#one-more-proof-14`);
-  await page.keyboard.press("f");
-  const settled = async (): Promise<void> => {
-    await page.waitForFunction(() => [...document.querySelectorAll(".shell")].every((shell) => shell.querySelector(".player")));
-    await page.waitForTimeout(700);
-  };
-  await settled();
-  await expect(page.locator(".place")).toHaveText("21 of 21");
-  await page.keyboard.press("f");
-  await expect(page.locator(".place")).toHaveText("21 of 21");
-  await page.keyboard.press("f");
-  await page.reload();
-  await settled();
-  await expect(page.locator(".place")).toHaveText("21 of 21");
-
-  await page.goto("about:blank");
-  await page.goto(`${address}#one-more-proof-7`);
-  await settled();
-  await page.mouse.move(400, 400);
-  await page.mouse.wheel(0, 150);
-  await page.waitForTimeout(200);
-  await expect(page.locator(".place")).toHaveText("14 of 21");
-  for (const [width, height] of [[390, 844], [844, 390], [1280, 720]] as const) {
-    await page.setViewportSize({ width, height });
-    await page.waitForTimeout(900);
-    await expect(page.locator(".place"), `${width}`).toHaveText("14 of 21");
-  }
-  // The address and the tab name what is being read.
-  expect(page.url()).toMatch(/#one-more-proof-7$/);
-  await expect(page).toHaveTitle(/one more proof, 7/);
 });
 
 test("a filter never hides a check without a word, and only where checks say how much they matter", async ({ page }) => {

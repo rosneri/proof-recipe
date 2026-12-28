@@ -67,21 +67,19 @@ test("a link opens the proof at its check, and a file says where it is in words"
   expect(wrong).toEqual([]);
 });
 
-test("one proof at a time or all on one page, it keeps the proof and the moment", async ({ page }) => {
+test("one proof is on the page at a time, and going back keeps the moment", async ({ page }) => {
   await page.goto(pathToFileURL(file).href);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowRight");
   const title: string = await current(page).locator("h2").first().innerText();
   const at: string = await time(page).innerText();
+  // F once put them all on one page. There is no such view, by key or button.
   await page.keyboard.press("f");
-  await expect(page.locator(".shell")).toHaveCount(7);
-  await expect(current(page).locator("h2").first()).toBeInViewport();
-  // The proofs above and below are built when there is time, and none of that moves this one.
-  await expect(page.locator(".shell .player")).not.toHaveCount(1);
-  await page.waitForFunction(() => [...document.querySelectorAll(".shell")].every((shell) => shell.querySelector(".proof, .claim")));
-  await expect(current(page).locator("h2").first()).toBeInViewport();
-  await page.keyboard.press("f");
+  await expect(page.locator("#spread")).toHaveCount(0);
+  await expect(page.locator(".shell:visible")).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
   await expect(current(page).locator("h2").first()).toHaveText(title);
   expect(await time(page).innerText()).toBe(at);
 });
@@ -158,9 +156,9 @@ test("by keyboard alone: everything can be reached, seen and named", async ({ pa
   }
   for (const wanted of [/All proofs/, /Play/, /Next check/, /Position in the recording/, /Speed/, /Full screen/, /Settings/]) expect(names.join("\n")).toMatch(wanted);
   // A button keeps its own Space: it does not play the recording as well.
-  await page.locator("#spread").focus();
+  await page.locator("#topbar .all").focus();
   await page.keyboard.press("Space");
-  await expect(page.locator("#spread")).toHaveText("One at a time");
+  await expect(page.locator("dialog")).toBeVisible();
 });
 
 test("what a screen reader is told: the result, one name for each thing, and the check as it comes", async ({ page }) => {

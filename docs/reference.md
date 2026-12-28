@@ -487,8 +487,8 @@ what it prints of a failed check) isn't touched by any of this: don't send those
 
 The player opens on one proof: the one that failed, when there is one. Its first screen says what came of
 it and why, the claim, the app's version, where and when, and has one Play button over a picture of the
-app. **All proofs** (or L) lists every proof with its result, what is not proved first. **All on one
-page** (or F) shows them under each other and keeps your place. The browser's tab says the result too.
+app. **All proofs** (or L) lists every proof with its result, what is not proved first. One proof is on the
+page at a time: ↑ and ↓ go to the one before and after. The browser's tab says the result too.
 
 Give a test a description with `test("…", { annotation: { type: "description", description: "…" } }, …)`;
 a variation takes it from its `variations()` entry. It shows on that first card, with what held and what
@@ -512,9 +512,8 @@ Keys, wherever the focus is (`?` lists them):
 | Space | Play or pause. On a button you came to with Tab, it presses the button |
 | ← → | Previous or next check |
 | Shift + ← → | One frame back or forward |
-| ↑ ↓ | Previous or next proof, when one is shown at a time |
+| ↑ ↓ | Previous or next proof |
 | [ ] | Previous or next variation |
-| F | One proof at a time, or all on one page |
 | P | Full screen, for presenting: the caption, the timeline and the keys stay |
 | L | The list of all proofs |
 | C | Copy a link to this moment |

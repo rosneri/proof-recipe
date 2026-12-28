@@ -38,12 +38,18 @@ async function player(): Promise<Page> {
   const html: string = planted(readFileSync(`${folder}/index.html`, "utf8"), "player");
   await page.route("http://player.test/**", (route) => (route.request().url() === "http://player.test/" ? route.fulfill({ contentType: "text/html", body: html }) : route.fulfill({ status: 404 })));
   await page.goto("http://player.test/");
-  await page.locator("#spread").click();
   return page;
 }
 
-function sectionOf(page: Page, flow: ProvenFlow): Locator {
-  return page.locator("#flows section", { has: page.locator("h2, h3", { hasText: flow.title }) }).first();
+/** Shows a proof, picked from the list as a reader picks it: one is on the page at a time. */
+async function show(page: Page, name: string): Promise<void> {
+  await page.locator("#topbar .all").click();
+  await page.locator("dialog").getByRole("button", { name }).first().click();
+}
+
+async function sectionOf(page: Page, flow: ProvenFlow): Promise<Locator> {
+  await show(page, flow.title);
+  return page.locator(".shell.current section", { has: page.locator("h2, h3", { hasText: flow.title }) }).first();
 }
 
 type Deck = { time: number; paused: boolean; length: number; holding: unknown; film(time: number): number; seen(film: number): number };
@@ -77,9 +83,11 @@ function rowsOf(flow: ProvenFlow, step: number): string[] {
 
 async function checkPlayer(): Promise<void> {
   const page: Page = await player();
+  await page.keyboard.press("f");
+  expectThat((await page.locator(".shell:visible").count()) === 1 && (await page.locator("#spread").count()) === 0, "player: one proof is on the page at a time, and nothing puts them all on one");
 
   const signIn: ProvenFlow = flowOf("01-");
-  const first: Locator = sectionOf(page, signIn);
+  const first: Locator = await sectionOf(page, signIn);
   await first.scrollIntoViewIfNeeded();
   const check = signIn.events.filter((event) => event.kind === "check").at(-1)!;
   await page.waitForFunction(() => [...document.querySelectorAll("video")].some((video) => video.readyState > 1));
@@ -106,7 +114,7 @@ async function checkPlayer(): Promise<void> {
   expectThat(right, "player: each step lists the server's work of that step");
 
   const notYet: ProvenFlow = flowOf("06-");
-  const failing: Locator = sectionOf(page, notYet);
+  const failing: Locator = await sectionOf(page, notYet);
   await failing.scrollIntoViewIfNeeded();
   const failed = notYet.events.find((event) => event.kind === "fail")!;
   await seek(failing, momentOf(notYet, failed) + 0.05);
@@ -116,7 +124,7 @@ async function checkPlayer(): Promise<void> {
   expectThat((await failing.locator(".mk.fail").count()) === 1 && (await failing.locator(".ev.fail").count()) === 1, "player: the severity filter never hides a failed check");
 
   const crew: ProvenFlow = flowOf("04-");
-  const two: Locator = sectionOf(page, crew);
+  const two: Locator = await sectionOf(page, crew);
   await two.scrollIntoViewIfNeeded();
   const whoAt = async (event: ProofEvent): Promise<number> => {
     await seek(two, momentOf(crew, event) + 0.02);
@@ -135,11 +143,12 @@ async function checkPlayer(): Promise<void> {
     return [...wanted].filter((file) => inside[file] === undefined);
   });
   expectThat(broken.length === 0, "player: the file alone has every picture");
-  const group: Locator = page.locator("#flows section.claim").first();
-  await group.scrollIntoViewIfNeeded();
+  await show(page, run.flows.find((flow) => flow.scenario)!.scenario!.group);
+  const group: Locator = page.locator(".shell.current section.claim");
   await group.getByRole("tab", { name: "Compare all" }).click();
   await page.waitForTimeout(200);
   expectThat((await group.locator(".compare > .steps img").evaluateAll((all) => all.filter((image) => (image as HTMLImageElement).naturalWidth > 0).length)) === 4, "player: the comparison has its pictures without the folder");
+  await show(page, crew.title);
   await two.locator(".mk.check").first().hover();
   expectThat(await two.locator(".tip img").evaluate((image) => (image as HTMLImageElement).decode().then(() => true, () => false)), "player: a mark's tooltip has its picture without the folder");
 
