@@ -3,6 +3,13 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 4.1.0
+
+**What can change for you**
+
+- The player shows one proof at a time. **All on one page**, its button and the F key, is gone. **All proofs** (or L) still
+  lists them all, and ↑ ↓ go from one to the next. Printing prints the proof that is on screen.
+
 ## 4.0.1
 
 - With Playwright 1.66, `prove` says again that the app doesn't answer, and ends with 5, instead of recording a run of failures.
