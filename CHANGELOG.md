@@ -3,6 +3,13 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 4.2.0
+
+**What can change for you**
+
+- A proof stands still for about half as long at each check, step and click, in the player and in the exported video. So a
+  video is much shorter. A player made before is timed the new way when you export it with this version.
+
 ## 4.1.0
 
 **What can change for you**
