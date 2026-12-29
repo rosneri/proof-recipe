@@ -38,7 +38,7 @@ export interface ExportOptions {
   subject?: string;
   /** @deprecated Say `hold`. */
   slow?: boolean;
-  /** Target bitrate in bits per second. Default 2 Mb/s for a video of the default size, and as much less for a smaller one. */
+  /** Target bitrate in bits per second. Default 8 Mb/s for a video of the default size, and as much less for a smaller one. */
   bitrate?: number;
   /** Pages filming at once, each encoding its own part. Default: two, on more than one core. */
   parallel?: number;
@@ -648,7 +648,7 @@ export interface Exported {
 }
 
 function defaultBitrate(width: number, height: number, fps: number): number {
-  return Math.round((width * height * fps * 2_000_000) / (1920 * 1080 * 25));
+  return Math.round((width * height * fps * 8_000_000) / (1920 * 1080 * 25));
 }
 
 function blocksOf(width: number, height: number): number {
