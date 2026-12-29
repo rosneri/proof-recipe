@@ -48,6 +48,7 @@ package makes one proof in an empty folder. A push to `main` does the last of th
 | `src/version.ts` | Which version of the app was proved |
 | `src/reporter.ts` | Keeps the run folder, reads the lane, writes `index.html`, `summary.md`, `run.json` |
 | `src/player.ts`, `src/page/` | The self-contained HTML player: the file, and the page inside it |
+| `src/artifact.ts` | A player as one file with everything inside, for a claude.ai artifact |
 | `src/clock.ts`, `src/again.ts` | The time a viewer sees, with its holds, and the command that records a proof again |
 | `src/clicks.ts` | Hears where a proof clicks and types, without touching the page |
 | `src/export.ts`, `src/webm.ts` | The video export: export layout, frame stepping, WebCodecs, WebM muxer |

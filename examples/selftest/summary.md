@@ -2,7 +2,7 @@
 
 **Harbor: signing in, and changing your name** · https://github.com/rosneri/proof-recipe/tree/main/flows/selftest
 
-Against local (http://127.0.0.1:4178), commit e942c2e (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-28T15:33:57.037Z.
+Against local (http://127.0.0.1:4178), commit 4196fc7 (from the folder the app ran in on this computer, which had changes not committed yet), 2026-12-29T14:10:53.099Z.
 
 What the player carries: 2.1 MB, 10 proofs, 10 recordings, 6 saved pages, 60 pictures.
 - Signed in: ada, grace.
@@ -103,7 +103,7 @@ sequenceDiagram
   p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Ada L.#quot; and save (0:03)
+  Note over p0,p2: 2 · Type the name #quot;Ada L.#quot; and save (0:04)
   p2-->>p2: save_profile · write
   p0->>p1: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
@@ -134,7 +134,7 @@ sequenceDiagram
   p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Ada Lovelace#quot; and save (0:03)
+  Note over p0,p2: 2 · Type the name #quot;Ada Lovelace#quot; and save (0:04)
   p2-->>p2: save_profile · write
   p0->>p1: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
@@ -165,7 +165,7 @@ sequenceDiagram
   p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Augusta Ada King, Countess of Lovelace#quot; and save (0:03)
+  Note over p0,p2: 2 · Type the name #quot;Augusta Ada King, Countess of Lovelace#quot; and save (0:04)
   p2-->>p2: save_profile · write
   p0-xp1: profile.update · write · refused
   Note right of p0: ✓ Harbor explains the limit
@@ -196,7 +196,7 @@ sequenceDiagram
   p0->>p1: opens /account via /welcome, /start
   Note right of p0: ✓ The profile form shows
   Note right of p0: ✓ The name starts as Ada
-  Note over p0,p2: 2 · Type the name #quot;Ada on a phone#quot; and save (0:03)
+  Note over p0,p2: 2 · Type the name #quot;Ada on a phone#quot; and save (0:04)
   p2-->>p2: save_profile · write
   p0->>p1: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
@@ -258,7 +258,7 @@ sequenceDiagram
   p0->>p2: profile.update · write
   Note right of p0: ✓ Harbor says it is saved
   p3-->>p3: profile_changed_audit · write
-  Note over p0,p3: 3 · Grace signs in as an admin (0:04)
+  Note over p0,p3: 3 · Grace signs in as an admin (0:05)
   p1->>p2: opens /sign-in
   p1->>p2: session.create · write
   p2->>p2: sign_in_email.queue · system
@@ -266,7 +266,7 @@ sequenceDiagram
   p1->>p2: opens /admin/crew via /welcome, /start
   Note right of p1: ✓ Grace lands on the crew list
   Note right of p1: ✓ The list shows Ada's new name: one row for her, written as Ada Lovelace (member), where it read Ada (member) before the change, and no second row under the old name
-  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (0:11)
+  Note over p0,p3: 4 · Grace opens billing and looks for Ada's invoice (0:12)
   p1->>p2: opens /admin/billing
   Note right of p1: ✓ The billing tab shows without a reload
   p3-xp3: look_up_invoice · read · failed

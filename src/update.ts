@@ -347,7 +347,7 @@ export function playerFolder(path: string): string {
 }
 
 /** Reads a player. A file name in it that leads out of its folder is refused: a player can come from anyone. */
-function readFrom(path: string): PlayerData {
+export function readFrom(path: string): PlayerData {
   const page: string = playerPage(path);
   const folder: string = dirname(page);
   const player: PlayerData = broughtUp(readPlayer(readFileSync(page, "utf8")));

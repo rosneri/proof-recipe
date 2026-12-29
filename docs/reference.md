@@ -90,6 +90,16 @@ Makes a video (MP4) of each proof of a player, with its story drawn on. Without 
 | `--no-panel` | Leave the steps at the side out |  |
 | `--no-hold` | Don't stand still at checks and clicks |  |
 
+### `proof-recipe artifact [<player>] [options]`
+
+Makes one HTML file with everything inside, recordings too, to publish as a claude.ai artifact. Without a player, it takes the newest run.
+
+| Option | What it does | Or the variable |
+| --- | --- | --- |
+| `--flow <name>` | Only this proof: its title, its flow, its variation, or a part of one |  |
+| `--out <file>` | Where the page goes; artifact.html in the player's folder when left out |  |
+| `-c`, `--config <file>` | The config whose runs are meant, when there are several |  |
+
 ### `proof-recipe pr [<player>] [options]`
 
 Makes what a pull request needs: a clip of the proofs and a short summary. Nothing is sent. Without a player, it takes the newest run.
@@ -616,6 +626,19 @@ It needs no ffmpeg. Chromium opens a page with the proof's story, decodes the re
 frame over it, and encodes H.264, which GitHub, Safari, QuickTime, PowerPoint, Chrome, Firefox and Slack
 play. A two-minute proof takes under a minute. Some builds of Chromium can't make H.264. The video is then a
 `.webm`, and the command says so. Chrome can: `PROOF_CHROMIUM=/path/to/chrome`.
+
+## As a claude.ai artifact
+
+```sh
+proof-recipe artifact                                   # from the newest run
+proof-recipe artifact path/to/player --flow checkout    # one proof of a player
+```
+
+It writes `artifact.html` in the player's folder: one file with the recordings, pictures and saved pages inside it
+(base64), so nothing has to be beside it. That is the file to publish as an artifact, or to hand to anything that takes a
+single HTML file, such as a chat that previews it. It takes what `index.html` left beside it (a run with
+`PROOF_INLINE=0`, or with more than 150 MB of recordings). An artifact takes 16 MB: a larger page is not made, and
+`--flow` takes fewer proofs. Nothing is made either of a run that is not safe to send, and `artifact` ends with 3.
 
 ## On a pull request
 

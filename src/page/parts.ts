@@ -10,15 +10,20 @@ const about = json("about");
 const told = new Map(run.flows.map((flow, index) => [flow, about.flows[index]]));
 const came = (flow) => told.get(flow).said;
 
-/** A heavy part of this file. It is whole once something follows it, or the file has been read to its end. */
+/**
+ * A heavy part of this file. It is whole once something follows it, or the file has been read to its end. Some
+ * viewers don't read a file as a browser does: they put it into a page piece by piece, and this script runs before
+ * the pieces after it are there, in a page that says it is loaded. So a part that isn't there is waited for a while.
+ */
 function part(kind, name) {
   const find = () => document.querySelector('script[data-' + kind + '="' + CSS.escape(String(name)) + '"]');
   const whole = (node) => node && (node.nextElementSibling || document.readyState !== "loading");
   return new Promise((done) => {
+    let waits = 50;
     (function look() {
       const node = find();
       if (whole(node)) done(node.textContent);
-      else if (document.readyState !== "loading") done(undefined);
+      else if (document.readyState !== "loading" && (waits -= 1) < 0) done(undefined);
       else setTimeout(look, 60);
     })();
   });
