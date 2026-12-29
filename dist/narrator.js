@@ -547,7 +547,7 @@ export function narrator(testInfo, options = {}) {
         return ready.get(call.page);
     }
     let callsMade = 0;
-    async function checked(text, claim, place, assertion, { severity }) {
+    async function checked(text, claim, place, assertion, { severity, pause }) {
         // What is checked is about to be judged, so it should be on film by then.
         const filming = startVideo();
         filming.catch(() => undefined);
@@ -563,6 +563,20 @@ export function narrator(testInfo, options = {}) {
             const named = error instanceof UnclearCheck ? errorAt(place, new Error(`${error.message}\n\nThe check: "${text}"`)) : error;
             failure = { error: named, soft: [] };
         }
+        // A check is of something a viewer can see, so what it looked at is brought on screen. What is hidden or gone stays so.
+        for (const element of claim.own.flatMap((each) => each.element ?? [])) {
+            const first = element.first();
+            if (!(await first.isVisible().catch(() => false)))
+                continue;
+            // A panel that still slides in is not on screen yet, though the assertion holds already.
+            await first
+                .evaluate(async (node) => {
+                const moving = document.getAnimations().filter((each) => each.effect.target?.contains(node) && each.effect.getComputedTiming().endTime !== Infinity);
+                await Promise.race([Promise.allSettled(moving.map((each) => each.finished)), new Promise((done) => setTimeout(done, 3_000))]);
+            })
+                .catch(() => undefined);
+            await first.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => undefined);
+        }
         // The evidence is of this moment. Time to read it comes after.
         const ms = Date.now();
         const looked = [...new Set([...claim.pages, ...claim.own.flatMap((each) => each.page ?? [])].flatMap((page) => reel.indexOf(page) ?? []))];
@@ -572,7 +586,7 @@ export function narrator(testInfo, options = {}) {
             reel.use(looked.at(-1), true);
         if (failure)
             tested = claim.own.flatMap((each) => (each.what ? [each.what] : []));
-        const more = { ...(severity !== undefined && { severity }), ...(tested.length > 0 && { tested: [...new Set(tested)] }), ...(claim.strange && { notFilmed: true }) };
+        const more = { ...(severity !== undefined && { severity }), ...(pause !== undefined && { pause }), ...(tested.length > 0 && { tested: [...new Set(tested)] }), ...(claim.strange && { notFilmed: true }) };
         await filming;
         if (!failure)
             return mark("check", text, moment, more);
@@ -600,9 +614,13 @@ export function narrator(testInfo, options = {}) {
             if (checkOptions.severity !== undefined && !severities.includes(checkOptions.severity)) {
                 throw errorAt(place, new Error(`A check's severity is "critical", "major" or "minor", not ${JSON.stringify(checkOptions.severity)}.`));
             }
-            const strange = Object.keys(checkOptions).find((name) => name !== "severity");
+            const { pause } = checkOptions;
+            if (pause !== undefined && !(typeof pause === "number" && pause >= 0 && pause <= 10)) {
+                throw errorAt(place, new Error(`A check's pause is a number of seconds from 0 to 10, not ${String(pause)}.`));
+            }
+            const strange = Object.keys(checkOptions).find((name) => name !== "severity" && name !== "pause");
             if (strange !== undefined)
-                throw errorAt(place, new Error(`A check has no option ${strange}. It has severity: "critical", "major" or "minor".`));
+                throw errorAt(place, new Error(`A check has no option ${strange}. It has severity: "critical", "major" or "minor", and pause: seconds.`));
             return spoken(`proof.check(${JSON.stringify(text)})`, place, async () => {
                 try {
                     await checked(text, mine, place, assertion, checkOptions);

@@ -58,7 +58,7 @@ Put what nobody may see (keys, balances, other people's details) in `mask`, in t
 1. Take one goal of a person: the one they asked for, or the most important one. Write it in
    `proof/flows/<name>.proof.ts` and delete `first.proof.ts`.
 2. `docs/agent-instructions.md` in the package has the form, with an example: `node_modules/proof-recipe/docs/`. A step
-   is what a person does and a check is what they see. Find things by role and label.
+   is what a person does and a check is what they see: check what is on screen, and not a value read elsewhere. Find things by role and label.
 3. What can't be shown on the web (push, camera, a real payment) is stubbed or left out, and named with
    `proof.notCovered("…")`. Payment providers have a test mode.
 4. `npm run prove -- <name>`. When it fails, read the reason: fix the flow when the flow is wrong, and tell the person

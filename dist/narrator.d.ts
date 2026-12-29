@@ -10,6 +10,8 @@ export declare const hasTrail = "PROOF_HAS_TRAIL";
 export interface CheckOptions {
     /** How much the check matters: "critical", "major" (the default) or "minor". */
     severity?: Severity;
+    /** Seconds a viewer stands on this check, from 0 to 10, in the player and the video. */
+    pause?: number;
 }
 export interface Proof {
     /**

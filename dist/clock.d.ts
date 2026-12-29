@@ -21,7 +21,7 @@ export interface Clock {
     moments: number[];
 }
 /** How long an exported video stands on a check that held. It stands at no click or step: a viewer sees that as stutter. */
-export declare const inVideo = 0.8;
+export declare const inVideo = 1.5;
 /**
  * A recording runs a little behind the page. A check holds the moment something shows, and that is on
  * film only after this. The proof waits as long after a check before it does anything on the page.

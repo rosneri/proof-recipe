@@ -25,6 +25,8 @@ export function following(work, about = {}) {
             mine[0].nothing = about.nothing;
         if (mine[0] && about.page)
             mine[0].page = about.page;
+        if (mine[0] && about.element)
+            mine[0].element = about.element;
     }
     const [tested] = mine;
     if (!tested || !(given instanceof Promise))

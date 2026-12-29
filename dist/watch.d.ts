@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 /**
  * Sees every assertion and wait a test makes, so a check can tell whether it tested anything.
  *
@@ -20,6 +20,8 @@ export interface Tested {
     nothing?: string;
     /** The page it looks at, when it says so itself. */
     page?: Page;
+    /** The element it looks at, when it was written with this tool's `expect`. */
+    element?: Locator;
     /** Someone holds its promise as `following` gave it, so a check that is handed it knows. */
     followed?: true;
     /** That promise was waited for outside a check, perhaps as part of another one. */
@@ -43,6 +45,7 @@ export declare function answerFor(promise: unknown): Tested | undefined;
 /** Calls an assertion or a wait, and remembers which one the promise it gives is of. */
 export declare function following<T>(work: () => T, about?: {
     page?: unknown;
+    element?: unknown;
     nothing?: string;
 }): T;
 /**

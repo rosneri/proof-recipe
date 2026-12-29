@@ -3,13 +3,28 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 4.3.0
+
+**New**
+
+- New: `export --minimal` gives the recording with only the caption of each check.
+- New: `export --pause 2` sets how long the video stands on each check.
+- New: `proof.check(…, { pause: 3 })` sets it for one check, in the player and the video.
+- An exported video now stands 1.5 seconds on a check that held.
+
+**Better**
+
+- A check scrolls what it looked at into view, and waits for a panel that slides in, so the recording shows it.
+- `export --minimal` leaves out a check of a value that no page shows.
+- An exported video says a check only while it stands on what the check saw.
+
 ## 4.2.0
 
 **What can change for you**
 
 - A proof stands still for about half as long at each check, step and click, in the player and in the exported video. So a
   video is much shorter. A player made before is timed the new way when you export it with this version.
-- An exported video stands on a check that held for only 0.8 seconds, and not at clicks or steps. A failure still stays
+- An exported video stands on a check that held for only a moment, and not at clicks or steps. A failure still stays
   long enough to read. It no longer rings where a click was.
 - The line of the timeline in an exported video moves on every picture.
 - New: `export --no-layout` gives the recording of the app alone.

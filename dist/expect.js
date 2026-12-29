@@ -7,6 +7,9 @@ function pageOf(actual) {
     const it = actual;
     return it?._type === "Page" ? it : it?._frame?._page;
 }
+function elementOf(actual) {
+    return typeof actual === "object" && actual !== null && "_selector" in actual && "_frame" in actual ? actual : undefined;
+}
 /** What was compared instead of what it shows or gives, or undefined for a real value. */
 function hollow(actual) {
     if (typeof actual !== "object" || actual === null)
@@ -30,7 +33,7 @@ function matchersOf(matchers, actual, promised = false) {
             return (...args) => {
                 const nothing = !promised && comparing.test(name) && !waiting.test(name) ? hollow(actual) : undefined;
                 try {
-                    return following(() => value(...args), { page: pageOf(actual), ...(nothing && { nothing }) });
+                    return following(() => value(...args), { page: pageOf(actual), element: elementOf(actual), ...(nothing && { nothing }) });
                 }
                 catch (error) {
                     return refused(error);

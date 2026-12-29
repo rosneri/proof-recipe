@@ -8,6 +8,10 @@ export interface ExportOptions {
     fps?: number;
     /** Draw the layout around the recording. Default true; false gives the recording alone, with no card and no stops. */
     layout?: boolean;
+    /** Seconds the video stands on each check. Default 1.5. A check with a `pause` of its own keeps it. */
+    pause?: number;
+    /** Only the recording and the caption of each check: no card, side panel or timeline. Default false. */
+    minimal?: boolean;
     /** Show the side panel with the steps and the server's work. Default true; false keeps captions and the timeline. */
     panel?: boolean;
     /** Stand still at each check long enough to read it, as the player does. Default true. */
@@ -41,9 +45,9 @@ export declare function cardSeconds({ title, scenario, description }: Pick<Prove
  * The exported frames, by the player's clock: the recording at real speed, standing still at each
  * check and click. Without the holds each moment keeps the time it has with them.
  */
-export declare function framesOf(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, length: number, fps: number, hold?: boolean): Shown[];
+export declare function framesOf(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, length: number, fps: number, hold?: boolean, pause?: number): Shown[];
 /** The frames around each check and failure, and the last ones. */
-export declare function cutTo(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, frames: Shown[]): Shown[];
+export declare function cutTo(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, frames: Shown[], pause?: number): Shown[];
 /**
  * Where the recording and the caption strip go in the stage. The strip is reserved along the
  * bottom and the recording is fitted into what is left above it, so a caption never covers the
@@ -53,10 +57,12 @@ export declare const layoutSource: string;
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
 export declare function exportPageOf(flow: ProvenFlow, options?: {
     panel?: boolean;
+    minimal?: boolean;
     rows?: number;
     where?: string;
     subject?: string;
     cut?: boolean;
+    pause?: number;
 }): string;
 declare global {
     interface Window {
