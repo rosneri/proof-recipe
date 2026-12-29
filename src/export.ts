@@ -26,6 +26,8 @@ export interface ExportOptions {
   fps?: number;
   /** Draw the layout around the recording. Default true; false gives the recording alone, with no card and no stops. */
   layout?: boolean;
+  /** Only the recording and the caption of each check: no card, side panel or timeline. Default false. */
+  minimal?: boolean;
   /** Show the side panel with the steps and the server's work. Default true; false keeps captions and the timeline. */
   panel?: boolean;
   /** Stand still at each check long enough to read it, as the player does. Default true. */
@@ -111,6 +113,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}
 body{background:var(--bg);color:var(--ink);font:22px/1.4 system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 30%;grid-template-rows:minmax(0,1fr) auto;gap:20px;padding:24px}
 body.nopanel{grid-template-columns:minmax(0,1fr)}
 body.nopanel .panel{display:none}
+body.minimal{grid-template-rows:minmax(0,1fr)}
+body.minimal .timeline{display:none}
 .stage{position:relative;border-radius:12px;background:#000;overflow:hidden}
 ${reelStyle}
 .reel{position:absolute;aspect-ratio:auto}
@@ -204,6 +208,7 @@ const video = reelOf(flow, async (file) => URL.createObjectURL(await filmOf(file
 $("stage").prepend(video);
 const stage = $("stage");
 if (!settings.panel) document.body.classList.add("nopanel");
+if (settings.minimal) document.body.classList.add("minimal", "nopanel");
 $("title").textContent = flow.title;
 const verdict = el("span", "verdict " + settings.said.tone, settings.said.sign + " " + settings.said.label);
 $("meta").append(verdict, el("span", "", flow.project));
@@ -242,7 +247,7 @@ steps.forEach((step) => {
 const isCheck = (event) => event.kind === "check" || event.kind === "fail";
 const hasSeverity = flow.events.some((event) => isCheck(event) && event.severity);
 const severityOf = (event) => event.severity || "major";
-const captioned = flow.events.filter((event) => event.kind === "check" || event.kind === "fail" || event.kind === "snapshot");
+const captioned = flow.events.filter((event) => event.kind === "check" || event.kind === "fail" || (event.kind === "snapshot" && !settings.minimal));
 let length = 0, filmed = 0;
 const timed = new Map(flow.events.map((event, index) => [event, settings.moments[index]]));
 const momentOf = (event) => timed.get(event);
@@ -496,7 +501,7 @@ window.make = async ({ times, first, width, height, fps, config, every, bare }) 
   $("head").style.visibility = "hidden";
   $("played").style.width = "100%";
   time.style.visibility = "hidden";
-  const played = await pictureOf(strip);
+  const played = settings.minimal ? null : await pictureOf(strip);
   $("played").style.visibility = "hidden";
   document.body.classList.add("bare");
   const written = getComputedStyle(time);
@@ -559,8 +564,8 @@ window.make = async ({ times, first, width, height, fps, config, every, bare }) 
         to.restore();
       }
     }
-    if (!bare && !card) {
-      drawPointing(to);
+    if (!bare && !card) drawPointing(to);
+    if (!bare && !card && !settings.minimal) {
       const x = line.x + (seen / length) * line.width;
       if (x > line.x) to.drawImage(played, 0, 0, (x * played.width) / width, played.height, 0, strip.y, x, strip.height);
       const head = { x: x - 2 * ratio, y: line.y + line.height - 40 * ratio, width: 4 * ratio, height: 40 * ratio };
@@ -601,9 +606,9 @@ function sceneOf(seen) {
 `;
 
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
-export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?: number; where?: string; subject?: string; cut?: boolean } = {}): string {
+export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; minimal?: boolean; rows?: number; where?: string; subject?: string; cut?: boolean } = {}): string {
   const { holds, moments } = clockOf(flow, inVideo);
-  const settings = { said: saidOf(flow), moments, holds, where: options.where, subject: options.subject, cut: options.cut ?? false, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
+  const settings = { said: saidOf(flow), moments, holds, where: options.where, subject: options.subject, cut: options.cut ?? false, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, minimal: options.minimal ?? false, rows: options.rows ?? 8, sourceFps: recordedFps };
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${escaped(flow.flow)}</title>
 <style>${style}</style></head><body>
@@ -675,7 +680,7 @@ async function staged(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMa
   const films: ReadonlyMap<string, Uint8Array> = recordings instanceof Uint8Array ? new Map([[flow.video ?? "", recordings]]) : recordings;
   const width: number = options.width ?? 1920;
   const height: number = options.height ?? 1080;
-  const html: string = exportPageOf(flow, { ...(options.panel !== undefined && { panel: options.panel }), ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }) });
+  const html: string = exportPageOf(flow, { ...(options.panel !== undefined && { panel: options.panel }), ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }), ...(options.minimal && { minimal: true }) });
   // The layout is drawn for a 1080-pixel-high screen and scaled to the asked size, so text keeps its proportion.
   const scale: number = height / layoutHeight;
   const context = await browser.newContext({ viewport: { width: Math.round(width / scale), height: layoutHeight }, deviceScaleFactor: scale });
@@ -739,7 +744,7 @@ export async function exportFlow(browser: Browser, flow: ProvenFlow, recordings:
       return { page, length };
     };
     const first = await opened();
-    const card: Shown[] = options.card === false || options.layout === false ? [] : Array.from({ length: Math.round(cardSeconds(flow) * fps) }, () => ({ film: 0, seen: 0, card: true as const }));
+    const card: Shown[] = options.card === false || options.minimal || options.layout === false ? [] : Array.from({ length: Math.round(cardSeconds(flow) * fps) }, () => ({ film: 0, seen: 0, card: true as const }));
     const whole: Shown[] = framesOf(flow, first.length, fps, options.layout !== false && (options.hold ?? options.slow ?? true));
     const times: Shown[] = [...card, ...(options.cut ? cutTo(flow, whole) : whole)];
     total = times.length;

@@ -13,6 +13,7 @@ when a proof's result, or what you get, can change.
   long enough to read. It no longer rings where a click was.
 - The line of the timeline in an exported video moves on every picture.
 - New: `export --no-layout` gives the recording of the app alone.
+- New: `export --minimal` gives the recording with only the caption of each check.
 - An exported video is no longer smeared for a moment after the picture changes. A video is a little larger.
 
 ## 4.1.0
