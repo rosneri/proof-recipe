@@ -211,7 +211,7 @@ function playerOf(entry) {
   const player = box("player");
   player.setAttribute("role", "group");
   player.setAttribute("aria-label", "Recording of " + entry.name);
-  const reel = reelOf(flow, (file) => (/\.webm$/.test(file) ? film(file) : pictureOf(file)));
+  const reel = reelOf(flow, (file) => (/\.webm$/.test(file) ? film(file) : pictureOf(file)), undefined, false, filmBytes);
   const deck = deckOf(reel, holds, (index) => !options.hold || (holds[index].event === undefined ? !options.clicks : !held(flow.events[holds[index].event])));
   player.deck = deck;
   const filmed = reel.clips.some((clip) => clip.file);

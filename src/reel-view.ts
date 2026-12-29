@@ -9,6 +9,8 @@ export const reelStyle: string = `
 .reel{position:relative;width:100%;aspect-ratio:var(--ar,1.7778);background:#000;overflow:hidden}
 .reel>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;border-radius:0}
 .reel>video[hidden]{display:none}
+.reel>canvas.film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.reel>canvas.film[hidden]{display:none}
 .reel>.still{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 .reel>.still[hidden]{display:none}
 .reel>.nofilm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;margin:0;padding:24px;color:#a3adb5;background:#0c0e10}
@@ -23,7 +25,7 @@ export const reelStyle: string = `
 
 export const reelSource: string = `
 /** \`source\` gives the address of a file, or a promise of it. With a frame length given, a recording is always shown at the middle of one of its frames. A lazy one asks for its recordings once it is opened. */
-function reelOf(flow, source, frame, lazy) {
+function reelOf(flow, source, frame, lazy, bytes) {
   const root = document.createElement("div");
   root.className = "reel";
   const old = !flow.clips;
@@ -59,17 +61,34 @@ function reelOf(flow, source, frame, lazy) {
     const video = views[index];
     if (lazy || !video || video.dataset.asked) return;
     video.dataset.asked = "1";
+    listen(video, index);
+    // A page that has to fetch the recording first gives a promise.
+    Promise.resolve(source(clips[index].file)).then((from) => { video.src = from; });
+  }
+  function listen(video, index) {
     video.addEventListener("loadedmetadata", () => { say("loadedmetadata"); if (old) say("durationchange"); if (index === shown) place(index); });
     video.addEventListener("seeked", () => { if (index === shown) say("seeked"); });
     video.addEventListener("timeupdate", () => { if (index === shown) step(); });
-    video.addEventListener("error", () => {
+    video.addEventListener("error", () => failed(video, index), { once: true });
+  }
+  /** A <video> that is refused gives way to a canvas, when the recording's bytes are at hand. */
+  function failed(video, index) {
+    Promise.resolve(video.tagName === "VIDEO" && bytes ? bytes(clips[index].file) : undefined).then((data) => {
+      const drawnOn = data && typeof canvasFilm === "function" ? canvasFilm(data) : null;
+      if (drawnOn) {
+        listen(drawnOn, index);
+        drawnOn.hidden = video.hidden;
+        drawnOn.playbackRate = rate;
+        video.replaceWith(drawnOn);
+        views[index] = drawnOn;
+        drawnOn.start();
+        return;
+      }
       views[index] = null;
       video.hidden = true;
-      clips[index] = { ...clips[index], missing: video.src.startsWith("blob:") ? "This browser could not play it." : "It should be beside this page, in " + clips[index].file + ". Ask for the whole folder." };
+      clips[index] = { ...clips[index], missing: data || String(video.src).startsWith("blob:") ? "This browser could not play it." : "It should be beside this page, in " + clips[index].file + ". Ask for the whole folder." };
       if (index === shown) { shown = -1; settle(); say("loadedmetadata"); }
     });
-    // A page that has to fetch the recording first gives a promise.
-    Promise.resolve(source(clips[index].file)).then((from) => { video.src = from; });
   }
   function say(kind) { root.dispatchEvent(new Event(kind)); }
   function pageAt(time) {

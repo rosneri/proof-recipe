@@ -636,7 +636,8 @@ proof-recipe artifact path/to/player --flow checkout    # one proof of a player
 
 It writes `artifact.html` in the player's folder: one file with the recordings, pictures and saved pages inside it
 (base64), so nothing has to be beside it. That is the file to publish as an artifact, or to hand to anything that takes a
-single HTML file, such as a chat that previews it. It takes what `index.html` left beside it (a run with
+single HTML file, such as a chat that previews it. Where such a viewer refuses a page any video, the player draws the
+recording itself. It takes what `index.html` left beside it (a run with
 `PROOF_INLINE=0`, or with more than 150 MB of recordings). An artifact takes 16 MB: a larger page is not made, and
 `--flow` takes fewer proofs. Nothing is made either of a run that is not safe to send, and `artifact` ends with 3.
 

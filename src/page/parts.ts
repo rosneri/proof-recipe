@@ -42,15 +42,20 @@ function picture(file, alt, gone) {
   return image;
 }
 const films = new Map();
-function film(file) {
-  if (!about.media.includes(file)) return file;
-  if (!films.has(file)) films.set(file, part("film", file).then((data) => {
-    if (!data) return file;
+/** The bytes of a recording inside this file, or undefined. */
+function filmBytes(file) {
+  if (!about.media.includes(file)) return Promise.resolve(undefined);
+  return part("film", file).then((data) => {
+    if (!data) return undefined;
     const letters = atob(data);
     const bytes = new Uint8Array(letters.length);
     for (let at = 0; at < letters.length; at += 1) bytes[at] = letters.charCodeAt(at);
-    return URL.createObjectURL(new Blob([bytes], { type: "video/webm" }));
-  }));
+    return bytes;
+  });
+}
+function film(file) {
+  if (!about.media.includes(file)) return file;
+  if (!films.has(file)) films.set(file, filmBytes(file).then((bytes) => (bytes ? URL.createObjectURL(new Blob([bytes], { type: "video/webm" })) : file)));
   return films.get(file);
 }
 const savedPages = new Map();

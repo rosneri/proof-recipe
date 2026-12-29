@@ -316,6 +316,28 @@ try {
   }, made.html);
   expectThat(await plays(pieced), "artifact: it plays in a viewer that puts the page together piece by piece");
   await pieced.close();
+  // A chat's preview of an HTML file runs its script and refuses it any <video>. The recording is drawn instead.
+  const refused: Page = await browser.newPage(wide);
+  const rules = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
+  await refused.route("http://localhost/**", (route) =>
+    route.fulfill(
+      new URL(route.request().url()).pathname === "/page"
+        ? { body: made.html, contentType: "text/html; charset=utf-8", headers: { "content-security-policy": rules } }
+        : { body: '<!DOCTYPE html><iframe sandbox="allow-scripts" src="/page" style="width:1400px;height:860px"></iframe>', contentType: "text/html" },
+    ),
+  );
+  await refused.goto("http://localhost/viewer");
+  const inside = refused.frameLocator("iframe");
+  await inside.getByRole("button", { name: /Play \d/ }).first().click();
+  const drawnOn: Locator = inside.locator(".shell.current canvas.film:not([hidden])").first();
+  const lit = (): Promise<number> =>
+    drawnOn.evaluate((canvas) => ((canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, (canvas as HTMLCanvasElement).width, (canvas as HTMLCanvasElement).height).data.some((byte, at) => at % 4 !== 3 && byte > 40) ? (canvas as unknown as HTMLVideoElement).currentTime : -1));
+  await drawnOn.waitFor({ timeout: 8000 });
+  await refused.waitForTimeout(1500);
+  const early: number = await lit();
+  await refused.waitForTimeout(3500);
+  expectThat(early >= 0 && (await lit()) > early, "artifact: where a <video> is refused, the recording is drawn and plays on");
+  await refused.close();
 } finally {
   await browser.close();
 }

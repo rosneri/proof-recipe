@@ -5,6 +5,7 @@ import { clockOf, failedAt, type Clock } from "./clock.js";
 import { contentsOf, isUnsafe } from "./contents.js";
 import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
 import type { InlinedPage, InlinedVideo } from "./media.js";
+import { canvasFilmSource } from "./page/canvas-film.js";
 import { compareSource } from "./page/compare.js";
 import { deckSource } from "./page/deck.js";
 import { partsSource } from "./page/parts.js";
@@ -24,7 +25,7 @@ import { notKnown, shortVersionText, whereText, versionText } from "./version.js
  * parts (pictures, saved pages, recordings) follow, each on its own, and are read when needed.
  */
 
-const script: string = [reelSource, partsSource, deckSource, compareSource, proofSource, shellSource].join("\n");
+const script: string = [canvasFilmSource, reelSource, partsSource, deckSource, compareSource, proofSource, shellSource].join("\n");
 
 /** The page of a run. What `inside` holds plays from the one file, and the rest from files beside it. */
 export function playerOf(run: ProofRun, inside: Partial<Omit<PlayerData, "run">> = {}): string {
