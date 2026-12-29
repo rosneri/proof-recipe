@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockOf } from "../src/clock";
+import { clockOf, inVideo } from "../src/clock";
 import { cutTo, exportNameOf, exportPageOf, framesOf, layoutSource } from "../src/export";
 import { provenFlow } from "../src/folder";
 import type { ProofEvent, ProvenFlow } from "../src/types";
@@ -55,7 +55,7 @@ describe("framesOf", () => {
   });
 
   it("stands still at a check for as long as the player does, and is at real speed otherwise", () => {
-    const { holds } = clockOf({ events });
+    const { holds } = clockOf({ events }, inVideo);
     const hold = holds.find((each) => each.event === 1)!;
     const all: number = holds.reduce((total, each) => total + each.for, 0);
     const frames = framesOf({ events }, 3, 25);
@@ -65,7 +65,7 @@ describe("framesOf", () => {
   });
 
   it("leaves every moment its time when it doesn't stand still", () => {
-    const all: number = clockOf({ events }).holds.reduce((total, each) => total + each.for, 0);
+    const all: number = clockOf({ events }, inVideo).holds.reduce((total, each) => total + each.for, 0);
     const frames = framesOf({ events }, 3, 25, false);
     expect(frames).toHaveLength(75);
     expect(frames.at(-1)!.seen).toBeCloseTo(2.96 + all);

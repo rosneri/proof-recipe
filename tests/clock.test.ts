@@ -60,3 +60,10 @@ describe("the clock a proof is watched by", () => {
     expect([0, 9.99, 42, 727].map(clockText)).toEqual(["0:00", "0:09", "0:42", "12:07"]);
   });
 });
+
+describe("the clock of an exported video", () => {
+  it("stands only briefly on a check that held, and long enough on a failure", () => {
+    expect(clockOf({ events: slow }, 0.8).holds.map((hold) => hold.for)).toEqual([0.8, 0.8, 0.8]);
+    expect(clockOf({ events: [{ at: 1, kind: "fail", text: "x".repeat(400) }] }, 0.8).holds[0]!.for).toBe(3.5);
+  });
+});

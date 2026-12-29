@@ -1,7 +1,7 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { clockOf } from "../src/clock.js";
+import { clockOf, inVideo } from "../src/clock.js";
 import { exportPageOf, recordingOf } from "../src/export.js";
 import type { ProofEvent, ProofRun, ProvenFlow } from "../src/types.js";
 import { planted } from "./faults.js";
@@ -72,8 +72,8 @@ async function deckOf(section: Locator): Promise<{ time: number; paused: boolean
 }
 
 /** When the player shows something said. */
-function momentOf(flow: ProvenFlow, event: ProofEvent): number {
-  return clockOf(flow).moments[flow.events.indexOf(event)]!;
+function momentOf(flow: ProvenFlow, event: ProofEvent, check?: number): number {
+  return clockOf(flow, check).moments[flow.events.indexOf(event)]!;
 }
 
 /** The names of the server's work in each step, as the run says it and as a list on screen says it. */
@@ -180,7 +180,7 @@ async function checkExport(): Promise<void> {
       .evaluate(async ([film, seen]) => {
         await window.show(film!, seen!);
         return [...document.querySelectorAll("#rows .r > span:nth-child(2)")].map((each) => each.textContent!.split(" · ")[0]!.trim());
-      }, [event.at + 0.02, momentOf(signIn, event) + 0.02])
+      }, [event.at + 0.02, momentOf(signIn, event, inVideo) + 0.02])
       .catch(() => ["it broke"]);
     if (JSON.stringify(names.sort()) !== JSON.stringify(rowsOf(signIn, step).slice(0, 8))) right = false;
   }
@@ -191,7 +191,7 @@ async function checkExport(): Promise<void> {
   const failing: Page = await open(notYet);
   const failed = notYet.events.find((event) => event.kind === "fail")!;
   const reason = async (after: number): Promise<string> => {
-    await failing.evaluate(([film, seen]) => window.show(film!, seen!), [failed.at + after, momentOf(notYet, failed) + after]);
+    await failing.evaluate(([film, seen]) => window.show(film!, seen!), [failed.at + after, momentOf(notYet, failed, inVideo) + after]);
     return failing.locator("#error").evaluate((box) => ((box as HTMLElement).hidden ? "" : (box.textContent ?? "")));
   };
   expectThat((await reason(-0.1)) === "" && (await reason(0.05)).includes('Saw "Ada".'), "export: it says why, from the moment it failed");

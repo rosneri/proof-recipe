@@ -3,7 +3,7 @@ import { availableParallelism } from "node:os";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { reelSource, reelStyle } from "./reel-view.js";
-import { clockOf, clockText, type Hold } from "./clock.js";
+import { clockOf, clockText, inVideo, type Hold } from "./clock.js";
 import { linkOf } from "./about.js";
 import { Mistake } from "./mistake.js";
 import { named, noneNamed } from "./named.js";
@@ -75,7 +75,7 @@ export function cardSeconds({ title, scenario, description }: Pick<ProvenFlow, "
  * check and click. Without the holds each moment keeps the time it has with them.
  */
 export function framesOf(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, length: number, fps: number, hold = true): Shown[] {
-  const { holds } = clockOf(flow);
+  const { holds } = clockOf(flow, inVideo);
   const frames: Shown[] = [];
   let held = 0;
   let from = 0;
@@ -97,7 +97,7 @@ const after = 0.4;
 
 /** The frames around each check and failure, and the last ones. */
 export function cutTo(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, frames: Shown[]): Shown[] {
-  const told: Hold[] = clockOf(flow).holds.filter(({ event }) => event !== undefined && ["check", "fail"].includes(flow.events[event]!.kind));
+  const told: Hold[] = clockOf(flow, inVideo).holds.filter(({ event }) => event !== undefined && ["check", "fail"].includes(flow.events[event]!.kind));
   if (told.length === 0) return frames;
   return frames.filter(({ film, seen }) => told.some((hold) => film >= hold.at - before && film <= hold.at + after && seen < hold.seen + hold.for + after + 1e-6));
 }
@@ -596,7 +596,7 @@ function sceneOf(seen) {
 
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
 export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; rows?: number; where?: string; subject?: string; cut?: boolean } = {}): string {
-  const { holds, moments } = clockOf(flow);
+  const { holds, moments } = clockOf(flow, inVideo);
   const settings = { said: saidOf(flow), moments, holds, where: options.where, subject: options.subject, cut: options.cut ?? false, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, rows: options.rows ?? 8, sourceFps: recordedFps };
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${escaped(flow.flow)}</title>
@@ -695,7 +695,7 @@ export async function pictureOf(browser: Browser, flow: ProvenFlow, recordings: 
     const page = await context.newPage();
     await page.goto(`${origin}/export`);
     await page.evaluate(() => window.ready);
-    const told: Hold[] = clockOf(flow).holds.filter(({ event }) => event !== undefined);
+    const told: Hold[] = clockOf(flow, inVideo).holds.filter(({ event }) => event !== undefined);
     const last = (kind: string): Hold | undefined => told.filter(({ event }) => flow.events[event!]!.kind === kind).at(-1);
     const at: Hold | undefined = last("fail") ?? last("check");
     await page.evaluate(([film, seen, card]) => window.show(film, seen, card), [at?.at ?? 0, (at?.seen ?? 0) + 0.01, at === undefined] as const);
