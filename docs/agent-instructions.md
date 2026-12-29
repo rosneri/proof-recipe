@@ -34,6 +34,7 @@ test("a member changes their display name", {
 
 - A step is what a person does. A check is what they see, and it has to test something: an `expect`, or a wait for
   something named. A click or a pause is refused, and so is a forgotten `await`.
+- A check a viewer needs longer to read takes `{ pause: 3 }`: seconds, up to 10.
 - Write titles, steps and descriptions for someone who has not seen the code: no ticket numbers, no short labels.
 - `actors.open("member")` starts signed in when `signedIn` in the config has that person. Passwords come from the
   environment, never from a file. Open a second person for what someone else sees.

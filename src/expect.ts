@@ -19,6 +19,10 @@ function pageOf(actual: unknown): unknown {
   return it?._type === "Page" ? it : it?._frame?._page;
 }
 
+function elementOf(actual: unknown): unknown {
+  return typeof actual === "object" && actual !== null && "_selector" in actual && "_frame" in actual ? actual : undefined;
+}
+
 /** What was compared instead of what it shows or gives, or undefined for a real value. */
 function hollow(actual: unknown): string | undefined {
   if (typeof actual !== "object" || actual === null) return undefined;
@@ -39,7 +43,7 @@ function matchersOf(matchers: Matchers, actual: unknown, promised = false): Matc
       return (...args: unknown[]): unknown => {
         const nothing: string | undefined = !promised && comparing.test(name) && !waiting.test(name) ? hollow(actual) : undefined;
         try {
-          return following(() => (value as (...all: unknown[]) => unknown)(...args), { page: pageOf(actual), ...(nothing && { nothing }) });
+          return following(() => (value as (...all: unknown[]) => unknown)(...args), { page: pageOf(actual), element: elementOf(actual), ...(nothing && { nothing }) });
         } catch (error) {
           return refused(error);
         }

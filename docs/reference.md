@@ -85,6 +85,8 @@ Makes a video (MP4) of each proof of a player, with its story drawn on. Without 
 | `--fps <number>` | Pictures a second, 1 to 60; 25 when left out |  |
 | `-c`, `--config <file>` | The config whose runs are meant, when there are several |  |
 | `--no-layout` | The recording of the app alone: no card, steps, captions, timeline or stops |  |
+| `--pause <seconds>` | How long the video stands on each check, up to 10; 1.5 when left out; a check with its own pause keeps it |  |
+| `--minimal` | Only the recording and the caption of each check |  |
 | `--no-panel` | Leave the steps at the side out |  |
 | `--no-hold` | Don't stand still at checks and clicks |  |
 

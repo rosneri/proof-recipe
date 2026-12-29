@@ -94,6 +94,7 @@ jq -r '.flows[] | select(.triedAgain | not) | select(.verdict != "proved") | "\(
 | `tested` | What a check tested, in words |
 | `soft` | On a fail: `expect.soft` said it, so the flow went on |
 | `severity` | `critical`, `major` or `minor`. Left out it counts as major |
+| `pause` | Seconds a viewer stands on this check, when the flow says so |
 | `why` | Why it failed: a `Why` |
 | `outside` | It broke here, outside any check |
 | `page`, `also` | Which of the `clips` it is about, and the other pages it looked at |

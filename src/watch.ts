@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { plain, thingOf } from "./why.js";
 
 /**
@@ -24,6 +24,8 @@ export interface Tested {
   nothing?: string;
   /** The page it looks at, when it says so itself. */
   page?: Page;
+  /** The element it looks at, when it was written with this tool's `expect`. */
+  element?: Locator;
   /** Someone holds its promise as `following` gave it, so a check that is handed it knows. */
   followed?: true;
   /** That promise was waited for outside a check, perhaps as part of another one. */
@@ -57,7 +59,7 @@ export function answerFor(promise: unknown): Tested | undefined {
 }
 
 /** Calls an assertion or a wait, and remembers which one the promise it gives is of. */
-export function following<T>(work: () => T, about: { page?: unknown; nothing?: string } = {}): T {
+export function following<T>(work: () => T, about: { page?: unknown; element?: unknown; nothing?: string } = {}): T {
   const before = beginning;
   const mine: Tested[] = [];
   beginning = mine;
@@ -68,6 +70,7 @@ export function following<T>(work: () => T, about: { page?: unknown; nothing?: s
     beginning = before;
     if (mine[0] && about.nothing) mine[0].nothing = about.nothing;
     if (mine[0] && about.page) mine[0].page = about.page as Page;
+    if (mine[0] && about.element) mine[0].element = about.element as Locator;
   }
   const [tested] = mine;
   if (!tested || !(given instanceof Promise)) return given;

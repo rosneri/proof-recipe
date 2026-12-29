@@ -67,5 +67,8 @@ describe("the clock of an exported video", () => {
     const clicked: Touch = { at: 0.5, page: 0, kind: "click", x: 0.5, y: 0.5 };
     expect(clockOf({ events: [{ at: 0, kind: "step", text: "Save it" }, { at: 1, kind: "step", text: "Again" }], touches: [clicked] }, 0.8).holds).toEqual([]);
     expect(clockOf({ events: [{ at: 1, kind: "fail", text: "x".repeat(400) }] }, 0.8).holds[0]!.for).toBe(3.5);
+    expect(clockOf({ events: [{ at: 1, kind: "fail", text: "No" }] }, 5).holds[0]!.for).toBe(5);
+    const own = { events: [{ at: 1, kind: "check" as const, text: "Yes", pause: 4 }] };
+    expect([clockOf(own, 1.5).holds[0]!.for, clockOf(own).holds[0]!.for]).toEqual([4, 4]);
   });
 });

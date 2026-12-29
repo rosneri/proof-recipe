@@ -25,6 +25,8 @@ export const exportCommand: Command = {
     { name: "fps", takes: "<number>", says: "Pictures a second, 1 to 60; 25 when left out" },
     configFlag,
     { name: "no-layout", says: "The recording of the app alone: no card, steps, captions, timeline or stops" },
+    { name: "pause", takes: "<seconds>", says: "How long the video stands on each check, up to 10; 1.5 when left out; a check with its own pause keeps it" },
+    { name: "minimal", says: "Only the recording and the caption of each check" },
     { name: "no-panel", says: "Leave the steps at the side out" },
     { name: "no-hold", says: "Don't stand still at checks and clicks" },
     { name: "no-slow", says: "The old name of --no-hold", old: true },
@@ -43,6 +45,12 @@ function fpsOf(asked: string): number {
   const fps = Number(asked);
   if (!(fps >= 1 && fps <= 60)) throw new Mistake(`--fps is a number from 1 to 60, such as 25, not "${asked}".`);
   return fps;
+}
+
+function pauseOf(asked: string): number {
+  const seconds = Number(asked);
+  if (!(seconds >= 0 && seconds <= 10)) throw new Mistake(`--pause is a number of seconds from 0 to 10, such as 2, not "${asked}".`);
+  return seconds;
 }
 
 function mostOf(asked: string): number {
@@ -64,6 +72,7 @@ export async function exportPlayer(typed: string[]): Promise<number> {
   if (names.length > 1) throw new Mistake(`One player at a time, not ${names.length}. To export one proof of it, use --flow.`);
   const size = sizeOf(flags.get("size")?.[0] ?? "1920x1080");
   const fps: number = fpsOf(flags.get("fps")?.[0] ?? "25");
+  const pause: number | undefined = flags.has("pause") ? pauseOf(flags.get("pause")![0]!) : undefined;
   const most: number | undefined = flags.has("max") ? mostOf(flags.get("max")![0]!) : undefined;
   const config: string | undefined = flags.get("config")?.at(-1);
   const player: string | undefined = names[0] === undefined ? newestRun(config) : playerPage(names[0]);
@@ -83,6 +92,8 @@ export async function exportPlayer(typed: string[]): Promise<number> {
       cut: flags.has("cut"),
       tooLarge: (file) => large.push(file),
       layout: !flags.has("no-layout"),
+      ...(pause !== undefined && { pause }),
+      minimal: flags.has("minimal"),
       panel: !flags.has("no-panel"),
       hold: !flags.has("no-hold") && !flags.has("no-slow"),
       ...size,
