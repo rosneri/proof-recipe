@@ -24,6 +24,8 @@ export interface ExportOptions {
   height?: number;
   /** Frames per second. Default 25, the rate Playwright records at. */
   fps?: number;
+  /** Draw the layout around the recording. Default true; false gives the recording alone, with no card and no stops. */
+  layout?: boolean;
   /** Show the side panel with the steps and the server's work. Default true; false keeps captions and the timeline. */
   panel?: boolean;
   /** Stand still at each check long enough to read it, as the player does. Default true. */
@@ -477,7 +479,7 @@ const pictureOf = async (area) => {
 };
 
 /** Makes the frames from one place to another, and hands them over in order. */
-window.make = async ({ times, first, width, height, fps, config, every }) => {
+window.make = async ({ times, first, width, height, fps, config, every, bare }) => {
   video.frozen = true;
   const time = $("time");
   time.textContent = clock(length) + " / " + clock(length);
@@ -526,34 +528,38 @@ window.make = async ({ times, first, width, height, fps, config, every }) => {
     const reading = settings.holds.some((hold) => hold.event !== undefined && hold.seen <= seen + 1e-6 && seen < hold.seen + hold.for);
     video.pointAt(settings.holds, seen, false, !reading);
     await video.stilled;
-    // What stands still needs few pictures. The line of the timeline goes on.
+    // The card needs few pictures. A proof gets every one, or the line of its timeline jumps.
     const still = card ? "card" : JSON.stringify([film, video.laid, video.pointing.node.hidden ? "" : seen, sceneOf(seen)]);
-    const rest = still === before && index - last < (card ? fps : Math.max(1, Math.round(fps / 5)));
+    const rest = !bare && card && still === before && index - last < fps;
     before = still;
     if (rest && index < times.length - 1) continue;
     last = index;
     const wanted = card ? "card" : sceneOf(seen);
-    if (wanted !== key) {
+    if (!bare && wanted !== key) {
       if (scene) scene.close();
       scene = await pictureOf();
       key = wanted;
     }
-    to.drawImage(scene, 0, 0, width, height);
+    if (bare) { to.fillStyle = "#000"; to.fillRect(0, 0, width, height); }
+    else to.drawImage(scene, 0, 0, width, height);
     if (now && !video.laid) {
       if (!readers.has(now.file)) readers.set(now.file, (await decoded(now.file)) || soughtIn(now.video));
       const picture = await readers.get(now.file)(now.at);
       if (picture) {
         const own = { width: picture.displayWidth || picture.videoWidth, height: picture.displayHeight || picture.videoHeight };
-        const scale = Math.min(reelAt.width / own.width, reelAt.height / own.height);
+        const box = bare ? { x: 0, y: 0, width, height } : reelAt;
+        const scale = Math.min(box.width / own.width, box.height / own.height);
         to.save();
-        to.beginPath();
-        to.roundRect(stageAt.x, stageAt.y, stageAt.width, stageAt.height, 12 * ratio);
-        to.clip();
-        to.drawImage(picture, reelAt.x + (reelAt.width - own.width * scale) / 2, reelAt.y + (reelAt.height - own.height * scale) / 2, own.width * scale, own.height * scale);
+        if (!bare) {
+          to.beginPath();
+          to.roundRect(stageAt.x, stageAt.y, stageAt.width, stageAt.height, 12 * ratio);
+          to.clip();
+        }
+        to.drawImage(picture, box.x + (box.width - own.width * scale) / 2, box.y + (box.height - own.height * scale) / 2, own.width * scale, own.height * scale);
         to.restore();
       }
     }
-    if (!card) {
+    if (!bare && !card) {
       drawPointing(to);
       const x = line.x + (seen / length) * line.width;
       if (x > line.x) to.drawImage(played, 0, 0, (x * played.width) / width, played.height, 0, strip.y, x, strip.height);
@@ -617,7 +623,7 @@ declare global {
     ready: Promise<number>;
     /** Puts the page itself at a moment, with the recording as a video in it. The checks look at it that way. */
     show(film: number, seen: number, card?: boolean): Promise<void>;
-    make(part: { times: Shown[]; first: number; width: number; height: number; fps: number; config: Record<string, unknown>; every: number }): Promise<{ data: string; fullRange: boolean } | null>;
+    make(part: { times: Shown[]; first: number; width: number; height: number; fps: number; config: Record<string, unknown>; every: number; bare: boolean }): Promise<{ data: string; fullRange: boolean } | null>;
     snap(clip?: Area): Promise<string>;
     give(chunks: EncodedChunk[], done: number): Promise<void>;
   }
@@ -733,8 +739,8 @@ export async function exportFlow(browser: Browser, flow: ProvenFlow, recordings:
       return { page, length };
     };
     const first = await opened();
-    const card: Shown[] = options.card === false ? [] : Array.from({ length: Math.round(cardSeconds(flow) * fps) }, () => ({ film: 0, seen: 0, card: true as const }));
-    const whole: Shown[] = framesOf(flow, first.length, fps, options.hold ?? options.slow ?? true);
+    const card: Shown[] = options.card === false || options.layout === false ? [] : Array.from({ length: Math.round(cardSeconds(flow) * fps) }, () => ({ film: 0, seen: 0, card: true as const }));
+    const whole: Shown[] = framesOf(flow, first.length, fps, options.layout !== false && (options.hold ?? options.slow ?? true));
     const times: Shown[] = [...card, ...(options.cut ? cutTo(flow, whole) : whole)];
     total = times.length;
 
@@ -757,7 +763,7 @@ export async function exportFlow(browser: Browser, flow: ProvenFlow, recordings:
     const parts = Array.from({ length: workers }, (_, index) => ({ from: index * per, times: times.slice(index * per, (index + 1) * per) })).filter((part) => part.times.length > 0);
     const make = async ({ from, times: own }: (typeof parts)[number], index: number) => {
       const { page } = index === 0 ? first : await opened();
-      const description = await page.evaluate((part) => window.make(part), { times: own, first: from, width, height, fps, config: canMp4 ? h264 : vp9, every });
+      const description = await page.evaluate((part) => window.make(part), { times: own, first: from, width, height, fps, config: canMp4 ? h264 : vp9, every, bare: options.layout === false });
       const frames: EncodedFrame[] = given.get(page)!;
       await page.close();
       return { description, frames };

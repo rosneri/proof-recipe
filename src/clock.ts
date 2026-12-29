@@ -29,7 +29,7 @@ const shortest = 0.8;
 const longest = 3.5;
 /** Letters read in a second. Whoever needs longer can pause, or slow the player down. */
 const pace = 40;
-/** How long an exported video stands on a check that held: a viewer of a video only glances at it. */
+/** How long an exported video stands on a check that held. It stands at no click or step: a viewer sees that as stutter. */
 export const inVideo = 0.8;
 /** For a click: long enough to see where the pointer goes. Less when there are many. */
 const pointing = 0.5;
@@ -55,7 +55,7 @@ function wanted(event: ProofEvent): number {
 
 type Watched = Pick<ProvenFlow, "events" | "touches" | "cuts">;
 
-/** `check` is how long to stand on a check that held, instead of its reading time. A failure always gets that. */
+/** With `check`, the clock of a video: it stands that long on a check that held, on a failure to read it, and nowhere else. */
 export function clockOf({ events, touches = [], cuts = [] }: Watched, check?: number): Clock {
   const holds: Hold[] = [];
   const moments: number[] = [];
@@ -67,7 +67,7 @@ export function clockOf({ events, touches = [], cuts = [] }: Watched, check?: nu
     holds.push({ at: stands, seen: stands + held, for: long, ...what });
     held += long;
   };
-  const pointed: number[] = touches.flatMap((touch, index) => (touch.at <= 0 ? [] : [index]));
+  const pointed: number[] = touches.flatMap((touch, index) => (touch.at <= 0 || check !== undefined ? [] : [index]));
   const long: number = pointed.length > many ? pointingAtMany : pointing;
   const pointAt = (until: number): void => {
     while (pointed.length > 0 && touches[pointed[0]!]!.at <= until) {
@@ -87,7 +87,7 @@ export function clockOf({ events, touches = [], cuts = [] }: Watched, check?: nu
       const until: number | undefined = events[index + 1]?.at;
       const between: number = until === undefined ? 0 : pointed.filter((touch) => touches[touch]!.at <= until).length * long;
       const lacking: number = until === undefined ? 0 : wanted(event) - (until - event.at) - between;
-      if (lacking > 0.1) hold(event.at, Math.round(lacking * 10) / 10, { event: index });
+      if (lacking > 0.1 && check === undefined) hold(event.at, Math.round(lacking * 10) / 10, { event: index });
       return;
     }
     // The flow does nothing on the page before that. The app may bring another one up.

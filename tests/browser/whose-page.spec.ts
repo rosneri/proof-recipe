@@ -227,6 +227,9 @@ test("a video can be cut to its checks, and kept under a size", async ({ browser
   const cut = await exportFlow(browser, { ...flow, events: flow.events.slice(0, flow.events.findIndex((event) => event.kind === "check") + 1) }, films, { width: 640, height: 360, cut: true });
   expect(cut.length).toBeLessThan(whole.length - 2);
   expect(cut.video.length).toBeLessThan(whole.video.length);
+  // The recording alone: no card before it, and no stops in it.
+  const bare = await exportFlow(browser, flow, films, { width: 640, height: 360, layout: false });
+  expect(bare.length).toBeLessThan(whole.length - cardSeconds(flow) - 0.5);
 });
 
 test("a player someone sent, under any name, makes videos beside it", async ({ browser }) => {

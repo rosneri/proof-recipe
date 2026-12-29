@@ -9,7 +9,10 @@ when a proof's result, or what you get, can change.
 
 - A proof stands still for about half as long at each check, step and click, in the player and in the exported video. So a
   video is much shorter. A player made before is timed the new way when you export it with this version.
-- An exported video stands on a check that held for only 0.8 seconds. A failure still stays long enough to read.
+- An exported video stands on a check that held for only 0.8 seconds, and not at clicks or steps. A failure still stays
+  long enough to read. It no longer rings where a click was.
+- The line of the timeline in an exported video moves on every picture.
+- New: `export --no-layout` gives the recording of the app alone.
 - An exported video is no longer smeared for a moment after the picture changes. A video is a little larger.
 
 ## 4.1.0

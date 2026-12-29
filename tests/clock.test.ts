@@ -64,6 +64,8 @@ describe("the clock a proof is watched by", () => {
 describe("the clock of an exported video", () => {
   it("stands only briefly on a check that held, and long enough on a failure", () => {
     expect(clockOf({ events: slow }, 0.8).holds.map((hold) => hold.for)).toEqual([0.8, 0.8, 0.8]);
+    const clicked: Touch = { at: 0.5, page: 0, kind: "click", x: 0.5, y: 0.5 };
+    expect(clockOf({ events: [{ at: 0, kind: "step", text: "Save it" }, { at: 1, kind: "step", text: "Again" }], touches: [clicked] }, 0.8).holds).toEqual([]);
     expect(clockOf({ events: [{ at: 1, kind: "fail", text: "x".repeat(400) }] }, 0.8).holds[0]!.for).toBe(3.5);
   });
 });
