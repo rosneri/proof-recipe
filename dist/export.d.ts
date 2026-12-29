@@ -6,6 +6,8 @@ export interface ExportOptions {
     height?: number;
     /** Frames per second. Default 25, the rate Playwright records at. */
     fps?: number;
+    /** Draw the layout around the recording. Default true; false gives the recording alone, with no card and no stops. */
+    layout?: boolean;
     /** Show the side panel with the steps and the server's work. Default true; false keeps captions and the timeline. */
     panel?: boolean;
     /** Stand still at each check long enough to read it, as the player does. Default true. */
@@ -20,7 +22,7 @@ export interface ExportOptions {
     subject?: string;
     /** @deprecated Say `hold`. */
     slow?: boolean;
-    /** Target bitrate in bits per second. Default 2 Mb/s for a video of the default size, and as much less for a smaller one. */
+    /** Target bitrate in bits per second. Default 8 Mb/s for a video of the default size, and as much less for a smaller one. */
     bitrate?: number;
     /** Pages filming at once, each encoding its own part. Default: two, on more than one core. */
     parallel?: number;
@@ -69,6 +71,7 @@ declare global {
             fps: number;
             config: Record<string, unknown>;
             every: number;
+            bare: boolean;
         }): Promise<{
             data: string;
             fullRange: boolean;

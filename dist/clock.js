@@ -1,11 +1,13 @@
 import { withoutRetries } from "./result.js";
-const shortest = 1.4;
-const longest = 7;
-/** Letters read in a second, slowly enough for someone new to the app. */
-const pace = 20;
+const shortest = 0.8;
+const longest = 3.5;
+/** Letters read in a second. Whoever needs longer can pause, or slow the player down. */
+const pace = 40;
+/** How long an exported video stands on a check that held. It stands at no click or step: a viewer sees that as stutter. */
+export const inVideo = 0.8;
 /** For a click: long enough to see where the pointer goes. Less when there are many. */
-const pointing = 0.7;
-const pointingAtMany = 0.4;
+const pointing = 0.5;
+const pointingAtMany = 0.3;
 const many = 20;
 /**
  * A recording runs a little behind the page. A check holds the moment something shows, and that is on
@@ -16,13 +18,14 @@ export const behind = 0.1;
 const frame = 0.04;
 function readingTime({ text, why }) {
     const letters = text.length + (why?.sentence.length ?? 0);
-    return Math.round(Math.min(longest, Math.max(shortest, 0.8 + letters / pace)) * 10) / 10;
+    return Math.round(Math.min(longest, Math.max(shortest, 0.4 + letters / pace)) * 10) / 10;
 }
 /** How long a step or a hint should be on screen, with whatever happens meanwhile. */
 function wanted(event) {
     return event.kind === "step" ? Math.min(2, readingTime(event)) : event.kind === "hint" ? Math.min(4, readingTime(event)) : 0;
 }
-export function clockOf({ events, touches = [], cuts = [] }) {
+/** With `check`, the clock of a video: it stands that long on a check that held, on a failure to read it, and nowhere else. */
+export function clockOf({ events, touches = [], cuts = [] }, check) {
     const holds = [];
     const moments = [];
     let held = 0;
@@ -33,7 +36,7 @@ export function clockOf({ events, touches = [], cuts = [] }) {
         holds.push({ at: stands, seen: stands + held, for: long, ...what });
         held += long;
     };
-    const pointed = touches.flatMap((touch, index) => (touch.at <= 0 ? [] : [index]));
+    const pointed = touches.flatMap((touch, index) => (touch.at <= 0 || check !== undefined ? [] : [index]));
     const long = pointed.length > many ? pointingAtMany : pointing;
     const pointAt = (until) => {
         while (pointed.length > 0 && touches[pointed[0]].at <= until) {
@@ -53,7 +56,7 @@ export function clockOf({ events, touches = [], cuts = [] }) {
             const until = events[index + 1]?.at;
             const between = until === undefined ? 0 : pointed.filter((touch) => touches[touch].at <= until).length * long;
             const lacking = until === undefined ? 0 : wanted(event) - (until - event.at) - between;
-            if (lacking > 0.1)
+            if (lacking > 0.1 && check === undefined)
                 hold(event.at, Math.round(lacking * 10) / 10, { event: index });
             return;
         }
@@ -61,7 +64,7 @@ export function clockOf({ events, touches = [], cuts = [] }) {
         const next = [...cuts, ...touches].map((each) => each.at).filter((at) => at > event.at);
         const at = Math.max(event.at, stands, Math.min(event.at + behind, Math.min(...next) - frame));
         moments.push(at + held);
-        hold(at, readingTime(event), { event: index });
+        hold(at, event.kind === "check" && check !== undefined ? check : readingTime(event), { event: index });
     });
     pointAt(Number.POSITIVE_INFINITY);
     return { holds, moments };

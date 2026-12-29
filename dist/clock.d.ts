@@ -20,13 +20,16 @@ export interface Clock {
     /** When each event comes, in the order of the proof's events. */
     moments: number[];
 }
+/** How long an exported video stands on a check that held. It stands at no click or step: a viewer sees that as stutter. */
+export declare const inVideo = 0.8;
 /**
  * A recording runs a little behind the page. A check holds the moment something shows, and that is on
  * film only after this. The proof waits as long after a check before it does anything on the page.
  */
 export declare const behind = 0.1;
 type Watched = Pick<ProvenFlow, "events" | "touches" | "cuts">;
-export declare function clockOf({ events, touches, cuts }: Watched): Clock;
+/** With `check`, the clock of a video: it stands that long on a check that held, on a failure to read it, and nowhere else. */
+export declare function clockOf({ events, touches, cuts }: Watched, check?: number): Clock;
 /** When a moment of the recording is seen. */
 export declare function seenAt({ holds }: Clock, at: number): number;
 /** "0:42", "12:07". */
