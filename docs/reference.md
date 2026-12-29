@@ -84,6 +84,7 @@ Makes a video (MP4) of each proof of a player, with its story drawn on. Without 
 | `--size <width>x<height>` | The size of the video; 1920x1080 when left out |  |
 | `--fps <number>` | Pictures a second, 1 to 60; 25 when left out |  |
 | `-c`, `--config <file>` | The config whose runs are meant, when there are several |  |
+| `--no-layout` | The recording of the app alone: no card, steps, captions, timeline or stops |  |
 | `--no-panel` | Leave the steps at the side out |  |
 | `--no-hold` | Don't stand still at checks and clicks |  |
 

@@ -1,6 +1,6 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
-import { clockOf } from "../src/clock.js";
+import { clockOf, inVideo } from "../src/clock.js";
 import { exportPageOf, recordingOf } from "../src/export.js";
 import type { ProofRun } from "../src/types.js";
 import { fileURLToPath } from "node:url";
@@ -263,7 +263,7 @@ try {
     await exported.evaluate(() => window.ready);
     let overlapped = 0, inside = 0, frames = 0;
     for (const event of flow.events.filter((each) => each.kind === "check" || each.kind === "fail")) {
-      await exported.evaluate(([film, seen]) => window.show(film!, seen!), [event.at, clockOf(flow).moments[flow.events.indexOf(event)]!]);
+      await exported.evaluate(([film, seen]) => window.show(film!, seen!), [event.at, clockOf(flow, inVideo).moments[flow.events.indexOf(event)]!]);
       const boxes = await exported.evaluate(() => {
         return {
           video: document.querySelector(".reel")!.getBoundingClientRect().toJSON(),

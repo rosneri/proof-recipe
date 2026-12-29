@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { cardSeconds, exportFlow, exportPageOf, exportRun, exportWithin, framesOf, recordingsOf, type Shown } from "../../src/export";
 import { runIn } from "../../src/update";
-import { clockOf } from "../../src/clock";
+import { clockOf, inVideo } from "../../src/clock";
 import type { ProvenFlow } from "../../src/types";
 import { prove, type Proven } from "./prove";
 import { html, startSite, type Site } from "./site";
@@ -198,7 +198,7 @@ test("the video is an MP4 that shows what the export page shows, from the card t
   const devtools = await context.newCDPSession(shown);
   const pictured = async (): Promise<Buffer> => Buffer.from((await devtools.send("Page.captureScreenshot", { format: "png" })).data, "base64");
   // In the middle of what each check says, and on the card.
-  const looked = [10, ...flow.events.flatMap((event, index) => (event.kind === "check" ? [times.findIndex((time) => !time.card && time.seen >= clockOf(flow).moments[index]! + 0.6)] : []))];
+  const looked = [10, ...flow.events.flatMap((event, index) => (event.kind === "check" ? [times.findIndex((time) => !time.card && time.seen >= clockOf(flow, inVideo).moments[index]! + 0.6)] : []))];
   for (const index of looked) {
     const { film, seen, card } = times[index]!;
     await shown.evaluate((at) => window.show(at.film, at.seen, at.card), { film, seen, card });
@@ -227,6 +227,9 @@ test("a video can be cut to its checks, and kept under a size", async ({ browser
   const cut = await exportFlow(browser, { ...flow, events: flow.events.slice(0, flow.events.findIndex((event) => event.kind === "check") + 1) }, films, { width: 640, height: 360, cut: true });
   expect(cut.length).toBeLessThan(whole.length - 2);
   expect(cut.video.length).toBeLessThan(whole.video.length);
+  // The recording alone: no card before it, and no stops in it.
+  const bare = await exportFlow(browser, flow, films, { width: 640, height: 360, layout: false });
+  expect(bare.length).toBeLessThan(whole.length - cardSeconds(flow) - 0.5);
 });
 
 test("a player someone sent, under any name, makes videos beside it", async ({ browser }) => {
