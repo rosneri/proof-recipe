@@ -13,6 +13,7 @@ when a proof's result, or what you get, can change.
 
 - A player plays its recordings in a viewer that puts the page together piece by piece, such as a chat's preview of an
   HTML file. There it said "It should be beside this page".
+- A mark on the timeline keeps the keyboard's focus when a recording's length arrives.
 
 ## 4.3.0
 

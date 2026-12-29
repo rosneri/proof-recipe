@@ -627,7 +627,10 @@ function playerOf(entry) {
       mark.addEventListener("blur", () => { tip.hidden = true; });
       return { node: mark, event };
     });
+    // The marks are laid again when a recording's length arrives: the one with the focus keeps it.
+    const held = [...markBox.children].indexOf(document.activeElement);
     markBox.replaceChildren(...markNodes.map((each) => each.node));
+    if (held >= 0 && markNodes[held]) markNodes[held].node.focus({ preventScroll: true });
     showStanding();
     segments.replaceChildren(...steps.map((step, index) => {
       const from = index === 0 ? 0 : timeOf(step.title);
