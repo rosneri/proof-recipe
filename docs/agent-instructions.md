@@ -51,6 +51,10 @@ Never weaken a check to make it pass, and say so when you can't fix it.
 - Give the person the player it names (`proof/out/<run>/index.html`), one file with everything inside, and reply from
   the `summary.md` beside it, never from memory of the run. Say which version was proved, as it stands there. When that
   is "not known", pass `--commit` next time.
+- To show it as a claude.ai artifact, or anywhere that takes only one HTML file (a chat that previews attachments too):
+  `npx proof-recipe artifact <run folder>` writes `artifact.html`, with the recordings inside it. Publish that file as
+  the artifact, private, and give the link. Don't rewrite the player, cut anything out of it, or publish `index.html`
+  from a run whose recordings are beside it. When it says the page is too large, take one proof with `--flow`.
 - Read "What the file carries" first. If it says "Not safe to send", don't: hide what was found with `mask` in the
   config's `use`, and record again. Mask what a reader has no business seeing.
 - `--title "Checkout with PayPal" --link <address of the change>` says at the top what the proofs are about.

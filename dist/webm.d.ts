@@ -13,6 +13,46 @@ export interface WebmTrack {
     /** Frames per second, written as the track's default frame duration. */
     fps: number;
 }
+export declare const ids: {
+    readonly ebml: 440786851;
+    readonly ebmlVersion: 17030;
+    readonly ebmlReadVersion: 17143;
+    readonly ebmlMaxIdLength: 17138;
+    readonly ebmlMaxSizeLength: 17139;
+    readonly docType: 17026;
+    readonly docTypeVersion: 17031;
+    readonly docTypeReadVersion: 17029;
+    readonly segment: 408125543;
+    readonly seekHead: 290298740;
+    readonly seek: 19899;
+    readonly seekId: 21419;
+    readonly seekPosition: 21420;
+    readonly info: 357149030;
+    readonly timecodeScale: 2807729;
+    readonly muxingApp: 19840;
+    readonly writingApp: 22337;
+    readonly duration: 17545;
+    readonly tracks: 374648427;
+    readonly trackEntry: 174;
+    readonly trackNumber: 215;
+    readonly trackUid: 29637;
+    readonly trackType: 131;
+    readonly flagLacing: 156;
+    readonly codecId: 134;
+    readonly defaultDuration: 2352003;
+    readonly video: 224;
+    readonly pixelWidth: 176;
+    readonly pixelHeight: 186;
+    readonly cluster: 524531317;
+    readonly timecode: 231;
+    readonly simpleBlock: 163;
+    readonly cues: 475249515;
+    readonly cuePoint: 187;
+    readonly cueTime: 179;
+    readonly cueTrackPositions: 183;
+    readonly cueTrack: 247;
+    readonly cueClusterPosition: 241;
+};
 /**
  * Writes one video track as a WebM file with a seek head and cues, so players can seek in it.
  * The first frame must be a key frame.

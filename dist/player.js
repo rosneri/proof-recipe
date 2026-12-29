@@ -4,6 +4,7 @@ import { beforeOf, changesOf } from "./changes.js";
 import { clockOf, failedAt } from "./clock.js";
 import { contentsOf, isUnsafe } from "./contents.js";
 import { pagesOf, pagesSvg, sequenceOf, sequenceSvg } from "./diagram.js";
+import { canvasFilmSource } from "./page/canvas-film.js";
 import { compareSource } from "./page/compare.js";
 import { deckSource } from "./page/deck.js";
 import { partsSource } from "./page/parts.js";
@@ -20,7 +21,7 @@ import { notKnown, shortVersionText, whereText } from "./version.js";
  * small: the result in plain words, then what the page needs to work, then its script. The heavy
  * parts (pictures, saved pages, recordings) follow, each on its own, and are read when needed.
  */
-const script = [reelSource, partsSource, deckSource, compareSource, proofSource, shellSource].join("\n");
+const script = [canvasFilmSource, reelSource, partsSource, deckSource, compareSource, proofSource, shellSource].join("\n");
 /** The page of a run. What `inside` holds plays from the one file, and the rest from files beside it. */
 export function playerOf(run, inside = {}) {
     return pageOf(playerDataOf(run, inside));

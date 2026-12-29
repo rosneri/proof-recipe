@@ -10,15 +10,20 @@ const about = json("about");
 const told = new Map(run.flows.map((flow, index) => [flow, about.flows[index]]));
 const came = (flow) => told.get(flow).said;
 
-/** A heavy part of this file. It is whole once something follows it, or the file has been read to its end. */
+/**
+ * A heavy part of this file. It is whole once something follows it, or the file has been read to its end. Some
+ * viewers don't read a file as a browser does: they put it into a page piece by piece, and this script runs before
+ * the pieces after it are there, in a page that says it is loaded. So a part that isn't there is waited for a while.
+ */
 function part(kind, name) {
   const find = () => document.querySelector('script[data-' + kind + '="' + CSS.escape(String(name)) + '"]');
   const whole = (node) => node && (node.nextElementSibling || document.readyState !== "loading");
   return new Promise((done) => {
+    let waits = 50;
     (function look() {
       const node = find();
       if (whole(node)) done(node.textContent);
-      else if (document.readyState !== "loading") done(undefined);
+      else if (document.readyState !== "loading" && (waits -= 1) < 0) done(undefined);
       else setTimeout(look, 60);
     })();
   });
@@ -37,15 +42,20 @@ function picture(file, alt, gone) {
   return image;
 }
 const films = new Map();
-function film(file) {
-  if (!about.media.includes(file)) return file;
-  if (!films.has(file)) films.set(file, part("film", file).then((data) => {
-    if (!data) return file;
+/** The bytes of a recording inside this file, or undefined. */
+function filmBytes(file) {
+  if (!about.media.includes(file)) return Promise.resolve(undefined);
+  return part("film", file).then((data) => {
+    if (!data) return undefined;
     const letters = atob(data);
     const bytes = new Uint8Array(letters.length);
     for (let at = 0; at < letters.length; at += 1) bytes[at] = letters.charCodeAt(at);
-    return URL.createObjectURL(new Blob([bytes], { type: "video/webm" }));
-  }));
+    return bytes;
+  });
+}
+function film(file) {
+  if (!about.media.includes(file)) return file;
+  if (!films.has(file)) films.set(file, filmBytes(file).then((bytes) => (bytes ? URL.createObjectURL(new Blob([bytes], { type: "video/webm" })) : file)));
   return films.get(file);
 }
 const savedPages = new Map();

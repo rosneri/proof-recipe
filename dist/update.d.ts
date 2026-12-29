@@ -63,6 +63,8 @@ export interface Update extends Pick<Merge, "changes" | "compared" | "replaced" 
 export declare function playerPage(path: string): string;
 /** The folder of the player at `path` (its folder or index.html), or an error that says there is none. */
 export declare function playerFolder(path: string): string;
+/** Reads a player. A file name in it that leads out of its folder is refused: a player can come from anyone. */
+export declare function readFrom(path: string): PlayerData;
 /** Updates the player in `target` in place. What it replaces is moved out of its folder, not deleted. */
 export declare function updateProofs(target: string, options: UpdateOptions): Update;
 /** The run a player shows. */

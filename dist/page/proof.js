@@ -211,7 +211,7 @@ function playerOf(entry) {
   const player = box("player");
   player.setAttribute("role", "group");
   player.setAttribute("aria-label", "Recording of " + entry.name);
-  const reel = reelOf(flow, (file) => (/\.webm$/.test(file) ? film(file) : pictureOf(file)));
+  const reel = reelOf(flow, (file) => (/\.webm$/.test(file) ? film(file) : pictureOf(file)), undefined, false, filmBytes);
   const deck = deckOf(reel, holds, (index) => !options.hold || (holds[index].event === undefined ? !options.clicks : !held(flow.events[holds[index].event])));
   player.deck = deck;
   const filmed = reel.clips.some((clip) => clip.file);
@@ -627,7 +627,10 @@ function playerOf(entry) {
       mark.addEventListener("blur", () => { tip.hidden = true; });
       return { node: mark, event };
     });
+    // The marks are laid again when a recording's length arrives: the one with the focus keeps it.
+    const held = [...markBox.children].indexOf(document.activeElement);
     markBox.replaceChildren(...markNodes.map((each) => each.node));
+    if (held >= 0 && markNodes[held]) markNodes[held].node.focus({ preventScroll: true });
     showStanding();
     segments.replaceChildren(...steps.map((step, index) => {
       const from = index === 0 ? 0 : timeOf(step.title);
