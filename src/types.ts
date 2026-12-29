@@ -59,6 +59,8 @@ export interface ProofEvent {
   missing?: string[];
   /** On a check or fail: how much it matters, when the test said (none counts as "major"). */
   severity?: Severity;
+  /** Seconds a viewer stands on this check, when the flow says so. */
+  pause?: number;
   /** On a step: the actor who acted in it (named by the test, else the first to navigate or send). */
   actor?: string;
 }

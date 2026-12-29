@@ -26,7 +26,7 @@ export interface ExportOptions {
   fps?: number;
   /** Draw the layout around the recording. Default true; false gives the recording alone, with no card and no stops. */
   layout?: boolean;
-  /** Seconds the video stands on each check. Default 0.8. */
+  /** Seconds the video stands on each check. Default 1.5. A check with a `pause` of its own keeps it. */
   pause?: number;
   /** Only the recording and the caption of each check: no card, side panel or timeline. Default false. */
   minimal?: boolean;

@@ -25,7 +25,7 @@ export const exportCommand: Command = {
     { name: "fps", takes: "<number>", says: "Pictures a second, 1 to 60; 25 when left out" },
     configFlag,
     { name: "no-layout", says: "The recording of the app alone: no card, steps, captions, timeline or stops" },
-    { name: "pause", takes: "<seconds>", says: "How long the video stands on each check, up to 10; 0.8 when left out" },
+    { name: "pause", takes: "<seconds>", says: "How long the video stands on each check, up to 10; 1.5 when left out; a check with its own pause keeps it" },
     { name: "minimal", says: "Only the recording and the caption of each check" },
     { name: "no-panel", says: "Leave the steps at the side out" },
     { name: "no-hold", says: "Don't stand still at checks and clicks" },

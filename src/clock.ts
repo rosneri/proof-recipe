@@ -30,7 +30,7 @@ const longest = 3.5;
 /** Letters read in a second. Whoever needs longer can pause, or slow the player down. */
 const pace = 40;
 /** How long an exported video stands on a check that held. It stands at no click or step: a viewer sees that as stutter. */
-export const inVideo = 0.8;
+export const inVideo = 1.5;
 /** For a click: long enough to see where the pointer goes. Less when there are many. */
 const pointing = 0.5;
 const pointingAtMany = 0.3;
@@ -94,7 +94,7 @@ export function clockOf({ events, touches = [], cuts = [] }: Watched, check?: nu
     const next: number[] = [...cuts, ...touches].map((each) => each.at).filter((at) => at > event.at);
     const at: number = Math.max(event.at, stands, Math.min(event.at + behind, Math.min(...next) - frame));
     moments.push(at + held);
-    hold(at, check === undefined ? readingTime(event) : event.kind === "check" ? check : Math.max(check, readingTime(event)), { event: index });
+    hold(at, event.kind === "check" ? (event.pause ?? check ?? readingTime(event)) : check === undefined ? readingTime(event) : Math.max(check, readingTime(event)), { event: index });
   });
   pointAt(Number.POSITIVE_INFINITY);
   return { holds, moments };

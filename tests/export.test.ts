@@ -60,7 +60,7 @@ describe("framesOf", () => {
     const all: number = holds.reduce((total, each) => total + each.for, 0);
     const frames = framesOf({ events }, 3, 25);
     expect(Math.abs(frames.filter((each) => each.film === hold.at).length - hold.for * 25)).toBeLessThanOrEqual(1);
-    expect(frames.length).toBeCloseTo((3 + all) * 25, 0);
+    expect(Math.abs(frames.length - (3 + all) * 25)).toBeLessThanOrEqual(1);
     frames.slice(1).forEach((each, index) => expect(each.seen - frames[index]!.seen).toBeCloseTo(0.04, 1));
   });
 

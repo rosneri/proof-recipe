@@ -51,6 +51,8 @@ export const hasTrail = "PROOF_HAS_TRAIL";
 export interface CheckOptions {
   /** How much the check matters: "critical", "major" (the default) or "minor". */
   severity?: Severity;
+  /** Seconds a viewer stands on this check, from 0 to 10, in the player and the video. */
+  pause?: number;
 }
 
 export interface Proof {
@@ -458,7 +460,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     throw errorAt(place, new Error(`Write the text for the reader first: ${call}("What a person sees"${call === "proof.check" ? ", expect(…)" : ""}). It was given ${text === "" ? "an empty text" : text === undefined ? "nothing" : `an ${typeof text}`.replace(/^an (?![aeiou])/, "a ")}.`));
   }
 
-  type More = Pick<ProofEvent, "severity" | "why" | "outside" | "tested" | "actor" | "notFilmed">;
+  type More = Pick<ProofEvent, "severity" | "pause" | "why" | "outside" | "tested" | "actor" | "notFilmed">;
 
   /** Steps, hints and snapshots wait until the last thing could be read. */
   async function say(kind: ProofEventKind, text: string, more: More = {}, actor?: string): Promise<void> {
@@ -703,7 +705,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
   }
   let callsMade = 0;
 
-  async function checked(text: string, claim: Claim, place: Error, assertion: Assertion, { severity }: CheckOptions): Promise<void> {
+  async function checked(text: string, claim: Claim, place: Error, assertion: Assertion, { severity, pause }: CheckOptions): Promise<void> {
     // What is checked is about to be judged, so it should be on film by then.
     const filming: Promise<void> = startVideo();
     filming.catch(() => undefined);
@@ -729,7 +731,7 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     const moment = { ms, pages: looked.length > 0 ? looked : about === undefined ? [] : [about], valuesOnly: looked.length === 0 && !claim.strange };
     if (looked.length > 0) reel.use(looked.at(-1)!, true);
     if (failure) tested = claim.own.flatMap((each) => (each.what ? [each.what] : []));
-    const more: More = { ...(severity !== undefined && { severity }), ...(tested.length > 0 && { tested: [...new Set(tested)] }), ...(claim.strange && { notFilmed: true as const }) };
+    const more: More = { ...(severity !== undefined && { severity }), ...(pause !== undefined && { pause }), ...(tested.length > 0 && { tested: [...new Set(tested)] }), ...(claim.strange && { notFilmed: true as const }) };
     await filming;
     if (!failure) return mark("check", text, moment, more);
     const { error, soft } = failure;
@@ -754,8 +756,12 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       if (checkOptions.severity !== undefined && !severities.includes(checkOptions.severity)) {
         throw errorAt(place, new Error(`A check's severity is "critical", "major" or "minor", not ${JSON.stringify(checkOptions.severity)}.`));
       }
-      const strange: string | undefined = Object.keys(checkOptions).find((name) => name !== "severity");
-      if (strange !== undefined) throw errorAt(place, new Error(`A check has no option ${strange}. It has severity: "critical", "major" or "minor".`));
+      const { pause } = checkOptions;
+      if (pause !== undefined && !(typeof pause === "number" && pause >= 0 && pause <= 10)) {
+        throw errorAt(place, new Error(`A check's pause is a number of seconds from 0 to 10, not ${String(pause)}.`));
+      }
+      const strange: string | undefined = Object.keys(checkOptions).find((name) => name !== "severity" && name !== "pause");
+      if (strange !== undefined) throw errorAt(place, new Error(`A check has no option ${strange}. It has severity: "critical", "major" or "minor", and pause: seconds.`));
       return spoken(`proof.check(${JSON.stringify(text)})`, place, async () => {
         try {
           await checked(text, mine, place, assertion, checkOptions);
