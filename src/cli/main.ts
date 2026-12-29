@@ -1,3 +1,4 @@
+import { artifact, artifactCommand } from "./artifact.js";
 import { didYouMean, exits, Mistake } from "../mistake.js";
 import { madeWith } from "../made.js";
 import { helpOf, type Command } from "./args.js";
@@ -15,6 +16,7 @@ const all: { command: Command; run: Run }[] = [
   { command: proveCommand, run: prove },
   { command: updateCommand, run: update },
   { command: exportCommand, run: exportPlayer },
+  { command: artifactCommand, run: artifact },
   { command: prCommand, run: pr },
   { command: postCommand, run: post },
   { command: searchCommand, run: search },

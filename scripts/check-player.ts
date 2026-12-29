@@ -1,6 +1,7 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
-import { existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { clockOf, inVideo } from "../src/clock.js";
+import { artifactOf } from "../src/artifact.js";
 import { exportPageOf, recordingOf } from "../src/export.js";
 import type { ProofRun } from "../src/types.js";
 import { fileURLToPath } from "node:url";
@@ -278,6 +279,65 @@ try {
     expectThat(overlapped === 0 && inside === 0 && frames > 0, `export: ${flow.title}: no check caption overlaps the video (${frames} checks)`);
     await exported.close();
   }
+
+  // The page for an artifact is one file: it plays from a folder with nothing else in it, and in a viewer that puts
+  // a file into a page piece by piece, so that the script runs before the recordings after it are there.
+  const lone: string = fileURLToPath(new URL("../test-results/artifact", import.meta.url));
+  rmSync(lone, { recursive: true, force: true });
+  mkdirSync(lone, { recursive: true });
+  const made = artifactOf(runFolder);
+  writeFileSync(`${lone}/artifact.html`, made.html);
+  copyFileSync(`${lone}/artifact.html`, `${lone}/alone.html`);
+  const plays = (shown: Page): Promise<boolean> =>
+    shown
+      .waitForFunction(() => [...document.querySelectorAll(".shell.current video")].some((video) => (video as HTMLVideoElement).readyState > 0 && (video as HTMLVideoElement).src.startsWith("blob:")), undefined, { timeout: 8000 })
+      .then(() => true, () => false);
+  const single: Page = await browser.newPage(wide);
+  await single.goto(`file://${lone}/alone.html`);
+  expectThat(made.missing.length === 0 && (await plays(single)), "artifact: the one page plays its recording with nothing beside it");
+  await single.close();
+  const pieced: Page = await browser.newPage(wide);
+  await pieced.route("http://localhost/**", (route) => route.fulfill({ body: "<!DOCTYPE html><body></body>", contentType: "text/html; charset=utf-8" }));
+  await pieced.goto("http://localhost/viewer");
+  await pieced.evaluate("globalThis.__name = (value) => value");
+  await pieced.evaluate((html) => {
+    const read = new DOMParser().parseFromString(html, "text/html");
+    document.head.innerHTML = read.head.innerHTML;
+    for (const node of [...read.body.childNodes]) {
+      if (node.nodeName !== "SCRIPT") {
+        document.body.append(document.importNode(node, true));
+        continue;
+      }
+      const script = document.createElement("script");
+      for (const { name, value } of (node as Element).attributes) script.setAttribute(name, value);
+      script.textContent = node.textContent;
+      document.body.append(script);
+    }
+  }, made.html);
+  expectThat(await plays(pieced), "artifact: it plays in a viewer that puts the page together piece by piece");
+  await pieced.close();
+  // A chat's preview of an HTML file runs its script and refuses it any <video>. The recording is drawn instead.
+  const refused: Page = await browser.newPage(wide);
+  const rules = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
+  await refused.route("http://localhost/**", (route) =>
+    route.fulfill(
+      new URL(route.request().url()).pathname === "/page"
+        ? { body: made.html, contentType: "text/html; charset=utf-8", headers: { "content-security-policy": rules } }
+        : { body: '<!DOCTYPE html><iframe sandbox="allow-scripts" src="/page" style="width:1400px;height:860px"></iframe>', contentType: "text/html" },
+    ),
+  );
+  await refused.goto("http://localhost/viewer");
+  const inside = refused.frameLocator("iframe");
+  await inside.getByRole("button", { name: /Play \d/ }).first().click();
+  const drawnOn: Locator = inside.locator(".shell.current canvas.film:not([hidden])").first();
+  const lit = (): Promise<number> =>
+    drawnOn.evaluate((canvas) => ((canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, (canvas as HTMLCanvasElement).width, (canvas as HTMLCanvasElement).height).data.some((byte, at) => at % 4 !== 3 && byte > 40) ? (canvas as unknown as HTMLVideoElement).currentTime : -1));
+  await drawnOn.waitFor({ timeout: 8000 });
+  await refused.waitForTimeout(1500);
+  const early: number = await lit();
+  await refused.waitForTimeout(3500);
+  expectThat(early >= 0 && (await lit()) > early, "artifact: where a <video> is refused, the recording is drawn and plays on");
+  await refused.close();
 } finally {
   await browser.close();
 }

@@ -3,6 +3,20 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 4.4.0
+
+**New**
+
+- New: `proof-recipe artifact` makes one HTML file with everything inside, to publish as a claude.ai artifact.
+
+**Better**
+
+- A player plays its recordings in a viewer that puts the page together piece by piece, such as a chat's preview of an
+  HTML file. There it said "It should be beside this page".
+- A player shows and plays its recordings where a page may run scripts and may not have a video, such as that preview.
+  It draws them itself.
+- A mark on the timeline keeps the keyboard's focus when a recording's length arrives.
+
 ## 4.3.0
 
 **New**

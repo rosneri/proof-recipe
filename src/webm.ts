@@ -15,7 +15,7 @@ export interface WebmTrack {
   fps: number;
 }
 
-const ids = {
+export const ids = {
   ebml: 0x1a45dfa3,
   ebmlVersion: 0x4286,
   ebmlReadVersion: 0x42f7,

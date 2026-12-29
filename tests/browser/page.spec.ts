@@ -155,6 +155,13 @@ test("by keyboard alone: everything can be reached, seen and named", async ({ pa
     names.push(at.name);
   }
   for (const wanted of [/All proofs/, /Play/, /Next check/, /Position in the recording/, /Speed/, /Full screen/, /Settings/]) expect(names.join("\n")).toMatch(wanted);
+  // A recording whose length arrives late lays the marks again, and the focus stays on its mark.
+  const mark = page.locator(".shell.current .mk").nth(2);
+  await mark.focus();
+  const label: string = (await mark.getAttribute("aria-label"))!;
+  await page.locator(".shell.current .reel").dispatchEvent("durationchange");
+  await expect(page.locator(".shell.current .mk").nth(2)).toBeFocused();
+  expect(await mark.getAttribute("aria-label")).toBe(label);
   // A button keeps its own Space: it does not play the recording as well.
   await page.locator("#topbar .all").focus();
   await page.keyboard.press("Space");
