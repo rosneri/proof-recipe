@@ -717,6 +717,11 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
       const named = error instanceof UnclearCheck ? errorAt(place, new Error(`${error.message}\n\nThe check: "${text}"`)) : error;
       failure = { error: named, soft: [] };
     }
+    // A check is of something a viewer can see, so what it looked at is brought on screen. What is hidden or gone stays so.
+    for (const element of claim.own.flatMap((each) => each.element ?? [])) {
+      const first = element.first();
+      if (await first.isVisible().catch(() => false)) await first.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => undefined);
+    }
     // The evidence is of this moment. Time to read it comes after.
     const ms: number = Date.now();
     const looked: number[] = [...new Set([...claim.pages, ...claim.own.flatMap((each) => each.page ?? [])].flatMap((page) => reel.indexOf(page) ?? []))];

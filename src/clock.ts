@@ -94,7 +94,7 @@ export function clockOf({ events, touches = [], cuts = [] }: Watched, check?: nu
     const next: number[] = [...cuts, ...touches].map((each) => each.at).filter((at) => at > event.at);
     const at: number = Math.max(event.at, stands, Math.min(event.at + behind, Math.min(...next) - frame));
     moments.push(at + held);
-    hold(at, event.kind === "check" && check !== undefined ? check : readingTime(event), { event: index });
+    hold(at, check === undefined ? readingTime(event) : event.kind === "check" ? check : Math.max(check, readingTime(event)), { event: index });
   });
   pointAt(Number.POSITIVE_INFINITY);
   return { holds, moments };

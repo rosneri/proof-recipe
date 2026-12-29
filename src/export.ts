@@ -26,6 +26,8 @@ export interface ExportOptions {
   fps?: number;
   /** Draw the layout around the recording. Default true; false gives the recording alone, with no card and no stops. */
   layout?: boolean;
+  /** Seconds the video stands on each check. Default 0.8. */
+  pause?: number;
   /** Only the recording and the caption of each check: no card, side panel or timeline. Default false. */
   minimal?: boolean;
   /** Show the side panel with the steps and the server's work. Default true; false keeps captions and the timeline. */
@@ -78,8 +80,8 @@ export function cardSeconds({ title, scenario, description }: Pick<ProvenFlow, "
  * The exported frames, by the player's clock: the recording at real speed, standing still at each
  * check and click. Without the holds each moment keeps the time it has with them.
  */
-export function framesOf(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, length: number, fps: number, hold = true): Shown[] {
-  const { holds } = clockOf(flow, inVideo);
+export function framesOf(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, length: number, fps: number, hold = true, pause = inVideo): Shown[] {
+  const { holds } = clockOf(flow, pause);
   const frames: Shown[] = [];
   let held = 0;
   let from = 0;
@@ -100,8 +102,8 @@ const before = 1.5;
 const after = 0.4;
 
 /** The frames around each check and failure, and the last ones. */
-export function cutTo(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, frames: Shown[]): Shown[] {
-  const told: Hold[] = clockOf(flow, inVideo).holds.filter(({ event }) => event !== undefined && ["check", "fail"].includes(flow.events[event]!.kind));
+export function cutTo(flow: Pick<ProvenFlow, "events" | "touches" | "cuts">, frames: Shown[], pause = inVideo): Shown[] {
+  const told: Hold[] = clockOf(flow, pause).holds.filter(({ event }) => event !== undefined && ["check", "fail"].includes(flow.events[event]!.kind));
   if (told.length === 0) return frames;
   return frames.filter(({ film, seen }) => told.some((hold) => film >= hold.at - before && film <= hold.at + after && seen < hold.seen + hold.for + after + 1e-6));
 }
@@ -328,7 +330,10 @@ function paint(time) {
     if (rows.length === 0) $("rows").append(el("div", "", "Nothing on the server in this step"));
   }
   $("error").hidden = !flow.error || !flow.events.some((event) => event.kind === "fail" && momentOf(event) <= time + 1e-6);
-  const current = captioned.filter((event) => momentOf(event) <= time + 1e-6).pop();
+  const latest = captioned.filter((event) => momentOf(event) <= time + 1e-6).pop();
+  // A check is said only while the video stands on what it saw: after that the screen may show something else.
+  const stood = latest && latest.kind === "check" && settings.holds.find((hold) => flow.events[hold.event] === latest);
+  const current = stood && time >= stood.seen + stood.for - 1e-6 ? undefined : latest;
   $("whose").hidden = video.clips.length < 2;
   $("whose").textContent = labelOf(flow, video.shown);
   $("cap").hidden = !current;
@@ -606,8 +611,8 @@ function sceneOf(seen) {
 `;
 
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
-export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; minimal?: boolean; rows?: number; where?: string; subject?: string; cut?: boolean } = {}): string {
-  const { holds, moments } = clockOf(flow, inVideo);
+export function exportPageOf(flow: ProvenFlow, options: { panel?: boolean; minimal?: boolean; rows?: number; where?: string; subject?: string; cut?: boolean; pause?: number } = {}): string {
+  const { holds, moments } = clockOf(flow, options.pause ?? inVideo);
   const settings = { said: saidOf(flow), moments, holds, where: options.where, subject: options.subject, cut: options.cut ?? false, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, minimal: options.minimal ?? false, rows: options.rows ?? 8, sourceFps: recordedFps };
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${escaped(flow.flow)}</title>
@@ -680,7 +685,7 @@ async function staged(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMa
   const films: ReadonlyMap<string, Uint8Array> = recordings instanceof Uint8Array ? new Map([[flow.video ?? "", recordings]]) : recordings;
   const width: number = options.width ?? 1920;
   const height: number = options.height ?? 1080;
-  const html: string = exportPageOf(flow, { ...(options.panel !== undefined && { panel: options.panel }), ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }), ...(options.minimal && { minimal: true }) });
+  const html: string = exportPageOf(flow, { ...(options.panel !== undefined && { panel: options.panel }), ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }), ...(options.minimal && { minimal: true }), ...(options.pause !== undefined && { pause: options.pause }) });
   // The layout is drawn for a 1080-pixel-high screen and scaled to the asked size, so text keeps its proportion.
   const scale: number = height / layoutHeight;
   const context = await browser.newContext({ viewport: { width: Math.round(width / scale), height: layoutHeight }, deviceScaleFactor: scale });
@@ -706,7 +711,7 @@ export async function pictureOf(browser: Browser, flow: ProvenFlow, recordings: 
     const page = await context.newPage();
     await page.goto(`${origin}/export`);
     await page.evaluate(() => window.ready);
-    const told: Hold[] = clockOf(flow, inVideo).holds.filter(({ event }) => event !== undefined);
+    const told: Hold[] = clockOf(flow, options.pause ?? inVideo).holds.filter(({ event }) => event !== undefined);
     const last = (kind: string): Hold | undefined => told.filter(({ event }) => flow.events[event!]!.kind === kind).at(-1);
     const at: Hold | undefined = last("fail") ?? last("check");
     await page.evaluate(([film, seen, card]) => window.show(film, seen, card), [at?.at ?? 0, (at?.seen ?? 0) + 0.01, at === undefined] as const);
@@ -745,8 +750,8 @@ export async function exportFlow(browser: Browser, flow: ProvenFlow, recordings:
     };
     const first = await opened();
     const card: Shown[] = options.card === false || options.minimal || options.layout === false ? [] : Array.from({ length: Math.round(cardSeconds(flow) * fps) }, () => ({ film: 0, seen: 0, card: true as const }));
-    const whole: Shown[] = framesOf(flow, first.length, fps, options.layout !== false && (options.hold ?? options.slow ?? true));
-    const times: Shown[] = [...card, ...(options.cut ? cutTo(flow, whole) : whole)];
+    const whole: Shown[] = framesOf(flow, first.length, fps, options.layout !== false && (options.hold ?? options.slow ?? true), options.pause);
+    const times: Shown[] = [...card, ...(options.cut ? cutTo(flow, whole, options.pause) : whole)];
     total = times.length;
 
     const bitrate: number = options.bitrate ?? defaultBitrate(width, height, fps);

@@ -8,6 +8,12 @@ when a proof's result, or what you get, can change.
 **New**
 
 - New: `export --minimal` gives the recording with only the caption of each check.
+- New: `export --pause 2` sets how long the video stands on each check.
+
+**Better**
+
+- A check scrolls what it looked at into view, so the recording shows it.
+- An exported video says a check only while it stands on what the check saw.
 
 ## 4.2.0
 
