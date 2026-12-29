@@ -722,7 +722,15 @@ export function narrator(testInfo: TestInfo, options: NarratorOptions = {}): Nar
     // A check is of something a viewer can see, so what it looked at is brought on screen. What is hidden or gone stays so.
     for (const element of claim.own.flatMap((each) => each.element ?? [])) {
       const first = element.first();
-      if (await first.isVisible().catch(() => false)) await first.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => undefined);
+      if (!(await first.isVisible().catch(() => false))) continue;
+      // A panel that still slides in is not on screen yet, though the assertion holds already.
+      await first
+        .evaluate(async (node) => {
+          const moving = document.getAnimations().filter((each) => (each.effect as KeyframeEffect).target?.contains(node) && each.effect!.getComputedTiming().endTime !== Infinity);
+          await Promise.race([Promise.allSettled(moving.map((each) => each.finished)), new Promise((done) => setTimeout(done, 3_000))]);
+        })
+        .catch(() => undefined);
+      await first.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => undefined);
     }
     // The evidence is of this moment. Time to read it comes after.
     const ms: number = Date.now();

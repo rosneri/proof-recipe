@@ -726,6 +726,8 @@ export async function pictureOf(browser: Browser, flow: ProvenFlow, recordings: 
  * `recordings` holds the flow's .webm files by name, or is the one file of a flow with one page.
  */
 export async function exportFlow(browser: Browser, flow: ProvenFlow, recordings: ReadonlyMap<string, Uint8Array> | Uint8Array, options: ExportOptions = {}): Promise<Exported> {
+  // The minimal layout says only what can be seen, and a check of a value is on no page.
+  if (options.minimal && flow.clips?.length) flow = { ...flow, events: flow.events.filter((event) => !(event.kind === "check" && event.valuesOnly)) };
   const fps: number = options.fps ?? 25;
   const { context, width, height } = await staged(browser, flow, recordings, options);
   try {

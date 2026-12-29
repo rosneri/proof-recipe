@@ -14,7 +14,8 @@ when a proof's result, or what you get, can change.
 
 **Better**
 
-- A check scrolls what it looked at into view, so the recording shows it.
+- A check scrolls what it looked at into view, and waits for a panel that slides in, so the recording shows it.
+- `export --minimal` leaves out a check of a value that no page shows.
 - An exported video says a check only while it stands on what the check saw.
 
 ## 4.2.0

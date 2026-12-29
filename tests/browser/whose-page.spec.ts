@@ -232,8 +232,12 @@ test("a video can be cut to its checks, and kept under a size", async ({ browser
   expect(bare.length).toBeLessThan(whole.length - cardSeconds(flow) - 0.5);
   // The minimal layout: no card, and still the stops at its checks.
   const minimal = await exportFlow(browser, flow, films, { width: 640, height: 360, minimal: true });
-  expect(minimal.length).toBeCloseTo(whole.length - cardSeconds(flow), 0);
+  const values = flow.events.filter((event) => event.kind === "check" && event.valuesOnly).length;
+  expect(minimal.length).toBeCloseTo(whole.length - cardSeconds(flow) - values * inVideo, 0);
   expect(minimal.length).toBeGreaterThan(bare.length);
+  // A check of a value shows nothing on screen, so the minimal layout neither says it nor stops for it.
+  const unseen = { ...flow, events: [...flow.events, { at: flow.events.at(-1)!.at, kind: "check" as const, text: "A value", valuesOnly: true as const }] };
+  expect((await exportFlow(browser, unseen, films, { width: 640, height: 360, minimal: true })).length).toBeCloseTo(minimal.length, 1);
   const slow = await exportFlow(browser, flow, films, { width: 640, height: 360, minimal: true, pause: 2 });
   expect(slow.length).toBeGreaterThan(minimal.length + 1);
 });
