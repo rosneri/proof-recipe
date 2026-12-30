@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import type { Browser } from "@playwright/test";
+import { readPlayer } from "../player.js";
 import { linkOf } from "../about.js";
 import { contentsText, isUnsafe, megabytes, unsearched } from "../contents.js";
-import { cardOf, exportWithin, pictureOf, recordingsOf, type Exported } from "../export.js";
+import { cardOf, exportWithin, pictureOf, recordingsOf, type Exported, type ExportOptions } from "../export.js";
 import { exits, Mistake } from "../mistake.js";
 import { named, noneNamed } from "../named.js";
 import { commentOf, inOrder, untold, withoutClips, type OnPullRequest } from "../pull-request.js";
@@ -165,6 +166,8 @@ export async function pr(typed: string[]): Promise<number> {
   const filmed: ProvenFlow[] = flows.filter((flow) => flow.video !== undefined).slice(0, most);
   const proofs: OnPullRequest[] = flows.map((flow) => ({ flow }));
   const prints: Record<string, string> = {};
+  const { theme } = readPlayer(readFileSync(page, "utf8"));
+  const look = (flow: ProvenFlow): ExportOptions => ({ ...cardOf(run, flow), ...(theme !== undefined && { theme }) });
   const made: Made = { player: printOf(page), clips: [], prints };
   // Said again after each clip, so that what a stopped command left is known to be its own.
   const listed = (): void => writeFileSync(join(folder, "made.json"), JSON.stringify(made, null, 2));
@@ -174,9 +177,9 @@ export async function pr(typed: string[]): Promise<number> {
     for (const proof of proofs) {
       const recordings = recordingsOf(page, proof.flow);
       if (!filmed.includes(proof.flow) || recordings.size === 0) continue;
-      const whole: Exported = await exportWithin(browser!, proof.flow, recordings, mostForClip, cardOf(run, proof.flow));
+      const whole: Exported = await exportWithin(browser!, proof.flow, recordings, mostForClip, look(proof.flow));
       const isCut: boolean = whole.video.length > mostForClip;
-      const clip: Exported = isCut ? await exportWithin(browser!, proof.flow, recordings, mostForClip, { ...cardOf(run, proof.flow), cut: true }) : whole;
+      const clip: Exported = isCut ? await exportWithin(browser!, proof.flow, recordings, mostForClip, { ...look(proof.flow), cut: true }) : whole;
       const name: string = basename(proof.flow.video!).replace(/\.\w+$/, "");
       proof.clip = `${name}.${clip.kind}`;
       made.clips.push({ file: proof.clip, picture: `${name}.png` });

@@ -3,6 +3,13 @@
 A new version number means a new build on the `release` branch. The first number goes up
 when a proof's result, or what you get, can change.
 
+## 4.5.0
+
+**New**
+
+- A theme: `--theme <file.css>`, `PROOF_THEME` or the reporter's `theme` puts your own colours and fonts on the player
+  and its videos. Fonts and pictures the file names with `url()` go inside the page.
+
 ## 4.4.0
 
 **New**

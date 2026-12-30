@@ -26,6 +26,7 @@ if (isSelftest) {
   if (!typed.some((each) => each.startsWith("--base-url"))) process.env.PROOF_BASE_URL = `http://127.0.0.1:${await freePort(4178)}`;
   process.env.PROOF_TITLE ??= "Harbor: signing in, and changing your name";
   process.env.PROOF_LINK ??= "https://github.com/rosneri/proof-recipe/tree/main/flows/selftest";
+  process.env.PROOF_THEME ??= join(root, "flows/selftest/harbor.css");
   process.env.PROOF_TRAIL ??= join(root, "flows/selftest/harbor-trail.ts");
   process.env.HARBOR_LOG = join(mkdtempSync(join(tmpdir(), "harbor-")), "log.jsonl");
 }

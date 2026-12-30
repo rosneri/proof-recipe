@@ -92,6 +92,12 @@ it held. To start signed in, say once in `proof.config.ts` how each person signs
 Each has `--help`. They end with `0` when all is proved, `1` when a proof failed, `2` when something is typed or set
 wrong, `3` when a secret was found, `4` without a browser, and `5` when the app doesn't answer.
 
+## Theme
+
+`--theme brand.css` (or `PROOF_THEME`, or the reporter's `theme`) adds your CSS after the player's own. The colours are
+variables: `--bg --panel --row --ink --mute --line --edge --now --on-now --ok --bad --stage`. The player is dark, and
+light where the viewer asks for light, so set both, as [harbor.css](flows/selftest/harbor.css) does. Videos are dark.
+
 ## Read on
 
 - [Reference](docs/reference.md): every command, setting, option and variable, and how each part works.

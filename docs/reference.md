@@ -50,6 +50,7 @@ Records flows and writes the player. Without a flow, it records them all.
 | `--into <player>` | Also put the new proofs into this player | `PROOF_INTO` |
 | `--title <text>` | What the run is about, shown first in the player | `PROOF_TITLE` |
 | `--link <address>` | The change or ticket it belongs to | `PROOF_LINK` |
+| `--theme <file>` | A CSS file with your own colours and fonts, for the player and its videos | `PROOF_THEME` |
 | `--video` | Also export each proof as a video | `PROOF_VIDEO=1` |
 | `--commit <version>` | The app's version, when it can't be found out | `PROOF_COMMIT` |
 | `--app <folder>` | The app's folder, to read its version from | `PROOF_APP` |
@@ -232,6 +233,7 @@ these, and these win over the variables.
 | `against` | The name of where it runs. Default: the app's host, or `local` for this machine |
 | `trail` | A module that exports `readTrail`, or the function itself: see [the server lane](#the-server-lane) |
 | `inline` | `false` keeps the recordings beside the page |
+| `theme` | A CSS file with your own colours and fonts, for the player and its videos |
 | `video` | `true` also exports each proof as a video |
 | `commit`, `app` | The app's version, or its folder on this machine to read it from |
 | `harmless` | Secrets that were found and are harmless, by the names the search gave them |
@@ -255,6 +257,7 @@ these, and these win over the variables.
 | `PROOF_BEFORE` | An earlier run or player to compare each proof with, or `last` for the newest run. |
 | `PROOF_INTO` | A player to put the new proofs into. |
 | `PROOF_INLINE` | `0` keeps the recordings beside the page instead of inside it. |
+| `PROOF_THEME` | A CSS file with your own colours and fonts, for the player and its videos. |
 | `PROOF_VIDEO` | `1` also exports each proof as a video. |
 | `PROOF_CHROMIUM` | The browser to record with, instead of the one Playwright installed. |
 | `PROOF_MIN_HOLD` | How long a proof stands still at a check while it records, in milliseconds. Default: 0. |
