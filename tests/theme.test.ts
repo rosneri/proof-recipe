@@ -2,9 +2,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { exportPageOf } from "../src/export";
 import { pageOf, playerDataOf, readPlayer } from "../src/player";
 import { themeOf } from "../src/theme";
-import type { ProofRun } from "../src/types";
+import type { ProofRun, ProvenFlow } from "../src/types";
 
 const folder: string = mkdtempSync(join(tmpdir(), "theme-"));
 const write = (name: string, content: string): string => {
@@ -22,6 +23,11 @@ describe("a theme", () => {
     expect(() => themeOf(write("gone.css", "a{background:url(no.png)}"))).toThrow("no.png");
     expect(() => themeOf(write("out.css", "</style><script>"))).toThrow("<");
     expect(() => themeOf(join(folder, "none.css"))).toThrow("no theme");
+  });
+
+  it("goes into the videos", () => {
+    const flow = { flow: "a", title: "a", events: [], actors: [], traces: [], verdict: "passed" } as unknown as ProvenFlow;
+    expect(exportPageOf(flow, { theme: ":root{--bg:red}" })).toContain("<style>:root{--bg:red}</style>");
   });
 
   it("stays with the player", () => {

@@ -633,6 +633,8 @@ export default class ProofReporter implements Reporter {
   private async exportVideos(browser: Browser, folder: string, run: ProofRun): Promise<void> {
     try {
       const written = await exportRun(browser, folder, run, {
+        // The player isn't written yet, so the theme can't be read from it.
+        ...(this.theme !== undefined && { theme: this.theme }),
         log: (line) => process.stdout.write(`Video export · ${line}\n`),
       });
       if (written.length) process.stdout.write(`Exported ${written.length} video${written.length === 1 ? "" : "s"} to ${join(folder, "videos")}\n`);
