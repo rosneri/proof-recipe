@@ -42,6 +42,7 @@ import { summaryOf } from "./summary.js";
 import { claimOf, isProof, knownFor, reasonOf, variationOf, specFileOf, type Around } from "./tests.js";
 import type { Browser, LaunchOptions } from "@playwright/test";
 import { runFormat, type Carries, type ProofRecord, type ProofRun, type ProvenFlow, type ReadTrail, type RunStamp } from "./types.js";
+import { themeOf } from "./theme.js";
 import { notKnown, topOf, versionOf, type AppFound, type Version } from "./version.js";
 
 export interface ProofReporterOptions {
@@ -70,11 +71,13 @@ export interface ProofReporterOptions {
   harmless?: string[];
   /** An existing player (its folder or index.html) to put this run's proofs into. Default: PROOF_INTO. */
   into?: string;
+  /** A CSS file with your own colours and fonts, for the player and its videos. Default: PROOF_THEME. */
+  theme?: string;
   /** An earlier run or player: each proof stands beside its recording there. "last" is the newest run in `out`. Default: PROOF_BEFORE. */
   before?: string;
 }
 
-const known: (keyof ProofReporterOptions)[] = ["title", "link", "out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into", "before"];
+const known: (keyof ProofReporterOptions)[] = ["title", "link", "out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into", "before", "theme"];
 
 /** Set by the command: what was typed after it, as options. It wins over what the config says. */
 export const flagsGiven = "PROOF_FLAGS";
@@ -191,6 +194,7 @@ export default class ProofReporter implements Reporter {
   private before: string | undefined;
   private readonly commit: string | undefined;
   private app: string | undefined;
+  private theme?: string;
   /** Each address this run proved against, and which version it found there. */
   private readonly versions = new Map<string, AppFound>();
   /** Says that the run is still going. */
@@ -279,6 +283,8 @@ export default class ProofReporter implements Reporter {
     const app: string | undefined = options.app !== undefined ? from(options.app) : process.env.PROOF_APP || undefined;
     if (app !== undefined && !existsSync(app)) throw new Mistake(`There is no folder at ${options.app ?? app}, which --app (or PROOF_APP) names as the app's.`);
     this.app = app;
+    const theme: string | undefined = options.theme !== undefined ? from(options.theme) : process.env.PROOF_THEME || undefined;
+    this.theme = theme === undefined ? undefined : themeOf(theme);
     const into: string | undefined = options.into !== undefined ? from(options.into) : process.env.PROOF_INTO || undefined;
     this.into = into === undefined ? undefined : playerFolder(into);
     const before: string | undefined = options.before === undefined || options.before === "last" ? options.before ?? (process.env.PROOF_BEFORE || undefined) : from(options.before);
@@ -560,7 +566,7 @@ export default class ProofReporter implements Reporter {
     const media = this.inline && fits ? inlined(folder, run.flows) : [];
     const pages = this.inline ? inlinedPages(folder, run.flows) : [];
     const pictures = this.inline ? await inlinedPictures(folder, picturesOf(run.flows), browser) : [];
-    const player = playerDataOf(run, { media, pages, pictures });
+    const player = playerDataOf(run, { media, pages, pictures, ...(this.theme !== undefined && { theme: this.theme }) });
     const beside: number = this.inline ? (fits ? 0 : filmed) : sizeOf(folder, [...films, ...filesBeside(run.flows)]);
     const bytes: number = pageOf({ ...player, media: [] }).length + media.reduce((total, each) => total + each.base64.length, 0) + beside;
     const sized: ProofRun = { ...run, bytes };

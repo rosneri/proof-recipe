@@ -276,8 +276,11 @@ export function mergeProofs(base: PlayerData, incoming: PlayerData | undefined, 
   const link: string | undefined = speaks.link ?? (speaks.title === undefined ? base.run.link : undefined);
   const others: number | undefined = (incomingIsNewer ? incoming : base)?.run.otherFailures;
 
+  const theme: string | undefined = (incomingIsNewer ? incoming?.theme : undefined) ?? base.theme;
+
   return {
     player: {
+      ...(theme !== undefined && { theme }),
       run: { format: runFormat, ...(title !== undefined && { title }), ...(link !== undefined && { link }), ...header, madeWith, ...(base.run.unfinished && { unfinished: base.run.unfinished }), ...(others !== undefined && { otherFailures: others }), flows },
       pages: pick(base.pages, incoming?.pages ?? []),
       media: pick(base.media, incoming?.media ?? []),

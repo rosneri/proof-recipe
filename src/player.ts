@@ -32,8 +32,8 @@ export function playerOf(run: ProofRun, inside: Partial<Omit<PlayerData, "run">>
   return pageOf(playerDataOf(run, inside));
 }
 
-export function playerDataOf(run: ProofRun, { media = [], pages = [], pictures = [] }: Partial<Omit<PlayerData, "run">> = {}): PlayerData {
-  return { run, pages, media, pictures };
+export function playerDataOf(run: ProofRun, { media = [], pages = [], pictures = [], theme }: Partial<Omit<PlayerData, "run">> = {}): PlayerData {
+  return { run, pages, media, pictures, ...(theme !== undefined && { theme }) };
 }
 
 /** Everything a player page carries. */
@@ -42,6 +42,8 @@ export interface PlayerData {
   pages: InlinedPage[];
   media: InlinedVideo[];
   pictures: InlinedPicture[];
+  /** CSS after the player's own, from the theme it was made with. */
+  theme?: string;
 }
 
 /** Each flow's diagrams as SVG. They name their pictures, and the page puts them in. */
@@ -82,6 +84,8 @@ function inert(encoded: string): string {
   return encoded.includes("<") ? encoded.replaceAll("<", "") : encoded;
 }
 
+const themeOpens = '<style id="theme">';
+
 /** Reads the data back out of a built player, so it can be edited without its run folder. */
 export function readPlayer(html: string): PlayerData {
   /** The text of a data script, or undefined when there is none. */
@@ -111,8 +115,10 @@ export function readPlayer(html: string): PlayerData {
     if (!kept.has(index)) kept.set(index, script(`text/plain" data-stored="${index}"`) ?? "");
     return kept.get(index)!;
   };
+  const themed: number = html.indexOf(themeOpens);
   return {
     run,
+    ...(themed !== -1 && { theme: html.slice(themed + themeOpens.length, html.indexOf("</style>", themed)) }),
     pages: about.pages.flatMap((file) => {
       const page: string | undefined = script(`application/json" data-page="${escaped(file)}"`);
       return page === undefined ? [] : [{ file, html: (JSON.parse(page) as string).replace(stored, (_, index: string) => at(Number(index))) }];
@@ -193,7 +199,7 @@ function openingOf(run: ProofRun, pictureAt: (file: string) => string | undefine
   return flow && picture !== undefined ? { flow, picture } : undefined;
 }
 
-export function pageOf({ run, pages, media, pictures }: PlayerData): string {
+export function pageOf({ run, pages, media, pictures, theme }: PlayerData): string {
   const once = new Once();
   const shots: Record<string, number> = Object.fromEntries(pictures.map(({ file, data }) => [file, once.place(data)]));
   const slim: InlinedPage[] = pages.map(({ file, html }) => ({ file, html: html.replace(heavy, (data) => `proof-stored:${once.place(data)};`) }));
@@ -239,7 +245,7 @@ export function pageOf({ run, pages, media, pictures }: PlayerData): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escaped(title)}</title>
 <link rel="icon" href="${iconOf(short.tone)}">
-<style>${style}</style></head><body>
+<style>${style}</style>${theme === undefined ? "" : `${themeOpens}${inert(theme)}</style>`}</head><body>
 <nav id="topbar" aria-label="Proofs" hidden></nav>
 <header><h1>${escaped(headline)}</h1>${subject ? `
 <p class="subject">${[...(subject.title === undefined ? [] : [`<b>${escaped(subject.title)}</b>`]), ...(link ? [`<a href="${escaped(link.href)}" target="_blank" rel="noopener noreferrer">${escaped(link.text)}</a>`] : [])].join(" · ")}</p>` : ""}

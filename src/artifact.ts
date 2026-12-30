@@ -71,7 +71,7 @@ export function artifactOf(path: string, { only, run, most = mostInArtifact }: {
     return html === undefined ? [] : [{ file, html }];
   });
 
-  const player: PlayerData = { run: { ...told, flows }, media, pictures, pages };
+  const player: PlayerData = { run: { ...told, flows }, media, pictures, pages, ...(inside.theme !== undefined && { theme: inside.theme }) };
   // The page says how large it is.
   player.run.bytes = Buffer.byteLength(pageOf(player));
   const html: string = pageOf(player);

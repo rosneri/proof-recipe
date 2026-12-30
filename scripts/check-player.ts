@@ -39,6 +39,7 @@ try {
   const page: Page = await browser.newPage(wide);
   page.on("pageerror", (error) => expectThat(false, `no error in the page's script (${error.message})`));
   await page.goto(`file://${out}${run}/index.html`);
+  expectThat((await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--bg"))).trim().match(/^#(0f1b2a|f7fafd)$/) !== null, "the player has the theme's colours");
   const current: Locator = page.locator(".shell.current");
 
   // selftest-update recorded one variation again into a copy of this player. The copy speaks for
