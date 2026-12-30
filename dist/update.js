@@ -239,8 +239,10 @@ export function mergeProofs(base, incoming, remove = [], onDisk = () => false, a
     const title = speaks.title ?? base.run.title;
     const link = speaks.link ?? (speaks.title === undefined ? base.run.link : undefined);
     const others = (incomingIsNewer ? incoming : base)?.run.otherFailures;
+    const theme = (incomingIsNewer ? incoming?.theme : undefined) ?? base.theme;
     return {
         player: {
+            ...(theme !== undefined && { theme }),
             run: { format: runFormat, ...(title !== undefined && { title }), ...(link !== undefined && { link }), ...header, madeWith, ...(base.run.unfinished && { unfinished: base.run.unfinished }), ...(others !== undefined && { otherFailures: others }), flows },
             pages: pick(base.pages, incoming?.pages ?? []),
             media: pick(base.media, incoming?.media ?? []),

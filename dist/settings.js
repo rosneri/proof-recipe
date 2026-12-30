@@ -17,6 +17,7 @@ export const variables = {
     PROOF_BEFORE: "An earlier run or player to compare each proof with, or `last` for the newest run.",
     PROOF_INTO: "A player to put the new proofs into.",
     PROOF_INLINE: "`0` keeps the recordings beside the page instead of inside it.",
+    PROOF_THEME: "A CSS file with your own colours and fonts, for the player and its videos.",
     PROOF_VIDEO: "`1` also exports each proof as a video.",
     PROOF_CHROMIUM: "The browser to record with, instead of the one Playwright installed.",
     PROOF_MIN_HOLD: "How long a proof stands still at a check while it records, in milliseconds. Default: 0.",

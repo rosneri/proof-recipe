@@ -26,6 +26,8 @@ export interface ProofReporterOptions {
     harmless?: string[];
     /** An existing player (its folder or index.html) to put this run's proofs into. Default: PROOF_INTO. */
     into?: string;
+    /** A CSS file with your own colours and fonts, for the player and its videos. Default: PROOF_THEME. */
+    theme?: string;
     /** An earlier run or player: each proof stands beside its recording there. "last" is the newest run in `out`. Default: PROOF_BEFORE. */
     before?: string;
 }
@@ -56,6 +58,7 @@ export default class ProofReporter implements Reporter {
     private before;
     private readonly commit;
     private app;
+    private theme?;
     /** Each address this run proved against, and which version it found there. */
     private readonly versions;
     /** Says that the run is still going. */

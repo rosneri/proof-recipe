@@ -60,7 +60,7 @@ export function artifactOf(path, { only, run, most = mostInArtifact } = {}) {
             missing.push(file);
         return html === undefined ? [] : [{ file, html }];
     });
-    const player = { run: { ...told, flows }, media, pictures, pages };
+    const player = { run: { ...told, flows }, media, pictures, pages, ...(inside.theme !== undefined && { theme: inside.theme }) };
     // The page says how large it is.
     player.run.bytes = Buffer.byteLength(pageOf(player));
     const html = pageOf(player);

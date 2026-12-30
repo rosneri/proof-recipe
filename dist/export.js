@@ -567,7 +567,7 @@ export function exportPageOf(flow, options = {}) {
     const settings = { said: saidOf(flow), moments, holds, where: options.where, subject: options.subject, cut: options.cut ?? false, held: holds.reduce((sum, hold) => sum + hold.for, 0), panel: options.panel ?? true, minimal: options.minimal ?? false, rows: options.rows ?? 8, sourceFps: recordedFps };
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${escaped(flow.flow)}</title>
-<style>${style}</style></head><body>
+<style>${style}</style>${options.theme === undefined ? "" : `<style>${options.theme}</style>`}</head><body>
 <div id="card" hidden></div>
 <div class="stage" id="stage"><div class="whose" id="whose" hidden></div><div class="cap" id="cap" hidden></div></div>
 <aside class="panel"><h1 id="title"></h1><div class="meta" id="meta"></div><div class="steps" id="steps"></div><div class="error" id="error" hidden></div><div class="server" id="server"><h2 id="rows-title">On the server in this step</h2><div id="rows"></div></div></aside>
@@ -596,10 +596,11 @@ async function staged(browser, flow, recordings, options) {
     const films = recordings instanceof Uint8Array ? new Map([[flow.video ?? "", recordings]]) : recordings;
     const width = options.width ?? 1920;
     const height = options.height ?? 1080;
-    const html = exportPageOf(flow, { ...(options.panel !== undefined && { panel: options.panel }), ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }), ...(options.minimal && { minimal: true }), ...(options.pause !== undefined && { pause: options.pause }) });
+    const html = exportPageOf(flow, { ...(options.theme !== undefined && { theme: options.theme }), ...(options.panel !== undefined && { panel: options.panel }), ...(options.where !== undefined && { where: options.where }), ...(options.subject && { subject: options.subject }), ...(options.cut && { cut: true }), ...(options.minimal && { minimal: true }), ...(options.pause !== undefined && { pause: options.pause }) });
     // The layout is drawn for a 1080-pixel-high screen and scaled to the asked size, so text keeps its proportion.
     const scale = height / layoutHeight;
-    const context = await browser.newContext({ viewport: { width: Math.round(width / scale), height: layoutHeight }, deviceScaleFactor: scale });
+    // Dark, as the layout is drawn: a theme may have a light look too.
+    const context = await browser.newContext({ colorScheme: "dark", viewport: { width: Math.round(width / scale), height: layoutHeight }, deviceScaleFactor: scale });
     // localhost is a secure context, which WebCodecs needs.
     await context.route(`${origin}/**`, (route) => {
         const { pathname: path, searchParams } = new URL(route.request().url());
@@ -790,6 +791,7 @@ export async function exportRun(browser, path, run, options = {}) {
     if (options.only && meant.length === 0)
         throw new Mistake(noneNamed(latest, options.only));
     const chosen = meant.filter((flow) => !options.failed || (verdicts[flow.verdict] ?? verdicts.failed).fails);
+    const theme = existsSync(page) ? readPlayer(readFileSync(page, "utf8")).theme : undefined;
     for (const flow of chosen) {
         const recordings = recordingsOf(page, flow);
         if (!flow.video || recordings.size === 0) {
@@ -797,7 +799,7 @@ export async function exportRun(browser, path, run, options = {}) {
             continue;
         }
         const started = Date.now();
-        const wanted = { ...cardOf(run, flow), ...options };
+        const wanted = { ...cardOf(run, flow), ...(theme !== undefined && { theme }), ...options };
         const { video, length, kind, why } = options.most ? await exportWithin(browser, flow, recordings, options.most, wanted) : await exportFlow(browser, flow, recordings, wanted);
         const inRun = exportNameOf(flow, { kind, cut: options.cut ?? false });
         const name = isIndex ? inRun : join(`${basename(page).replace(/\.html?$/i, "")}-videos`, basename(inRun));

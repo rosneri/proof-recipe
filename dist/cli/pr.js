@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { readPlayer } from "../player.js";
 import { linkOf } from "../about.js";
 import { contentsText, isUnsafe, megabytes, unsearched } from "../contents.js";
 import { cardOf, exportWithin, pictureOf, recordingsOf } from "../export.js";
@@ -155,6 +156,8 @@ export async function pr(typed) {
     const filmed = flows.filter((flow) => flow.video !== undefined).slice(0, most);
     const proofs = flows.map((flow) => ({ flow }));
     const prints = {};
+    const { theme } = readPlayer(readFileSync(page, "utf8"));
+    const look = (flow) => ({ ...cardOf(run, flow), ...(theme !== undefined && { theme }) });
     const made = { player: printOf(page), clips: [], prints };
     // Said again after each clip, so that what a stopped command left is known to be its own.
     const listed = () => writeFileSync(join(folder, "made.json"), JSON.stringify(made, null, 2));
@@ -165,9 +168,9 @@ export async function pr(typed) {
             const recordings = recordingsOf(page, proof.flow);
             if (!filmed.includes(proof.flow) || recordings.size === 0)
                 continue;
-            const whole = await exportWithin(browser, proof.flow, recordings, mostForClip, cardOf(run, proof.flow));
+            const whole = await exportWithin(browser, proof.flow, recordings, mostForClip, look(proof.flow));
             const isCut = whole.video.length > mostForClip;
-            const clip = isCut ? await exportWithin(browser, proof.flow, recordings, mostForClip, { ...cardOf(run, proof.flow), cut: true }) : whole;
+            const clip = isCut ? await exportWithin(browser, proof.flow, recordings, mostForClip, { ...look(proof.flow), cut: true }) : whole;
             const name = basename(proof.flow.video).replace(/\.\w+$/, "");
             proof.clip = `${name}.${clip.kind}`;
             made.clips.push({ file: proof.clip, picture: `${name}.png` });

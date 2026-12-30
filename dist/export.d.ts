@@ -20,6 +20,8 @@ export interface ExportOptions {
     cut?: boolean;
     /** Open on a card with the claim, the result and the version. Default true. */
     card?: boolean;
+    /** CSS after the layout's own. `exportRun` takes the player's. */
+    theme?: string;
     /** Where and which version it was, for that card. */
     where?: string;
     /** What the run is about, for that card. */
@@ -56,6 +58,7 @@ export declare function cutTo(flow: Pick<ProvenFlow, "events" | "touches" | "cut
 export declare const layoutSource: string;
 /** The export layout of one flow: the recording, a caption for the latest check, the side panel and the timeline. */
 export declare function exportPageOf(flow: ProvenFlow, options?: {
+    theme?: string;
     panel?: boolean;
     minimal?: boolean;
     rows?: number;

@@ -31,8 +31,9 @@ import { withForks } from "./scenarios.js";
 import { summaryOf } from "./summary.js";
 import { claimOf, isProof, knownFor, reasonOf, variationOf, specFileOf } from "./tests.js";
 import { runFormat } from "./types.js";
+import { themeOf } from "./theme.js";
 import { notKnown, topOf, versionOf } from "./version.js";
-const known = ["title", "link", "out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into", "before"];
+const known = ["title", "link", "out", "trail", "against", "inline", "video", "commit", "app", "harmless", "into", "before", "theme"];
 /** Set by the command: what was typed after it, as options. It wins over what the config says. */
 export const flagsGiven = "PROOF_FLAGS";
 /** Set by the command: the address that was asked for. */
@@ -125,6 +126,7 @@ export default class ProofReporter {
     before;
     commit;
     app;
+    theme;
     /** Each address this run proved against, and which version it found there. */
     versions = new Map();
     /** Says that the run is still going. */
@@ -217,6 +219,8 @@ export default class ProofReporter {
         if (app !== undefined && !existsSync(app))
             throw new Mistake(`There is no folder at ${options.app ?? app}, which --app (or PROOF_APP) names as the app's.`);
         this.app = app;
+        const theme = options.theme !== undefined ? from(options.theme) : process.env.PROOF_THEME || undefined;
+        this.theme = theme === undefined ? undefined : themeOf(theme);
         const into = options.into !== undefined ? from(options.into) : process.env.PROOF_INTO || undefined;
         this.into = into === undefined ? undefined : playerFolder(into);
         const before = options.before === undefined || options.before === "last" ? options.before ?? (process.env.PROOF_BEFORE || undefined) : from(options.before);
@@ -493,7 +497,7 @@ export default class ProofReporter {
         const media = this.inline && fits ? inlined(folder, run.flows) : [];
         const pages = this.inline ? inlinedPages(folder, run.flows) : [];
         const pictures = this.inline ? await inlinedPictures(folder, picturesOf(run.flows), browser) : [];
-        const player = playerDataOf(run, { media, pages, pictures });
+        const player = playerDataOf(run, { media, pages, pictures, ...(this.theme !== undefined && { theme: this.theme }) });
         const beside = this.inline ? (fits ? 0 : filmed) : sizeOf(folder, [...films, ...filesBeside(run.flows)]);
         const bytes = pageOf({ ...player, media: [] }).length + media.reduce((total, each) => total + each.base64.length, 0) + beside;
         const sized = { ...run, bytes };
@@ -560,6 +564,8 @@ export default class ProofReporter {
     async exportVideos(browser, folder, run) {
         try {
             const written = await exportRun(browser, folder, run, {
+                // The player isn't written yet, so the theme can't be read from it.
+                ...(this.theme !== undefined && { theme: this.theme }),
                 log: (line) => process.stdout.write(`Video export · ${line}\n`),
             });
             if (written.length)
